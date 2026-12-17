@@ -47,6 +47,7 @@ import com.mathboard.nativeapp.model.PenNibStyle
 import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
+import com.mathboard.nativeapp.model.isGeometry
 import com.mathboard.nativeapp.model.VideoCard
 import com.mathboard.nativeapp.network.LanSyncClient
 import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
@@ -196,7 +197,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         val mode = prefs.getString("lasso_mode", null)
         uiState.lassoMode = LassoMode.entries.firstOrNull { it.name == mode } ?: LassoMode.FREE
         canvasView.lassoMode = uiState.lassoMode
-        canvasView.activeColor = uiState.activeColor
+        restoreToolPreferences()
         uiState.stylusOnly = prefs.getBoolean("stylus_only", true)
         canvasView.palmRejection.stylusOnlyWriting = uiState.stylusOnly
         uiState.hideStatusBar = prefs.getBoolean("hide_status_bar", false)
@@ -298,20 +299,99 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     // GeminiWorkspaceActions implementation
     // =========================================================================
 
-    override fun onSelectTool(tool: ToolType) {
-        uiState.activeTool = tool
-        canvasView.activeTool = tool
-        when (tool) {
-            ToolType.POINTER -> Toast.makeText(this, "选择模式：点击公式/图片/视频可拖动，拖蓝点缩放，双击编辑", Toast.LENGTH_SHORT).show()
-            ToolType.HAND -> Toast.makeText(this, "抓手模式：拖动平移画布视野", Toast.LENGTH_SHORT).show()
-            else -> {}
-        }
+    private val toolPrefs by lazy { getSharedPreferences("canvas_tools", Context.MODE_PRIVATE) }
+
+    private fun restoreToolPreferences() = with(uiState) {
+        val p = toolPrefs
+        penNibStyle = PenNibStyle.entries.firstOrNull { it.name == p.getString("nib", null) } ?: penNibStyle
+        penPressureSensitivity = p.getFloat("pressure", penPressureSensitivity)
+        pencilGrade = PencilGrade.entries.firstOrNull { it.name == p.getString("grade", null) } ?: pencilGrade
+        pencilTiltShading = p.getBoolean("tilt", pencilTiltShading)
+        highlighterStraight = p.getBoolean("straight", false)
+        highlighterWidth = p.getFloat("markerWidth", highlighterWidth)
+        highlighterAlpha = p.getInt("markerAlpha", highlighterAlpha)
+        eraserMode = EraserMode.entries.firstOrNull { it.name == p.getString("eraser", null) } ?: eraserMode
+        eraserRadius = p.getFloat("radius", eraserRadius)
+        eraserHighlighterOnly = p.getBoolean("markerOnly", false)
+        laserMode = LaserMode.entries.firstOrNull { it.name == p.getString("laser", null) } ?: laserMode
+        laserColor = p.getInt("laserColor", laserColor)
+        laserRadius = p.getFloat("laserRadius", laserRadius)
+        laserDurationMs = p.getInt("duration", laserDurationMs)
+        autoStraighten = p.getBoolean("autoStraighten", true)
+        lastShape = ToolType.entries.firstOrNull { it.name == p.getString("shape", null) && it.isGeometry } ?: ToolType.ARROW
+        shapeDashed = p.getBoolean("dash", false)
+        shapeFilled = p.getBoolean("fill", false)
+        doubleArrow = p.getBoolean("doubleArrow", false)
+        onSelectTool(ToolType.PEN)
     }
 
-    override fun onSelectColor(color: Int) {
-        uiState.activeColor = color
-        canvasView.activeColor = color
+    private val ToolType.inkSlot get() = when {
+        isGeometry -> "geometry"
+        this == ToolType.PENCIL -> "pencil"
+        this == ToolType.HIGHLIGHTER -> "marker"
+        else -> "pen"
     }
+
+    private fun applyTool() = with(uiState) {
+        canvasView.activeTool = activeTool
+        canvasView.activeColor = activeColor
+        canvasView.activeWidth = activeWidth
+        canvasView.penNibStyle = penNibStyle
+        canvasView.penPressureSensitivity = penPressureSensitivity
+        canvasView.pencilGrade = pencilGrade
+        canvasView.pencilTiltShading = pencilTiltShading
+        canvasView.highlighterWidth = highlighterWidth
+        canvasView.highlighterAlpha = highlighterAlpha
+        canvasView.highlighterStraight = highlighterStraight
+        canvasView.eraserMode = eraserMode
+        canvasView.eraserRadius = eraserRadius
+        canvasView.eraserHighlighterOnly = eraserHighlighterOnly
+        canvasView.laserMode = laserMode
+        canvasView.laserColor = laserColor
+        canvasView.laserRadius = laserRadius
+        canvasView.laserDurationMs = laserDurationMs
+        canvasView.autoStraightenLine = autoStraighten
+        canvasView.shapeDashed = shapeDashed
+        canvasView.shapeFilled = shapeFilled
+        canvasView.doubleArrow = doubleArrow
+        canvasView.invalidate()
+    }
+
+    private inline fun updateTool(change: GeminiWorkspaceState.() -> Unit) = with(uiState) {
+        change()
+        applyTool()
+        toolPrefs.edit()
+            .putInt(activeTool.inkSlot + "_color", activeColor)
+            .putFloat(activeTool.inkSlot + "_width", activeWidth)
+            .putString("nib", penNibStyle.name).putFloat("pressure", penPressureSensitivity)
+            .putString("grade", pencilGrade.name).putBoolean("tilt", pencilTiltShading)
+            .putBoolean("straight", highlighterStraight).putFloat("markerWidth", highlighterWidth)
+            .putInt("markerAlpha", highlighterAlpha).putString("eraser", eraserMode.name)
+            .putFloat("radius", eraserRadius).putBoolean("markerOnly", eraserHighlighterOnly)
+            .putString("laser", laserMode.name).putInt("laserColor", laserColor)
+            .putFloat("laserRadius", laserRadius).putInt("duration", laserDurationMs)
+            .putBoolean("autoStraighten", autoStraighten)
+            .putBoolean("dash", shapeDashed).putBoolean("fill", shapeFilled)
+            .putBoolean("doubleArrow", doubleArrow).apply()
+    }
+
+    override fun onSelectTool(tool: ToolType) = with(uiState) {
+        activeTool = tool
+        if (tool.isGeometry && lastShape != tool) {
+            lastShape = tool
+            toolPrefs.edit().putString("shape", tool.name).apply()
+        }
+        val defaultColor = if (tool == ToolType.HIGHLIGHTER) 0xFFFFD600.toInt() else 0xFF1C1C1E.toInt()
+        activeColor = toolPrefs.getInt(tool.inkSlot + "_color", defaultColor)
+        activeWidth = toolPrefs.getFloat(tool.inkSlot + "_width", 3.2f)
+        applyTool()
+    }
+
+    override fun onCanvasContact() {
+        uiState.activeToolSettingsTarget = null
+    }
+
+    override fun onSelectColor(color: Int) = updateTool { activeColor = color }
 
     override fun onLassoMode(mode: LassoMode) {
         uiState.lassoMode = mode
@@ -320,79 +400,32 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE).edit().putString("lasso_mode", mode.name).apply()
     }
 
-    override fun onChangeWidth(width: Float) {
-        uiState.activeWidth = width
-        canvasView.activeWidth = width
+    override fun onChangeWidth(width: Float) = updateTool { activeWidth = width }
+    override fun onChangePenNibStyle(style: PenNibStyle) = updateTool { penNibStyle = style }
+    override fun onChangePenPressure(sensitivity: Float) = updateTool { penPressureSensitivity = sensitivity }
+    override fun onChangePencilGrade(grade: PencilGrade) = updateTool { pencilGrade = grade }
+    override fun onTogglePencilTilt(enabled: Boolean) = updateTool { pencilTiltShading = enabled }
+    override fun onChangeHighlighterWidth(width: Float) = updateTool { highlighterWidth = width }
+    override fun onChangeHighlighterAlpha(alpha: Int) = updateTool { highlighterAlpha = alpha }
+    override fun onStraightHighlighter(enabled: Boolean) = updateTool { highlighterStraight = enabled }
+    override fun onChangeEraserMode(mode: EraserMode) = updateTool { eraserMode = mode }
+    override fun onChangeEraserRadius(radius: Float) = updateTool { eraserRadius = radius }
+    override fun onToggleEraserHighlighterOnly(enabled: Boolean) = updateTool { eraserHighlighterOnly = enabled }
+    override fun onChangeLaserMode(mode: LaserMode) = updateTool { laserMode = mode }
+    override fun onChangeLaserColor(color: Int) = updateTool { laserColor = color }
+    override fun onChangeLaserRadius(radius: Float) = updateTool { laserRadius = radius }
+    override fun onChangeLaserDuration(durationMs: Int) = updateTool { laserDurationMs = durationMs }
+    override fun onToggleAutoStraighten(enabled: Boolean) = updateTool { autoStraighten = enabled }
+    override fun onShapeStyle(dashed: Boolean, filled: Boolean, doubleArrow: Boolean) = updateTool {
+        shapeDashed = dashed
+        shapeFilled = filled
+        this.doubleArrow = doubleArrow
     }
 
-    override fun onChangePenNibStyle(style: PenNibStyle) {
-        uiState.penNibStyle = style
-        canvasView.penNibStyle = style
-    }
-
-    override fun onChangePenPressure(sensitivity: Float) {
-        uiState.penPressureSensitivity = sensitivity
-        canvasView.penPressureSensitivity = sensitivity
-    }
-
-    override fun onChangePencilGrade(grade: PencilGrade) {
-        uiState.pencilGrade = grade
-        canvasView.pencilGrade = grade
-    }
-
-    override fun onTogglePencilTilt(enabled: Boolean) {
-        uiState.pencilTiltShading = enabled
-        canvasView.pencilTiltShading = enabled
-    }
-
-    override fun onChangeHighlighterWidth(width: Float) {
-        uiState.highlighterWidth = width
-        canvasView.highlighterWidth = width
-    }
-
-    override fun onChangeHighlighterAlpha(alpha: Int) {
-        uiState.highlighterAlpha = alpha
-        canvasView.highlighterAlpha = alpha
-    }
-
-    override fun onChangeEraserMode(mode: EraserMode) {
-        uiState.eraserMode = mode
-        canvasView.eraserMode = mode
-    }
-
-    override fun onChangeEraserRadius(radius: Float) {
-        uiState.eraserRadius = radius
-        canvasView.eraserRadius = radius
-    }
-
-    override fun onToggleEraserHighlighterOnly(enabled: Boolean) {
-        uiState.eraserHighlighterOnly = enabled
-        canvasView.eraserHighlighterOnly = enabled
-    }
-
-    override fun onClearCurrentPage() {
-        canvasView.clearCurrentPage()
-        Toast.makeText(this, "已清空当前页", Toast.LENGTH_SHORT).show()
-    }
-
-    override fun onChangeLaserMode(mode: LaserMode) {
-        uiState.laserMode = mode
-        canvasView.laserMode = mode
-    }
-
-    override fun onChangeLaserColor(color: Int) {
-        uiState.laserColor = color
-        canvasView.laserColor = color
-    }
-
-    override fun onChangeLaserDuration(durationMs: Int) {
-        uiState.laserDurationMs = durationMs
-        canvasView.laserDurationMs = durationMs
-    }
-
-    override fun onToggleAutoStraighten(enabled: Boolean) {
-        uiState.autoStraighten = enabled
-        canvasView.autoStraightenLine = enabled
+    override fun onClearPageHandwriting() {
+        if (canvasView.clearPageHandwriting()) {
+            Toast.makeText(this, "已清除本页手写，可撤销", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onToggleStylusOnly(enabled: Boolean) {

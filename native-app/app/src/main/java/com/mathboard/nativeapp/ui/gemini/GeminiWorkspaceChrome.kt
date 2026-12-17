@@ -134,6 +134,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import com.mathboard.nativeapp.model.isHandwriting
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -186,7 +189,10 @@ interface GeminiWorkspaceActions {
     fun onChangeEraserMode(mode: EraserMode)
     fun onChangeEraserRadius(radius: Float)
     fun onToggleEraserHighlighterOnly(enabled: Boolean)
-    fun onClearCurrentPage()
+    fun onClearPageHandwriting()
+    fun onChangeLaserRadius(radius: Float)
+    fun onStraightHighlighter(enabled: Boolean)
+    fun onShapeStyle(dashed: Boolean, filled: Boolean, doubleArrow: Boolean)
     fun onChangeLaserMode(mode: LaserMode)
     fun onChangeLaserColor(color: Int)
     fun onChangeLaserDuration(durationMs: Int)
@@ -319,25 +325,14 @@ fun GeminiWorkspaceOverlay(
                 }
             }
 
-            if (state.activeTool == ToolType.LASSO && !state.focusMode && !isAiFullscreen && !state.hasSelection) {
-                Surface(
-                    shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding().padding(bottom = 80.dp)
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LassoMode.entries.forEach { mode ->
-                            FilterChip(selected = state.lassoMode == mode, onClick = { actions.onLassoMode(mode) },
-                                leadingIcon = { Icon(if (mode == LassoMode.FREE) Icons.Rounded.Gesture else Icons.Rounded.CropSquare,
-                                    null, Modifier.size(17.dp)) }, label = { Text(mode.label) })
-                        }
-                    }
-                }
+            LaunchedEffect(state.activeSheet, state.focusMode, isAiFullscreen, state.showBookshelfDrawer) {
+                if (state.activeSheet != null || state.focusMode || isAiFullscreen || state.showBookshelfDrawer)
+                    state.activeToolSettingsTarget = null
             }
 
             // 3. Selection Floating Action Pill (Move/Resize hint + Zoom In/Out + AI + GeoGebra + Delete)
             AnimatedVisibility(
-                visible = state.hasSelection && !state.focusMode && !isAiFullscreen,
+                visible = state.hasSelection && state.activeToolSettingsTarget == null && !state.focusMode && !isAiFullscreen,
                 enter = fadeIn() + slideInVertically { it / 2 },
                 exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier
@@ -438,17 +433,8 @@ fun GeminiWorkspaceOverlay(
                 }
             }
 
-            // 4. Bottom Floating Gemini Tool Dock (with direct Arrow, Hand/Move, and prominent '+' Insert!)
-            AnimatedVisibility(
-                visible = !state.focusMode && !isAiFullscreen,
-                enter = fadeIn() + slideInVertically { it },
-                exit = fadeOut() + slideOutVertically { it },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-            ) {
-                GeminiBottomToolDock(state = state, actions = actions)
+            if (!state.focusMode && !isAiFullscreen) {
+                CanvasToolDock(state, actions)
             }
 
             // 5. All Material 3 ModalBottomSheets (Unified Android Gemini Interaction)
@@ -463,7 +449,6 @@ fun GeminiWorkspaceOverlay(
                     Box(modifier = Modifier.imePadding()) {
                         when (currentSheet) {
                             WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions)
-                            WorkspaceSheet.SHAPES -> ShapesSheet(state, actions)
                             WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                             WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
                             WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions)
@@ -478,24 +463,6 @@ fun GeminiWorkspaceOverlay(
                             WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
                         }
                     }
-                }
-            }
-
-            // 5.5. Tool-Specific Nib / Eraser / Laser Settings ModalBottomSheet (Tap selected pen again!)
-            val settingsTool = state.activeToolSettingsTarget
-            if (settingsTool != null && !isAiFullscreen) {
-                ModalBottomSheet(
-                    onDismissRequest = { state.activeToolSettingsTarget = null },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                ) {
-                    ToolSettingsSheet(
-                        tool = settingsTool,
-                        state = state,
-                        actions = actions,
-                        onDismiss = { state.activeToolSettingsTarget = null }
-                    )
                 }
             }
 
@@ -640,7 +607,7 @@ private fun GeminiWindowHost(
     }
 
     DisposableEffect(Unit) {
-        onDispose { persistBounds() }
+        onDispose { state.aiBounds = null; persistBounds() }
     }
 
     val handleModeChange: (AiWindowMode) -> Unit = { newMode ->
@@ -677,6 +644,7 @@ private fun GeminiWindowHost(
                         shadowElevation = 16.dp,
                         modifier = Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { state.aiBounds = it.boundsInRoot() }
                             .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
                             .clip(RoundedCornerShape(24.dp))
                     ) {
@@ -763,6 +731,7 @@ private fun GeminiWindowHost(
                         shadowElevation = 22.dp,
                         modifier = Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { state.aiBounds = it.boundsInRoot() }
                             .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
                             .clip(RoundedCornerShape(24.dp))
                     ) {
@@ -1097,288 +1066,6 @@ private fun ModePillTab(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    val isShapeActive = state.activeTool in setOf(ToolType.LINE, ToolType.RECT, ToolType.OVAL, ToolType.TRIANGLE, ToolType.AXES)
-    Surface(
-        shape = RoundedCornerShape(30.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        modifier = Modifier.border(0.9.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(30.dp))
-    ) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            // Undo / Redo
-            DockIconBtn(Icons.AutoMirrored.Rounded.Undo, "撤销", enabled = state.canUndo) { actions.onUndo() }
-            DockIconBtn(Icons.AutoMirrored.Rounded.Redo, "重做", enabled = state.canRedo) { actions.onRedo() }
-
-            DockSeparator()
-
-            // Custom Vector Pen / Pencil / Highlighter / Eraser / Laser Tools
-            // Tap once to select; tap again when selected to open Nib / Eraser / Laser settings!
-            val activeInk = Color(state.activeColor)
-            val onPrimaryTint = MaterialTheme.colorScheme.onPrimaryContainer
-            val normalTint = MaterialTheme.colorScheme.onSurfaceVariant
-
-            CustomDockToolPill(
-                label = "钢笔",
-                selected = state.activeTool == ToolType.PEN,
-                icon = { sel -> FountainPenIcon(inkColor = activeInk, tint = if (sel) onPrimaryTint else normalTint) }
-            ) {
-                if (state.activeTool == ToolType.PEN) state.activeToolSettingsTarget = ToolType.PEN
-                else actions.onSelectTool(ToolType.PEN)
-            }
-            CustomDockToolPill(
-                label = "铅笔",
-                selected = state.activeTool == ToolType.PENCIL,
-                icon = { sel -> WoodPencilIcon(inkColor = activeInk, tint = if (sel) onPrimaryTint else normalTint) }
-            ) {
-                if (state.activeTool == ToolType.PENCIL) state.activeToolSettingsTarget = ToolType.PENCIL
-                else actions.onSelectTool(ToolType.PENCIL)
-            }
-            CustomDockToolPill(
-                label = "荧光笔",
-                selected = state.activeTool == ToolType.HIGHLIGHTER,
-                icon = { sel -> HighlighterPenIcon(inkColor = activeInk, tint = if (sel) onPrimaryTint else normalTint) }
-            ) {
-                if (state.activeTool == ToolType.HIGHLIGHTER) state.activeToolSettingsTarget = ToolType.HIGHLIGHTER
-                else actions.onSelectTool(ToolType.HIGHLIGHTER)
-            }
-            CustomDockToolPill(
-                label = "橡皮",
-                selected = state.activeTool == ToolType.ERASER,
-                icon = { sel -> EraserToolIcon(tint = if (sel) onPrimaryTint else normalTint) }
-            ) {
-                if (state.activeTool == ToolType.ERASER) state.activeToolSettingsTarget = ToolType.ERASER
-                else actions.onSelectTool(ToolType.ERASER)
-            }
-            CustomDockToolPill(
-                label = "激光笔",
-                selected = state.activeTool == ToolType.LASER,
-                icon = { sel -> LaserPointerIcon(laserColor = Color(state.laserColor), tint = if (sel) onPrimaryTint else normalTint) }
-            ) {
-                if (state.activeTool == ToolType.LASER) state.activeToolSettingsTarget = ToolType.LASER
-                else actions.onSelectTool(ToolType.LASER)
-            }
-
-            // Direct Arrow tool + Shapes drawer!
-            DockToolPill(Icons.AutoMirrored.Rounded.ArrowForward, "箭头", state.activeTool == ToolType.ARROW) {
-                actions.onSelectTool(ToolType.ARROW)
-            }
-            DockToolPill(Icons.Rounded.Category, "图形", isShapeActive) {
-                state.activeSheet = WorkspaceSheet.SHAPES
-            }
-
-            DockSeparator()
-
-            // Pointer (Select / Move / Resize Cards!) + Hand (Pure Canvas Pan!) + Lasso + Text
-            DockToolPill(Icons.Rounded.NearMe, "选择", state.activeTool == ToolType.POINTER, showCheck = true) {
-                actions.onSelectTool(ToolType.POINTER)
-            }
-            DockToolPill(Icons.Rounded.PanTool, "抓手", state.activeTool == ToolType.HAND, showCheck = true) {
-                actions.onSelectTool(ToolType.HAND)
-            }
-            DockToolPill(if (state.lassoMode == LassoMode.FREE) Icons.Rounded.Gesture else Icons.Rounded.CropSquare,
-                state.lassoMode.label, state.activeTool == ToolType.LASSO, showCheck = false) {
-                if (state.activeTool == ToolType.LASSO) actions.onLassoMode(
-                    if (state.lassoMode == LassoMode.FREE) LassoMode.RECTANGLE else LassoMode.FREE
-                ) else actions.onSelectTool(ToolType.LASSO)
-            }
-            DockToolPill(Icons.Rounded.TextFields, "文本", state.activeTool == ToolType.TEXT, showCheck = true) {
-                actions.onSelectTool(ToolType.TEXT)
-            }
-
-            DockSeparator()
-
-            // Quick Color Dots with Notability-style white checkmark + Brush/Paper Sheet
-            state.quickColors.forEach { c ->
-                val selected = c == state.activeColor
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = if (selected) 2.2.dp else 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            shape = CircleShape
-                        )
-                        .padding(3.dp)
-                        .clickable { actions.onSelectColor(c) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(Color(c))
-                    )
-                    if (selected) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = "已选中颜色",
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
-
-            DockIconBtn(Icons.Rounded.Tune, "笔触与纸张") {
-                state.activeSheet = WorkspaceSheet.BRUSH_PAPER
-            }
-
-            DockSeparator()
-
-            // Prominent Gemini Primary '+' Insert Button (Images, Videos, Formulas, PDF, Rust Calc!)
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(CircleShape).clickable { state.activeSheet = WorkspaceSheet.INSERT_HUB }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "插入", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "插入",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockIconBtn(icon: ImageVector, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .size(36.dp)
-            .alpha(if (enabled) 1f else 0.35f)
-    ) {
-        Icon(icon, contentDescription = desc, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun CustomDockToolPill(
-    label: String,
-    selected: Boolean,
-    icon: @Composable (Boolean) -> Unit,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = if (selected) 10.dp else 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(contentAlignment = Alignment.BottomEnd) {
-                icon(selected)
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "已选中",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(9.dp)
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(visible = selected) {
-                Text(
-                    text = "$label ▾",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(start = 5.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockToolPill(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    showCheck: Boolean = true,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = if (selected) 10.dp else 8.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp)
-            )
-            AnimatedVisibility(visible = selected) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = label,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                    if (showCheck) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "已选中",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(start = 3.dp)
-                                .size(14.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockSeparator() {
-    Box(
-        modifier = Modifier
-            .padding(horizontal = 4.dp)
-            .width(1.dp)
-            .height(22.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant)
-    )
-}
-
 // =========================================================================
 // Unified Android Gemini Material 3 ModalBottomSheets
 // =========================================================================
@@ -1445,59 +1132,6 @@ private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
 }
 
 @Composable
-private fun ShapesSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    val shapes = listOf(
-        Triple(ToolType.ARROW, Icons.AutoMirrored.Rounded.ArrowForward, "箭头（向量/标注）"),
-        Triple(ToolType.LINE, Icons.Rounded.Remove, "直线段"),
-        Triple(ToolType.RECT, Icons.Rounded.CropSquare, "矩形"),
-        Triple(ToolType.OVAL, Icons.Rounded.Circle, "圆 / 椭圆"),
-        Triple(ToolType.TRIANGLE, Icons.Rounded.ChangeHistory, "三角形"),
-        Triple(ToolType.AXES, Icons.Rounded.GridOn, "直角坐标系")
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("箭头与几何图形", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        shapes.chunked(3).forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (tool, icon, label) ->
-                    val active = state.activeTool == tool
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                actions.onSelectTool(tool)
-                                state.activeSheet = null
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                icon,
-                                contentDescription = label,
-                                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-    }
-}
-
-@Composable
 private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     Column(
         modifier = Modifier
@@ -1506,25 +1140,7 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("笔触与纸张", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-
-        val tool = when (state.activeTool) {
-            ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER -> state.activeTool
-            else -> ToolType.PEN
-        }
-        LiveToolPreview(tool, state, actions)
-        val erasing = tool == ToolType.ERASER
-        val marker = tool == ToolType.HIGHLIGHTER
-        val value = if (erasing) state.eraserRadius * 2 else if (marker) state.highlighterWidth else state.activeWidth
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (erasing) "橡皮直径" else "${tool.label}粗细", fontSize = 13.sp)
-            Slider(value, { when {
-                erasing -> actions.onChangeEraserRadius(it / 2)
-                marker -> actions.onChangeHighlighterWidth(it)
-                else -> actions.onChangeWidth(it)
-            } }, Modifier.weight(1f), valueRange = if (erasing) 24f..128f else if (marker) 10f..40f else 1f..16f)
-            Text("${"%.1f".format(value)} px", fontSize = 13.sp)
-        }
+        Text("纸张与常用色", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
         // Curated swatches with Notability-style white checkmark + quick-slot management
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1576,7 +1192,7 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Rust 自动拉直直线", fontSize = 14.5.sp)
+            Text("钢笔与铅笔停笔自动规整", fontSize = 14.5.sp)
             Switch(checked = state.autoStraighten, onCheckedChange = { actions.onToggleAutoStraighten(it) })
         }
         Row(
@@ -1951,6 +1567,24 @@ private fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                         }
                     }
                 }
+            }
+        }
+        val page = doc.currentPage()
+        var confirm by remember(page.id) { mutableStateOf(false) }
+        if (confirm) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("仅清除本页钢笔、铅笔和荧光笔笔迹，保留图形与附件。", Modifier.weight(1f), fontSize = 14.sp)
+                TextButton(onClick = { confirm = false }) { Text("取消") }
+                TextButton(onClick = {
+                    actions.onClearPageHandwriting()
+                    state.activeSheet = null
+                }) { Text("确认清除", color = MaterialTheme.colorScheme.error) }
+            }
+        } else {
+            TextButton(enabled = page.strokes.any { it.tool.isHandwriting }, onClick = { confirm = true }) {
+                Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("清除本页手写")
             }
         }
         Spacer(Modifier.height(14.dp))

@@ -41,11 +41,13 @@ import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.StrokePoint
 import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
+import com.mathboard.nativeapp.model.isHandwriting
+import com.mathboard.nativeapp.model.isGeometry
+import com.mathboard.nativeapp.model.canFill
 import com.mathboard.nativeapp.model.VideoCard
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -61,6 +63,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     interface Listener {
+        fun onCanvasContact() {}
         fun onDocumentMutated()
         fun onZoomChanged(zoomPercent: Int)
         fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean)
@@ -89,8 +92,21 @@ class MathBoardCanvasView @JvmOverloads constructor(
     var eraserRadius: Float = 26f
     var eraserHighlighterOnly: Boolean = false
     var laserMode: LaserMode = LaserMode.TRAIL
+        set(value) {
+            if (field != value) {
+                laserTrail.clear()
+                laserDown = false
+                field = value
+            }
+        }
     var laserColor: Int = Color.parseColor("#EF4444")
     var laserDurationMs: Int = 1300
+    var laserRadius = 15f
+    var highlighterStraight = false
+    var shapeDashed = false
+    var shapeFilled = false
+    var doubleArrow = false
+    private var laserDown = false
     var autoStraightenLine: Boolean = true
 
     private data class LaserSample(val x: Float, val y: Float, val timeMs: Long, val breakBefore: Boolean)
@@ -126,7 +142,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val holdSnapRunnable = Runnable {
         val st = activeStroke ?: return@Runnable
         if (!autoStraightenLine || activeStrokeSnapped) return@Runnable
-        if (st.tool != ToolType.PEN && st.tool != ToolType.PENCIL && st.tool != ToolType.HIGHLIGHTER) return@Runnable
+        if (st.tool != ToolType.PEN && st.tool != ToolType.PENCIL) return@Runnable
         val recognized = SmartShapeRecognizer.recognize(st.points) ?: return@Runnable
         st.points.clear()
         st.points.addAll(recognized.points)
@@ -469,17 +485,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    fun clearCurrentPage() {
+    fun clearPageHandwriting(): Boolean {
         val page = doc.currentPage()
+        if (page.strokes.none { it.tool.isHandwriting }) return false
         pushUndoSnapshot(page)
-        page.strokes.clear()
-        page.formulas.clear()
-        page.texts.clear()
-        page.graphs.clear()
-        page.videos.clear()
-        page.images.clear()
+        page.strokes.removeAll { it.tool.isHandwriting }
         clearSelection()
         notifyHistoryAndSave()
+        return true
     }
 
     fun addFormulaCard(latex: String, bgColor: Int = Color.TRANSPARENT) {
@@ -688,6 +701,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
+        // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
+        if (action == MotionEvent.ACTION_DOWN) listener?.onCanvasContact()
         val primaryTool = event.getToolType(0)
 
         // 1. Two-finger pinch-zoom & pan
@@ -791,6 +806,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     width = strokeWidth,
                     alpha = alpha,
                     nibStyle = penNibStyle,
+                    dashed = effectiveTool.isGeometry && shapeDashed,
+                    filled = effectiveTool.canFill && shapeFilled,
+                    doubleArrow = effectiveTool == ToolType.ARROW && doubleArrow,
                     points = mutableListOf(wp)
                 )
                 activeStrokeSnapped = false
@@ -815,7 +833,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 if (activeStrokeSnapped) {
                     return true
                 }
-                if (isShapeTool(stroke.tool)) {
+                if (stroke.tool.isGeometry || (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) {
                     val endPt = screenToWorld(event.x, event.y, 0.5f, 0f)
                     if (stroke.points.size == 1) stroke.points.add(endPt) else stroke.points[1] = endPt
                     invalidate()
@@ -834,7 +852,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 appendIfMoved(stroke, cur)
 
                 // Hold-to-Snap 360ms stationary detection for Circle/Ellipse/Triangle/Rectangle/Line
-                if (autoStraightenLine && stroke.points.size >= 8) {
+                if (stroke.tool != ToolType.HIGHLIGHTER && autoStraightenLine && stroke.points.size >= 8) {
                     if (hypot((event.x - holdAnchorX).toDouble(), (event.y - holdAnchorY).toDouble()) > 12.0) {
                         holdAnchorX = event.x
                         holdAnchorY = event.y
@@ -877,6 +895,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 activeStrokeSnapped = false
                 predictedPoint = null
                 if (stroke != null && stroke.points.isNotEmpty()) {
+                    if (!wasSnapped && (stroke.tool.isGeometry ||
+                            (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight))) {
+                        val end = screenToWorld(event.x, event.y, 0.5f, 0f)
+                        if (stroke.points.size > 1) stroke.points[1] = end
+                        else if (end.x != stroke.points[0].x || end.y != stroke.points[0].y) stroke.points.add(end)
+                    }
                     // Rust zero-GC stroke smoothing for Pen (keep raw tilt & micro-grain points for Pencil!)
                     if (!wasSnapped && stroke.tool == ToolType.PEN && stroke.points.size >= 3) {
                         val fitted = RustMathCore.smoothStroke(
@@ -1220,23 +1244,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
     }
 
-    private fun maybeStraightenLine(s: InkStroke): InkStroke {
-        val first = s.points.first()
-        val last = s.points.last()
-        val dx = last.x - first.x
-        val dy = last.y - first.y
-        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-        if (len < 70f) return s
-        var maxDev = 0f
-        for (p in s.points) {
-            val dev = abs(dy * (p.x - first.x) - dx * (p.y - first.y)) / len
-            if (dev > maxDev) maxDev = dev
-        }
-        return if (maxDev <= max(3.5f, len * 0.028f)) {
-            s.copy(tool = ToolType.LINE, points = mutableListOf(first, last))
-        } else s
-    }
-
     private fun handleSingleFingerPan(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { isPanning = true; lastTouchX = event.x; lastTouchY = event.y }
@@ -1296,11 +1303,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 hoverVisible = false
                 val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                laserDown = true
+                if (laserMode == LaserMode.DOT) laserTrail.clear()
                 laserTrail.addLast(LaserSample(wp.x, wp.y, now, breakBefore = true))
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                for (h in 0 until event.historySize) {
+                if (laserMode == LaserMode.DOT) laserTrail.clear()
+                else for (h in 0 until event.historySize) {
                     val hp = screenToWorld(event.getHistoricalX(0, h), event.getHistoricalY(0, h), 0.5f, 0f)
                     laserTrail.addLast(LaserSample(hp.x, hp.y, now, breakBefore = false))
                 }
@@ -1310,6 +1320,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                laserDown = false
+                if (laserMode == LaserMode.DOT) laserTrail.clear()
                 invalidate()
             }
         }
@@ -1319,7 +1331,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (laserTrail.isEmpty()) return
         val now = android.os.SystemClock.uptimeMillis()
         val maxAge = laserDurationMs.coerceIn(400, 3500).toFloat()
-        while (laserTrail.isNotEmpty() && now - laserTrail.first().timeMs > maxAge) {
+        while (laserTrail.size > (if (laserDown) 1 else 0) && now - laserTrail.first().timeMs > maxAge) {
             laserTrail.removeFirst()
         }
         if (laserTrail.isEmpty()) return
@@ -1327,7 +1339,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val baseR = Color.red(laserColor)
         val baseG = Color.green(laserColor)
         val baseB = Color.blue(laserColor)
-        val beamW = max(3.5f, 6.5f / zoom)
+        val beamW = laserRadius * 0.44f / zoom
 
         if (laserMode == LaserMode.TRAIL && laserTrail.size >= 2) {
             val list = laserTrail.toList()
@@ -1354,9 +1366,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         // Bright glowing laser tip dot at the newest point
         val tip = laserTrail.last()
-        val tipLife = (1f - (now - tip.timeMs) / maxAge).coerceIn(0f, 1f)
+        val tipLife = if (laserDown) 1f else (1f - (now - tip.timeMs) / maxAge).coerceIn(0f, 1f)
         if (tipLife > 0.02f) {
-            val dotR = (if (laserMode == LaserMode.DOT) 15f else 10f) / zoom
+            val dotR = laserRadius * (if (laserMode == LaserMode.DOT) 1f else 0.7f) / zoom
             laserDotPaint.color = Color.argb((tipLife * 75).toInt(), baseR, baseG, baseB)
             canvas.drawCircle(tip.x, tip.y, dotR * 1.9f, laserDotPaint)
             laserDotPaint.color = Color.argb((tipLife * 215).toInt(), baseR, baseG, baseB)
@@ -1364,7 +1376,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             laserDotPaint.color = Color.argb((tipLife * 255).toInt(), 255, 255, 255)
             canvas.drawCircle(tip.x, tip.y, dotR * 0.45f, laserDotPaint)
         }
-        postInvalidateOnAnimation()
+        if (!laserDown || (laserMode == LaserMode.TRAIL && laserTrail.size > 1)) postInvalidateOnAnimation()
     }
 
     private fun eraseAtScreenPoint(sx: Float, sy: Float) {
@@ -1460,7 +1472,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             val erase = erasingNow || hoverEraser
             val tool = if (erase) ToolType.ERASER else activeTool
             val r = when (tool) {
-                ToolType.LASER -> 12f
+                ToolType.LASER -> laserRadius * (if (laserMode == LaserMode.DOT) 1f else 0.7f)
                 ToolType.LASSO, ToolType.HAND, ToolType.POINTER, ToolType.TEXT -> 5f
                 else -> ToolSize.diameter(tool, activeWidth, penNibStyle, pencilGrade, highlighterWidth, eraserRadius, zoom) / 2
             }
@@ -1498,11 +1510,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 if (bmp != null) bitmapCache.put(key, bmp)
                 bmp
             }.getOrNull()
-        }
-
-        private fun isShapeTool(t: ToolType): Boolean {
-            return t == ToolType.LINE || t == ToolType.ARROW || t == ToolType.RECT ||
-                t == ToolType.OVAL || t == ToolType.TRIANGLE || t == ToolType.AXES
         }
 
         private fun cloneStrokes(src: List<InkStroke>): List<InkStroke> =
@@ -1696,38 +1703,45 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 strokeWidth = stroke.width
             }
 
-            if (isShapeTool(stroke.tool) && pts.size >= 2) {
-                val p0 = pts.first(); val p1 = pts.last()
-                when (stroke.tool) {
-                    ToolType.LINE -> canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
-                    ToolType.ARROW -> {
-                        canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
-                        val ang = atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble())
-                        val len = max(16f, stroke.width * 4.5f)
-                        canvas.drawLine(p1.x, p1.y, p1.x - (len * cos(ang - 0.45)).toFloat(), p1.y - (len * sin(ang - 0.45)).toFloat(), paint)
-                        canvas.drawLine(p1.x, p1.y, p1.x - (len * cos(ang + 0.45)).toFloat(), p1.y - (len * sin(ang + 0.45)).toFloat(), paint)
+            if (stroke.tool.isGeometry && pts.size >= 2) {
+                val a = pts.first()
+                val b = pts.last()
+                if (stroke.dashed) {
+                    val unit = stroke.width.coerceAtLeast(2f)
+                    paint.pathEffect = DashPathEffect(floatArrayOf(unit * 4, unit * 3), 0f)
+                }
+                if (stroke.tool.canFill) {
+                    val rect = RectF(min(a.x,b.x), min(a.y,b.y), max(a.x,b.x), max(a.y,b.y))
+                    val path = Path().apply {
+                        when (stroke.tool) {
+                            ToolType.RECT -> addRect(rect, Path.Direction.CW)
+                            ToolType.OVAL -> addOval(rect, Path.Direction.CW)
+                            else -> {
+                                moveTo(rect.centerX(), rect.top)
+                                lineTo(rect.left, rect.bottom)
+                                lineTo(rect.right, rect.bottom)
+                                close()
+                            }
+                        }
                     }
-                    ToolType.RECT -> canvas.drawRect(min(p0.x, p1.x), min(p0.y, p1.y), max(p0.x, p1.x), max(p0.y, p1.y), paint)
-                    ToolType.OVAL -> canvas.drawOval(RectF(min(p0.x, p1.x), min(p0.y, p1.y), max(p0.x, p1.x), max(p0.y, p1.y)), paint)
-                    ToolType.TRIANGLE -> {
-                        val x0 = min(p0.x, p1.x); val x1 = max(p0.x, p1.x)
-                        val y0 = min(p0.y, p1.y); val y1 = max(p0.y, p1.y)
-                        val path = Path().apply { moveTo((x0 + x1) / 2f, y0); lineTo(x0, y1); lineTo(x1, y1); close() }
+                    if (stroke.filled) {
+                        val fill = Paint(paint).apply {
+                            style = Paint.Style.FILL
+                            pathEffect = null
+                            alpha = stroke.alpha / 5
+                        }
+                        canvas.drawPath(path, fill)
+                    }
+                    canvas.drawPath(path, paint)
+                } else {
+                    // The renderer, lasso and eraser share the exact same arrowheads and axes.
+                    for (edge in stroke.outlines()) {
+                        if (edge.size == 3) paint.pathEffect = null
+                        val path = Path()
+                        path.moveTo(edge.first().x, edge.first().y)
+                        for (i in 1 until edge.size) path.lineTo(edge[i].x, edge[i].y)
                         canvas.drawPath(path, paint)
                     }
-                    ToolType.AXES -> {
-                        val x0 = min(p0.x, p1.x); val x1 = max(p0.x, p1.x)
-                        val y0 = min(p0.y, p1.y); val y1 = max(p0.y, p1.y)
-                        val cx = (x0 + x1) / 2f; val cy = (y0 + y1) / 2f
-                        canvas.drawLine(x0, cy, x1, cy, paint)
-                        canvas.drawLine(cx, y1, cx, y0, paint)
-                        val ah = 14f
-                        canvas.drawLine(x1, cy, x1 - ah, cy - ah * 0.5f, paint)
-                        canvas.drawLine(x1, cy, x1 - ah, cy + ah * 0.5f, paint)
-                        canvas.drawLine(cx, y0, cx - ah * 0.5f, y0 + ah, paint)
-                        canvas.drawLine(cx, y0, cx + ah * 0.5f, y0 + ah, paint)
-                    }
-                    else -> Unit
                 }
                 return
             }

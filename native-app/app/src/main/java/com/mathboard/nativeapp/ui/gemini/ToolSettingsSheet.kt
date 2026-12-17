@@ -1,481 +1,223 @@
 package com.mathboard.nativeapp.ui.gemini
 
-import android.graphics.Color as AndroidColor
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mathboard.nativeapp.model.EraserMode
-import com.mathboard.nativeapp.model.LaserMode
-import com.mathboard.nativeapp.model.PenNibStyle
-import com.mathboard.nativeapp.model.PencilGrade
-import com.mathboard.nativeapp.model.ToolType
-import com.mathboard.nativeapp.canvas.ToolSize
-import com.mathboard.nativeapp.canvas.MathBoardCanvasView
-import com.mathboard.nativeapp.model.InkStroke
-import com.mathboard.nativeapp.model.StrokePoint
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.geometry.Offset
+import com.mathboard.nativeapp.model.*
 import com.mathboard.nativeapp.ui.NotabilityTokens
+import kotlin.math.abs
 
-/**
- * Tool-specific settings bottom sheet triggered when tapping an already-selected
- * Pen, Pencil, Highlighter, Eraser, or Laser Pointer in the dock.
- */
+internal object ToolPresets {
+    val ink = listOf(1.5f, 3.2f, 5f, 8f, 13f)
+    val pencil = listOf(2.2f, 3.2f, 5f, 8f, 13f)
+    val marker = listOf(10f, 14f, 18f, 28f, 40f)
+    val eraser = listOf(12f, 18f, 26f, 44f, 64f)
+    val laser = listOf(6f, 10f, 15f, 21f, 30f)
+    val markerColors = listOf(0xFFFFD600, 0xFF72DE42, 0xFFFF69A4, 0xFF41B8FF, 0xFFFF8F26, 0xFFB487FF).map { it.toInt() }
+    val laserColors = listOf(0xFFEF4444, 0xFF1471FF, 0xFF00BE67, 0xFFFF8300, 0xFFBA32FF, 0xFFFF267E).map { it.toInt() }
+}
+
 @Composable
-fun ToolSettingsSheet(
-    tool: ToolType,
-    state: GeminiWorkspaceState,
-    actions: GeminiWorkspaceActions,
-    onDismiss: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+    val tool = state.activeTool
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
         when (tool) {
-            ToolType.PEN -> PenSettingsContent(state, actions)
-            ToolType.PENCIL -> PencilSettingsContent(state, actions)
-            ToolType.HIGHLIGHTER -> HighlighterSettingsContent(state, actions)
-            ToolType.ERASER -> EraserSettingsContent(state, actions, onDismiss)
-            ToolType.LASER -> LaserSettingsContent(state, actions)
-            else -> Unit
-        }
-        Spacer(Modifier.height(14.dp))
-    }
-}
-
-@Composable
-private fun PenSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    Text("钢笔笔尖与参数", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-
-    LiveToolPreview(ToolType.PEN, state, actions)
-
-    Text("笔尖类型", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PenNibStyle.values().forEach { nib ->
-            val sel = state.penNibStyle == nib
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(
-                        if (sel) 1.8.dp else 1.dp,
-                        if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(14.dp)
-                    )
-                    .clickable { actions.onChangePenNibStyle(nib) }
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(nib.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+            ToolType.LASSO -> Segments(LassoMode.entries.map { it.label }, state.lassoMode.ordinal) {
+                actions.onLassoMode(LassoMode.entries[it])
+            }
+            ToolType.ERASER -> {
+                Segments(listOf("整笔", "局部"), state.eraserMode.ordinal) {
+                    actions.onChangeEraserMode(EraserMode.entries[it])
+                }
+                SizeDots(ToolPresets.eraser, state.eraserRadius, actions::onChangeEraserRadius)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .toggleable(state.eraserHighlighterOnly, role = Role.Switch, onValueChange = actions::onToggleEraserHighlighterOnly)
+                    .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("仅擦除荧光笔", Modifier.weight(1f), fontSize = 14.sp)
+                    Switch(checked = state.eraserHighlighterOnly, onCheckedChange = null)
+                }
+            }
+            ToolType.PEN -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Segments(listOf("钢笔尖", "圆珠", "书法"), state.penNibStyle.ordinal) {
+                            actions.onChangePenNibStyle(PenNibStyle.entries[it])
+                        }
                     }
-                    Text(nib.desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    ChoiceCycle("压感", listOf("轻", "中", "强"), listOf(.35f, .85f, 1f),
+                        state.penPressureSensitivity, actions::onChangePenPressure)
                 }
+                SizeDots(ToolPresets.ink, state.activeWidth, actions::onChangeWidth)
             }
-        }
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("笔画宽度", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Slider(value = state.activeWidth, onValueChange = { actions.onChangeWidth(it) }, valueRange = 1f..16f, modifier = Modifier.weight(1f))
-        Text("${"%.1f".format(state.activeWidth)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(1.5f, 2.5f, 4.0f, 6.0f).forEach { preset ->
-            FilterChip(
-                selected = kotlin.math.abs(state.activeWidth - preset) < 0.25f,
-                onClick = { actions.onChangeWidth(preset) },
-                label = { Text("${preset}px", fontSize = 12.sp) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("压感灵敏度", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Slider(
-            value = state.penPressureSensitivity,
-            onValueChange = { actions.onChangePenPressure(it) },
-            valueRange = 0f..1f,
-            modifier = Modifier.weight(1f)
-        )
-        Text("${(state.penPressureSensitivity * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("长停自动拉直直线", fontSize = 14.sp)
-        Switch(checked = state.autoStraighten, onCheckedChange = { actions.onToggleAutoStraighten(it) })
-    }
-
-    ColorSwatchStrip(
-        colors = NotabilityTokens.curatedSwatches,
-        selected = state.activeColor,
-        onSelect = { actions.onSelectColor(it) }
-    )
-}
-
-@Composable
-private fun PencilSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    Text("铅笔铅芯与质感", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-
-    LiveToolPreview(ToolType.PENCIL, state, actions)
-
-    Text("铅芯硬度（2H 浅细 → 4B 深浓）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PencilGrade.values().forEach { grade ->
-            FilterChip(
-                selected = state.pencilGrade == grade,
-                onClick = { actions.onChangePencilGrade(grade) },
-                label = { Text(grade.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("铅笔粗细", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Slider(value = state.activeWidth, onValueChange = { actions.onChangeWidth(it) }, valueRange = 1f..16f, modifier = Modifier.weight(1f))
-        Text("${"%.1f".format(state.activeWidth)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("S Pen 倾斜侧锋阴影", fontSize = 14.sp)
-        Switch(checked = state.pencilTiltShading, onCheckedChange = { actions.onTogglePencilTilt(it) })
-    }
-
-    ColorSwatchStrip(
-        colors = NotabilityTokens.curatedSwatches,
-        selected = state.activeColor,
-        onSelect = { actions.onSelectColor(it) }
-    )
-}
-
-@Composable
-private fun HighlighterSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    val hlSwatches = remember {
-        listOf(
-            AndroidColor.parseColor("#FDE047"),
-            AndroidColor.parseColor("#86EFAC"),
-            AndroidColor.parseColor("#7DD3FC"),
-            AndroidColor.parseColor("#F9A8D4"),
-            AndroidColor.parseColor("#FDBA74"),
-            AndroidColor.parseColor("#C4B5FD")
-        )
-    }
-
-    Text("荧光笔设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-
-    LiveToolPreview(ToolType.HIGHLIGHTER, state, actions)
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("笔头宽度", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Slider(
-            value = state.highlighterWidth,
-            onValueChange = { actions.onChangeHighlighterWidth(it) },
-            valueRange = 10f..40f,
-            modifier = Modifier.weight(1f)
-        )
-        Text("${state.highlighterWidth.toInt()} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(12f, 18f, 26f, 34f).forEach { preset ->
-            FilterChip(
-                selected = kotlin.math.abs(state.highlighterWidth - preset) < 2f,
-                onClick = { actions.onChangeHighlighterWidth(preset) },
-                label = { Text("${preset.toInt()}px", fontSize = 12.sp) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("不透明度", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Slider(
-            value = state.highlighterAlpha.toFloat(),
-            onValueChange = { actions.onChangeHighlighterAlpha(it.toInt()) },
-            valueRange = 45f..175f,
-            modifier = Modifier.weight(1f)
-        )
-        Text("${(state.highlighterAlpha * 100 / 255)}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    Text("荧光色盘", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ColorSwatchStrip(colors = hlSwatches, selected = state.activeColor, onSelect = { actions.onSelectColor(it) })
-}
-
-@Composable
-private fun EraserSettingsContent(
-    state: GeminiWorkspaceState,
-    actions: GeminiWorkspaceActions,
-    onDismiss: () -> Unit
-) {
-    var confirmClear by remember { mutableStateOf(false) }
-
-    Text("橡皮擦设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-    LiveToolPreview(ToolType.ERASER, state, actions)
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        EraserMode.values().forEach { mode ->
-            val sel = state.eraserMode == mode
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(
-                        if (sel) 1.8.dp else 1.dp,
-                        if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(16.dp)
-                    )
-                    .clickable { actions.onChangeEraserMode(mode) }
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(mode.label, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            ToolType.PENCIL -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Segments(PencilGrade.entries.map { it.label }, state.pencilGrade.ordinal) {
+                            actions.onChangePencilGrade(PencilGrade.entries[it])
+                        }
                     }
-                    Text(mode.desc, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SmallChoice("侧锋", state.pencilTiltShading) {
+                        actions.onTogglePencilTilt(!state.pencilTiltShading)
+                    }
+                }
+                SizeDots(ToolPresets.pencil, state.activeWidth, actions::onChangeWidth)
+            }
+            ToolType.HIGHLIGHTER -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Segments(listOf("自由", "自动拉直"), if (state.highlighterStraight) 1 else 0) {
+                            actions.onStraightHighlighter(it == 1)
+                        }
+                    }
+                    ChoiceCycle("浓度", listOf("浅", "中", "深"), listOf(60, 92, 145),
+                        state.highlighterAlpha, actions::onChangeHighlighterAlpha)
+                }
+                SizeDots(ToolPresets.marker, state.highlighterWidth, actions::onChangeHighlighterWidth)
+            }
+            ToolType.LASER -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Segments(listOf("光点指示", "轨迹渐隐"), if (state.laserMode == LaserMode.DOT) 0 else 1) {
+                            actions.onChangeLaserMode(if (it == 0) LaserMode.DOT else LaserMode.TRAIL)
+                        }
+                    }
+                    if (state.laserMode == LaserMode.TRAIL) {
+                        ChoiceCycle("拖尾", listOf("短", "中", "长"), listOf(800, 1300, 2400),
+                            state.laserDurationMs, actions::onChangeLaserDuration)
+                    }
+                }
+                SizeDots(ToolPresets.laser, state.laserRadius, actions::onChangeLaserRadius)
+            }
+            else -> if (tool.isGeometry) {
+                ShapeOptions(state, actions)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SmallChoice(if (state.shapeDashed) "虚线" else "实线", state.shapeDashed) {
+                        actions.onShapeStyle(!state.shapeDashed, state.shapeFilled, state.doubleArrow)
+                    }
+                    if (tool.canFill) SmallChoice("填充", state.shapeFilled) {
+                        actions.onShapeStyle(state.shapeDashed, !state.shapeFilled, state.doubleArrow)
+                    }
+                    Box(Modifier.weight(1f)) { SizeDots(ToolPresets.ink, state.activeWidth, actions::onChangeWidth) }
                 }
             }
         }
+        if (tool.isHandwriting || tool.isGeometry || tool == ToolType.LASER) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f), thickness = .6.dp)
+            Swatches(state, actions)
+        }
     }
+}
 
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("橡皮直径", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(10.dp))
-        Slider(
-            value = state.eraserRadius * 2f,
-            onValueChange = { actions.onChangeEraserRadius(it / 2f) },
-            valueRange = 24f..128f,
-            modifier = Modifier.weight(1f)
-        )
-        Text("${(state.eraserRadius * 2).toInt()} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("仅擦除荧光笔（保留钢笔笔记）", fontSize = 14.sp)
-        Switch(checked = state.eraserHighlighterOnly, onCheckedChange = { actions.onToggleEraserHighlighterOnly(it) })
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (!confirmClear) {
-            OutlinedButton(
-                onClick = { confirmClear = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("清空当前页全部内容", color = MaterialTheme.colorScheme.error)
-            }
-        } else {
-            FilledTonalButton(onClick = { confirmClear = false }, modifier = Modifier.weight(1f)) {
-                Text("取消")
-            }
-            Button(
-                onClick = {
-                    actions.onClearCurrentPage()
-                    confirmClear = false
-                    onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("确认清空当前页")
+@Composable
+private fun Segments(labels: List<String>, index: Int, choose: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceContainerHigh, CircleShape).padding(3.dp)) {
+        labels.forEachIndexed { i, label ->
+            val active = i == index
+            Box(Modifier.weight(1f).clip(CircleShape).background(if (active) colors.primary else Color.Transparent)
+                .selectable(active, role = Role.Tab) { choose(i) }.heightIn(min = 30.dp),
+                contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 13.sp, color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
 }
 
 @Composable
-private fun LaserSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    val laserColors = remember {
-        listOf(
-            AndroidColor.parseColor("#EF4444"),
-            AndroidColor.parseColor("#3B82F6"),
-            AndroidColor.parseColor("#22C55E"),
-            AndroidColor.parseColor("#A855F7")
-        )
+private fun SmallChoice(label: String, active: Boolean, click: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.clip(CircleShape).background(if (active) colors.primaryContainer else colors.surfaceContainerHigh)
+        .semantics { selected = active }.clickable(role = Role.Button, onClick = click)
+        .heightIn(min = 34.dp).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+        Text(label, fontSize = 12.sp, color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
     }
+}
 
-    Text("激光笔演示设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-    Text("激光笔迹讲完自动渐隐消失，不会写入笔记或占用撤销记录。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+@Composable
+private fun <T> ChoiceCycle(label: String, levels: List<String>, values: List<T>, value: T, select: (T) -> Unit) {
+    val i = values.indexOf(value).coerceAtLeast(0)
+    SmallChoice(label + " " + levels[i], false) { select(values[(i + 1) % values.size]) }
+}
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LaserMode.values().forEach { mode ->
-            val sel = state.laserMode == mode
-            FilterChip(
-                selected = sel,
-                onClick = { actions.onChangeLaserMode(mode) },
-                label = { Text(mode.label, fontSize = 13.sp, fontWeight = FontWeight.Medium) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-
-    Text("激光光束颜色", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ColorSwatchStrip(colors = laserColors, selected = state.laserColor, onSelect = { actions.onChangeLaserColor(it) })
-
-    Text("拖尾停留时长", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(800 to "0.8s 短", 1300 to "1.3s 标准", 2400 to "2.4s 长").forEach { (ms, label) ->
-            FilterChip(
-                selected = state.laserDurationMs == ms,
-                onClick = { actions.onChangeLaserDuration(ms) },
-                label = { Text(label, fontSize = 12.5.sp) },
-                modifier = Modifier.weight(1f)
-            )
+@Composable
+private fun SizeDots(values: List<Float>, value: Float, choose: (Float) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val selection = values.indices.minBy { abs(values[it] - value) }
+    val sizes = listOf(5, 9, 14, 19, 25)
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        values.forEachIndexed { i, preset ->
+            val active = i == selection
+            Box(Modifier.weight(1f).height(39.dp).clip(CircleShape)
+                .semantics { contentDescription = "大小第${i+1}档" }
+                .selectable(active, role = Role.RadioButton) { choose(preset) }, contentAlignment = Alignment.Center) {
+                if (active) Box(Modifier.size(34.dp).border(1.8.dp, colors.primary, CircleShape))
+                Box(Modifier.size(sizes[i].dp).background(if (active) colors.primary else colors.onSurface, CircleShape))
+            }
         }
     }
 }
 
 @Composable
-internal fun LiveToolPreview(tool: ToolType, state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    val diameter = ToolSize.diameter(
-        tool = tool,
-        width = state.activeWidth,
-        nib = state.penNibStyle,
-        grade = state.pencilGrade,
-        highlighter = state.highlighterWidth,
-        eraserRadius = state.eraserRadius,
-        zoom = state.canvasZoom
-    )
-    val erase = tool == ToolType.ERASER
-    val ink = Color(state.activeColor)
-    val accent = MaterialTheme.colorScheme.primary
-    val paper = if (!erase && ink.luminance() > .76f) Color(0xFF29303C) else Color(0xFFFAFAF9)
-    val zoom = state.canvasZoom
-    val pressure = state.penPressureSensitivity
-    val alpha = when (tool) {
-        ToolType.HIGHLIGHTER -> state.highlighterAlpha
-        ToolType.PENCIL -> state.pencilGrade.alpha
-        else -> 255
+private fun Swatches(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+    val tool = state.activeTool
+    val selectedColor = if (tool == ToolType.LASER) state.laserColor else state.activeColor
+    val palette = when (tool) {
+        ToolType.HIGHLIGHTER -> ToolPresets.markerColors
+        ToolType.LASER -> ToolPresets.laserColors
+        else -> state.quickColors + listOf(-1) + NotabilityTokens.curatedSwatches
     }
-    val tilt = state.pencilTiltShading
-    val nib = state.penNibStyle
-    val heightDp = with(androidx.compose.ui.platform.LocalDensity.current) { (diameter + 74f).toDp().coerceAtLeast(86.dp) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (erase) "实际擦除直径" else "实际笔尖直径 · 画布 ${state.zoomPercent}%", fontSize = 13.sp)
-            Text("${"%.1f".format(diameter)} 屏幕像素", color = accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    val options = (palette + selectedColor).distinct()
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scroll = rememberScrollState()
+        val slots = if (maxWidth >= 280.dp) 7 else 6
+        val step = maxWidth / slots
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        LaunchedEffect(tool, slots) {
+            val index = options.indexOf(selectedColor)
+            if (index >= slots) scroll.scrollTo(with(density) { (step * (index - slots + 1)).roundToPx() })
         }
-        Canvas(Modifier.fillMaxWidth().height(heightDp).clip(RoundedCornerShape(16.dp)).background(paper)) {
-            val mid = size.height / 2
-            val w = size.width
-            val step = 14.dp.toPx()
-            val grid = Color(0x18808B98)
-            for (i in 0..(w/step).toInt()) drawLine(grid, Offset(i*step,0f), Offset(i*step,size.height))
-            for (i in 0..(size.height/step).toInt()) drawLine(grid, Offset(0f,i*step), Offset(w,i*step))
-            val radius = diameter / 2
-            if (erase) {
-                val center = Offset(w / 2, mid)
-                for (i in -1..1) {
-                    val y = mid + i * 8.dp.toPx()
-                    drawLine(Color(0xFF657796), Offset(w*.14f,y), Offset(w*.86f,y), 2.dp.toPx(), StrokeCap.Round)
-                }
-                drawCircle(paper, radius, center)
-                drawCircle(accent.copy(alpha=.10f),radius,center)
-                drawCircle(accent,radius-1f,center,style=Stroke(2f))
-            } else {
-                val x0 = maxOf(w*.14f, radius + 12f)
-                drawCircle(ink.copy(alpha=alpha/255f), radius, Offset(x0,mid))
-                val start = maxOf(w*.32f, x0 + 2*radius + 16f)
-                val end = w-radius-15f
-                val pts = MutableList(121) { i ->
-                    val f = i / 120f
-                    val wave = kotlin.math.sin(f * 2.0 * Math.PI).toFloat()
-                    val p = .5f - .42f * wave * (if (tool == ToolType.PEN) pressure else 1f)
-                    StrokePoint((start + (end-start)*f)/zoom, (mid + wave*22f)/zoom, p,
-                        if (tool == ToolType.PENCIL && tilt) .55f*f else 0f)
-                }
-                drawIntoCanvas {
-                    val native = it.nativeCanvas
-                    native.save()
-                    native.scale(zoom,zoom)
-                    MathBoardCanvasView.drawSingleStroke(native, InkStroke(tool=tool,color=state.activeColor,
-                        width=diameter/zoom,alpha=alpha,points=pts,nibStyle=nib),null)
-                    native.restore()
-                }
-            }
-        }
-        if (erase) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(24,52,88,128).forEach { d ->
-                    FilterChip(selected = kotlin.math.abs(d-diameter)<1f, onClick = { actions.onChangeEraserRadius(d/2f) },
-                        label = { Text("$d px") })
-                }
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("左侧原大笔尖 · 右侧试写", fontSize=12.sp, color=MaterialTheme.colorScheme.onSurfaceVariant)
-                if (diameter < 8f) {
-                    Text("笔尖 × 6", fontSize=12.sp, color=accent)
-                    Canvas(Modifier.size(26.dp)) { drawCircle(ink, diameter * 3f) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            options.forEachIndexed { i, argb ->
+                val active = selectedColor == argb
+                val ink = Color(argb)
+                Box(Modifier.width(step).height(37.dp).clip(CircleShape)
+                    .semantics { contentDescription = "颜色${i+1}" }
+                    .selectable(active, role = Role.RadioButton) {
+                        if (tool == ToolType.LASER) actions.onChangeLaserColor(argb) else actions.onSelectColor(argb)
+                    }, contentAlignment = Alignment.Center) {
+                    if (active) Box(Modifier.size(34.dp).border(1.8.dp, colors.primary, CircleShape))
+                    val swatch = if (tool == ToolType.HIGHLIGHTER)
+                        ink.copy(alpha = .50f + state.highlighterAlpha / 400f) else ink
+                    Box(Modifier.size(25.dp).background(swatch, CircleShape)
+                        .border(.6.dp, colors.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
+                        if (active) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp),
+                            if (ink.luminance() > .45f) Color.Black else Color.White)
+                    }
                 }
             }
         }
@@ -483,22 +225,52 @@ internal fun LiveToolPreview(tool: ToolType, state: GeminiWorkspaceState, action
 }
 
 @Composable
-private fun ColorSwatchStrip(colors: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
-        items(colors) { c ->
-            val sel = c == selected
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .border(if (sel) 2.4.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .padding(3.dp)
-                    .clickable { onSelect(c) }
-            ) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(c)))
-                if (sel) {
-                    Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = Color.White, modifier = Modifier.size(16.dp))
+private fun ShapeOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+    val colors = MaterialTheme.colorScheme
+    val shapes = listOf(ToolType.LINE, ToolType.ARROW, ToolType.ARROW, ToolType.TRIANGLE, ToolType.RECT, ToolType.OVAL, ToolType.AXES)
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        shapes.forEachIndexed { i, tool ->
+            val both = i == 2
+            val selected = state.activeTool == tool && (tool != ToolType.ARROW || state.doubleArrow == both)
+            Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (selected) colors.primaryContainer else Color.Transparent)
+                .semantics { contentDescription = if (both) "双箭头" else tool.label }
+                .selectable(selected, role = Role.RadioButton) {
+                    actions.onSelectTool(tool)
+                    if (tool == ToolType.ARROW) actions.onShapeStyle(state.shapeDashed, state.shapeFilled, both)
+                }, contentAlignment = Alignment.Center) {
+                ShapeGlyph(tool, both, if (selected) colors.primary else colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShapeGlyph(tool: ToolType, double: Boolean, color: Color) {
+    Canvas(Modifier.size(23.dp)) {
+        val w = size.width
+        val stroke = w * .083f
+        fun point(x: Float, y: Float) = Offset(x*w, y*w)
+        fun line(a: Float, b: Float, c: Float, d: Float) =
+            drawLine(color, point(a,b), point(c,d), stroke, StrokeCap.Round)
+        when (tool) {
+            ToolType.RECT -> drawRect(color, point(.13f,.18f), androidx.compose.ui.geometry.Size(.74f*w,.64f*w), style = Stroke(stroke))
+            ToolType.OVAL -> drawCircle(color, .37f*w, style = Stroke(stroke))
+            ToolType.TRIANGLE -> drawPath(Path().apply {
+                moveTo(.5f*w,.12f*w); lineTo(.9f*w,.84f*w); lineTo(.1f*w,.84f*w); close()
+            }, color, style = Stroke(stroke))
+            ToolType.AXES -> {
+                line(.14f,.58f,.91f,.58f); line(.42f,.9f,.42f,.1f)
+                line(.78f,.45f,.91f,.58f); line(.78f,.71f,.91f,.58f)
+                line(.29f,.23f,.42f,.1f); line(.55f,.23f,.42f,.1f)
+            }
+            else -> {
+                line(.16f,.84f,.84f,.16f)
+                if (tool == ToolType.ARROW) {
+                    line(.48f,.16f,.84f,.16f); line(.84f,.16f,.84f,.52f)
+                    if (double) {
+                        line(.16f,.48f,.16f,.84f); line(.16f,.84f,.52f,.84f)
+                    }
                 }
             }
         }

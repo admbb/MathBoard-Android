@@ -81,6 +81,38 @@ class MathSmokeRunner : Instrumentation() {
         check(page.strokes.size == 2)
         view.redo()
         check(page.strokes.size == 3)
+        view.shapeDashed = true
+        view.shapeFilled = true
+        view.doubleArrow = true
+        view.highlighterStraight = true
+        for (tool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ARROW, ToolType.RECT)) {
+            view.activeTool = tool
+            send(MotionEvent.ACTION_DOWN, 250f, 300f)
+            send(MotionEvent.ACTION_MOVE, 490f, 230f)
+            send(MotionEvent.ACTION_UP, 790f, 500f)
+            val s = page.strokes.last()
+            check(s.tool == tool)
+            check(s.dashed == tool.isGeometry)
+            check(s.filled == tool.canFill)
+            check(s.doubleArrow == (tool == ToolType.ARROW))
+            if (tool == ToolType.HIGHLIGHTER) check(s.points.size == 2)
+        }
+        page.formulas.add(FormulaCard(x = 0f, y = 0f, latex = "x"))
+        page.texts.add(TextCard(x = 0f, y = 0f, text = "keep"))
+        page.images.add(ImageCard(x = 0f, y = 0f, imageBase64 = ""))
+        page.graphs.add(GraphCard(x = 0f, y = 0f, expressions = listOf("x")))
+        page.videos.add(VideoCard(x = 0f, y = 0f, title = "keep", sourceUrl = ""))
+        page.pdfFileName = "keep.pdf"
+        val before = page.strokes.toList()
+        check(view.clearPageHandwriting())
+        check(page.strokes == before.filterNot { it.tool.isHandwriting })
+        check(!view.clearPageHandwriting())
+        view.undo()
+        check(page.strokes == before)
+        view.redo()
+        check(page.strokes.size == before.size - 3)
+        check(page.graphs.size == 1 && page.formulas.size == 1 && page.texts.size == 1 &&
+            page.images.size == 1 && page.videos.size == 1 && page.pdfFileName == "keep.pdf")
     }
 
     override fun onStart() {
@@ -112,7 +144,7 @@ class MathSmokeRunner : Instrumentation() {
             runOnMainSync { canvasError = runCatching { checkCanvas() }.exceptionOrNull() }
             canvasError?.let { throw it }
             SheetRenderCheck(this).run()
-            RustMathCore.engineInfo() + " sheets OK · lasso / precision eraser / undo / redo OK"
+            RustMathCore.engineInfo() + " tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
         }
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("stream", result.getOrElse { it.stackTraceToString() }) })

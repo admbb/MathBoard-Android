@@ -27,7 +27,6 @@ enum class AiWindowMode {
 
 enum class WorkspaceSheet {
     INSERT_HUB,
-    SHAPES,
     BRUSH_PAPER,
     FORMULA_EDITOR,
     RUST_CALC,
@@ -69,6 +68,13 @@ class GeminiWorkspaceState {
     var laserMode by mutableStateOf(LaserMode.TRAIL)
     var laserColor by mutableIntStateOf(AndroidColor.parseColor("#EF4444"))
     var laserDurationMs by mutableIntStateOf(1300)
+    var laserRadius by mutableFloatStateOf(15f)
+    var highlighterStraight by mutableStateOf(false)
+    var shapeDashed by mutableStateOf(false)
+    var shapeFilled by mutableStateOf(false)
+    var doubleArrow by mutableStateOf(false)
+    var lastShape by mutableStateOf(ToolType.ARROW)
+    var aiBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var activeToolSettingsTarget by mutableStateOf<ToolType?>(null)
     var autoStraighten by mutableStateOf(true)
     var stylusOnly by mutableStateOf(true)

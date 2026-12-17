@@ -2,6 +2,9 @@ package com.mathboard.nativeapp
 
 import android.app.Instrumentation
 import android.app.Presentation
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.PixelFormat
@@ -21,7 +24,8 @@ import java.io.File
 
 /** Render only the test process's own Compose views on a private display. No screen capture permission. */
 internal class SheetRenderCheck(private val runner: Instrumentation) {
-    private class Owner : SavedStateRegistryOwner {
+    private class Owner : SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
+        override val onBackPressedDispatcher = OnBackPressedDispatcher()
         override val lifecycle = LifecycleRegistry(this)
         private val controller = SavedStateRegistryController.create(this)
         override val savedStateRegistry get() = controller.savedStateRegistry
@@ -44,7 +48,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
             "MathBoard UI test", 1280, 2120, 320, output.surface,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
         try {
-            for (tool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.ERASER, null)) {
+            for (tool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER, ToolType.LASER, ToolType.ARROW, null)) {
                 lateinit var dialog: Presentation
                 lateinit var owner: Owner
                 lateinit var view: ComposeView
@@ -54,13 +58,18 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                     owner = Owner()
                     val decor = dialog.window!!.decorView
                     decor.setViewTreeLifecycleOwner(owner)
+                    decor.setViewTreeOnBackPressedDispatcherOwner(owner)
                     decor.setViewTreeSavedStateRegistryOwner(owner)
                     view = ComposeView(dialog.context)
                     val actions = MainActivity()
+                    if (tool != null) {
+                        state.activeTool = tool
+                        state.activeToolSettingsTarget = tool
+                    }
                     view.setContent {
                         GeminiComposeTheme(darkTheme = false) {
                             Surface {
-                                if (tool != null) ToolSettingsSheet(tool, state, actions) {}
+                                if (tool != null) CanvasToolDock(state, actions)
                                 else RustCalcSheet(state, actions)
                             }
                         }
@@ -80,6 +89,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         }
                         bitmap.recycle()
                     }
+                    if (tool != null) check(state.activeToolSettingsTarget == tool) { "Bubble dismissed itself: $tool" }
                     val name = tool?.name ?: "math"
                     snapshot(name)
                     main {
@@ -91,7 +101,10 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
                             }
                         } else {
-                            state.activeWidth = 14f
+                            state.activeWidth = 13f
+                            state.highlighterStraight = true
+                            state.laserRadius = 30f
+                            state.doubleArrow = true
                             state.eraserRadius = 64f
                         }
                     }
