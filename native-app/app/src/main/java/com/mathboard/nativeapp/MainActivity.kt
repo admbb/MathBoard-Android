@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +17,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +26,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
@@ -110,12 +113,23 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
 
         lockHighRefreshRate()
         window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = AndroidColor.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = AndroidColor.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         NativeMathRenderer.initFonts(this)
 
         repository = NotebookRepository(this)
@@ -165,6 +179,9 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         )
 
         loadQuickColors()
+        uiState.hideStatusBar = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+            .getBoolean("hide_status_bar", false)
+        applySystemBarsVisibility(uiState.hideStatusBar)
 
         // 3. 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome, GeoGebra & Video Popups
         val composeChrome = ComposeView(this).apply {
@@ -438,8 +455,32 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemBarsVisibility(uiState.hideStatusBar)
+    }
+
+    private fun applySystemBarsVisibility(hideStatus: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView) ?: return
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hideStatus) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
     override fun onToggleFocusMode() {
         uiState.focusMode = !uiState.focusMode
+    }
+
+    override fun onToggleHideStatusBar(hide: Boolean) {
+        uiState.hideStatusBar = hide
+        getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("hide_status_bar", hide)
+            .apply()
+        applySystemBarsVisibility(hide)
     }
 
     override fun onRunOcr() {

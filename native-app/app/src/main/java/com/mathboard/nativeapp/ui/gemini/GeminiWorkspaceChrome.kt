@@ -201,6 +201,7 @@ interface GeminiWorkspaceActions {
     fun onToggleGeoGebra()
     fun onOpenDynamicGeo()
     fun onToggleFocusMode()
+    fun onToggleHideStatusBar(hide: Boolean)
     fun onRunOcr()
     fun onScaleSelection(factor: Float)
     fun onDuplicateSelection()
@@ -265,7 +266,7 @@ fun GeminiWorkspaceOverlay(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .then(if (state.hideStatusBar) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 GeminiTopBar(state = state, actions = actions)
@@ -420,7 +421,7 @@ fun GeminiWorkspaceOverlay(
                             WorkspaceSheet.MORE_HUB -> MoreHubSheet(state, actions)
                             WorkspaceSheet.RENAME_DOC -> RenameDocSheet(state, actions)
                             WorkspaceSheet.LAN_SYNC -> LanSyncSheet(state, lanSyncClient, actions)
-                            WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient)
+                            WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, actions)
                             WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
                             WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
                         }
@@ -1979,6 +1980,22 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                 state.activeSheet = WorkspaceSheet.SETTINGS
             }
         }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("隐藏顶部系统状态栏", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                Text("隐藏时间、电量与通知图标（下滑顶部边缘可临时查看）", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = state.hideStatusBar,
+                onCheckedChange = { actions.onToggleHideStatusBar(it) }
+            )
+        }
         Spacer(Modifier.height(14.dp))
     }
 }
@@ -2026,11 +2043,37 @@ private fun LanSyncSheet(state: GeminiWorkspaceState, lanSyncClient: LanSyncClie
 }
 
 @Composable
-private fun SettingsSheet(state: GeminiWorkspaceState, ocrClient: OnlineOcrClient) {
+private fun SettingsSheet(
+    state: GeminiWorkspaceState,
+    ocrClient: OnlineOcrClient,
+    actions: GeminiWorkspaceActions
+) {
     var provider by remember { mutableStateOf(ocrClient.getProvider()) }
     var apiKey by remember { mutableStateOf("") }
     var model by remember { mutableStateOf(ocrClient.getModel(provider)) }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("显示与沉浸设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("隐藏顶部系统状态栏", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                Text("隐藏时间、电量与状态图标（下滑顶部可临时查看）", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = state.hideStatusBar,
+                onCheckedChange = { actions.onToggleHideStatusBar(it) }
+            )
+        }
+        HorizontalDivider()
         Text("AI 与公式识别密钥", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text("API Key 使用 Android Keystore AES-256 硬件加密存储。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
