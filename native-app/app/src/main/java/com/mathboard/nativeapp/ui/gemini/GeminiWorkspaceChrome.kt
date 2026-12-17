@@ -573,6 +573,8 @@ private fun GeminiWindowHost(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val chatScope = rememberCoroutineScope()
+    val chat = remember { AssistantConversation(chatScope) }
     val saved = remember {
         WindowLayoutStore.load(
             context = context,
@@ -657,6 +659,7 @@ private fun GeminiWindowHost(
                             .clip(RoundedCornerShape(24.dp))
                     ) {
                         GeminiAssistantScreen(
+                            chat = chat,
                             darkTheme = state.isDarkUi,
                             orcaClient = orcaClient,
                             initialIncludeCanvas = state.aiInitialIncludeCanvas,
@@ -742,6 +745,7 @@ private fun GeminiWindowHost(
                             .clip(RoundedCornerShape(24.dp))
                     ) {
                         GeminiAssistantScreen(
+                            chat = chat,
                             darkTheme = state.isDarkUi,
                             orcaClient = orcaClient,
                             initialIncludeCanvas = state.aiInitialIncludeCanvas,
@@ -845,6 +849,7 @@ private fun GeminiWindowHost(
             AiWindowMode.FULLSCREEN -> {
                 Box(modifier = Modifier.fillMaxSize()) {
                     GeminiAssistantScreen(
+                        chat = chat,
                         darkTheme = state.isDarkUi,
                         orcaClient = orcaClient,
                         initialIncludeCanvas = state.aiInitialIncludeCanvas,
@@ -856,7 +861,6 @@ private fun GeminiWindowHost(
                         onInsertTextToCanvas = { text -> actions.onInsertTextCenter(text) },
                         onSendFormulaToGeoGebra = { latex -> actions.onSendLatexToGeoGebra(latex) },
                         onOpenSettings = {
-                            state.showGeminiAi = false
                             state.activeSheet = WorkspaceSheet.SETTINGS
                         },
                         onRequestMicPermission = { actions.onRequestMicPermission() },
@@ -2063,7 +2067,7 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             GeminiActionCard(Icons.Rounded.Description, "编辑笔记本信息", "修改标题与学科", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.RENAME_DOC
             }
-            GeminiActionCard(Icons.Rounded.Settings, "AI 与 OCR 密钥", "豆包 / Gemini 加密", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.Settings, "在线 AI 与 Orca", "模型、密钥、工作区", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.SETTINGS
             }
         }
@@ -2154,8 +2158,8 @@ private fun SettingsSheet(
     actions: GeminiWorkspaceActions
 ) {
     var provider by remember { mutableStateOf(ocrClient.getProvider()) }
-    var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf(ocrClient.getModel(provider)) }
+    var apiKey by remember(provider) { mutableStateOf("") }
+    var model by remember(provider) { mutableStateOf(ocrClient.getModel(provider)) }
     val localOcrStatus by localOcrEngine.status.collectAsState()
     LaunchedEffect(Unit) { localOcrEngine.refreshStatus() }
 
@@ -2166,7 +2170,11 @@ private fun SettingsSheet(
     var lanToken by remember { mutableStateOf(initialLan.deviceToken) }
     var lanPubKey by remember { mutableStateOf(initialLan.serverPublicKeyB64) }
     var lanAgent by remember { mutableStateOf(initialLan.preferredAgent) }
-    var lanStatusMsg by remember { mutableStateOf(if (initialLan.isConfigured) "已配置：${initialLan.wsUrl}" else "支持粘贴桌面端 orca://pair?code=... 一键配对，或手动填写局域网 IP。") }
+    var lanWorktree by remember { mutableStateOf(initialLan.preferredWorktree) }
+    var catalog by remember(lanHost, lanPort, lanToken, lanPubKey) { mutableStateOf<OrcaLanRpcClient.HostCatalog?>(null) }
+    val cfg = OrcaLanRpcClient.LanConfig(lanHost.trim(), lanPort.toIntOrNull() ?: 0,
+        lanToken.trim(), lanPubKey.trim(), lanAgent.trim(), lanWorktree.trim())
+    var lanStatusMsg by remember(lanHost, lanPort, lanToken, lanPubKey) { mutableStateOf(if (initialLan.isConfigured && cfg == initialLan) "已配置：${initialLan.wsUrl}" else "支持粘贴桌面端 orca://pair?code=... 一键配对，或手动填写局域网 IP。") }
     var lanTesting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -2235,6 +2243,11 @@ private fun SettingsSheet(
                 onClick = { actions.onToggleUseLocalFormulaOcr(true) },
                 label = { Text("本地公式小模型（离线）") }
             )
+        }
+
+        if (!state.useLocalFormulaOcr) {
+            val vision = ocrClient.visionProvider()
+            Text("在线识别服务 · " + (OnlineOcrClient.onlineProviders[vision] ?: "待配置视觉模型"), fontSize = 12.sp)
         }
 
         // Local ONNX Formula OCR Model Card
@@ -2309,156 +2322,168 @@ private fun SettingsSheet(
 
         HorizontalDivider()
 
-        Text("局域网直连 Orca（NaCl E2EE 零中间件）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(lanStatusMsg, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = pairCodeInput,
-                    onValueChange = { pairCodeInput = it },
-                    label = { Text("粘贴 Orca 配对码（orca://pair?code=...）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = pairCodeInput.isNotBlank(),
-                        onClick = {
-                            runCatching { orcaLanClient.applyPairingCode(pairCodeInput) }
-                                .onSuccess { offer ->
-                                    lanHost = offer.host
-                                    lanPort = offer.port.toString()
-                                    lanToken = offer.deviceToken
-                                    lanPubKey = offer.publicKeyB64
-                                    pairCodeInput = ""
-                                    lanStatusMsg = "配对码解析成功：ws://${offer.host}:${offer.port}（若电脑返回 127.0.0.1 请改填局域网 IP）"
-                                }
-                                .onFailure { err ->
-                                    lanStatusMsg = err.message ?: "配对码解析失败"
-                                }
-                        }
-                    ) { Text("解析配对码") }
-                    FilterChip(
-                        selected = provider == "orca_lan",
-                        onClick = { provider = "orca_lan" },
-                        label = { Text("设为默认 AI") }
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = lanHost,
-                        onValueChange = { lanHost = it },
-                        label = { Text("局域网 IP") },
-                        placeholder = { Text("192.168.x.x") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(2f)
-                    )
-                    OutlinedTextField(
-                        value = lanPort,
-                        onValueChange = { lanPort = it.filter { ch -> ch.isDigit() }.take(5) },
-                        label = { Text("端口") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                OutlinedTextField(
-                    value = lanToken,
-                    onValueChange = { lanToken = it },
-                    label = { Text("设备 Token (deviceToken)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = lanPubKey,
-                    onValueChange = { lanPubKey = it },
-                    label = { Text("服务端 Curve25519 公钥 (Base64)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = lanAgent,
-                    onValueChange = { lanAgent = it },
-                    label = { Text("目标 Agent（留空自动发现，如 claude / codex）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = !lanTesting,
-                        onClick = {
-                            val cfg = OrcaLanRpcClient.LanConfig(
-                                host = lanHost.trim(),
-                                port = lanPort.toIntOrNull() ?: 6768,
-                                deviceToken = lanToken.trim(),
-                                serverPublicKeyB64 = lanPubKey.trim(),
-                                preferredAgent = lanAgent.trim()
-                            )
-                            orcaLanClient.saveConfig(cfg)
-                            lanTesting = true
-                            lanStatusMsg = "正在通过 NaCl Box 握手连接 ${cfg.wsUrl}…"
-                            scope.launch {
-                                lanStatusMsg = runCatching { orcaLanClient.testConnection(cfg) }
-                                    .getOrElse { "连接失败：${it.message}" }
-                                lanTesting = false
-                            }
-                        }
-                    ) { Text(if (lanTesting) "测试中…" else "测试直连") }
-                    Button(
-                        onClick = {
-                            val cfg = OrcaLanRpcClient.LanConfig(
-                                host = lanHost.trim(),
-                                port = lanPort.toIntOrNull() ?: 6768,
-                                deviceToken = lanToken.trim(),
-                                serverPublicKeyB64 = lanPubKey.trim(),
-                                preferredAgent = lanAgent.trim()
-                            )
-                            orcaLanClient.saveConfig(cfg)
-                            lanStatusMsg = if (cfg.isConfigured) "已保存直连配置：${cfg.wsUrl}" else "已保存（请补全 IP / Token / 公钥）"
-                        }
-                    ) { Text("保存局域网配置") }
-                }
+        Text("在线 AI 与局域网 Orca", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (OnlineOcrClient.onlineProviders + ("orca_lan" to "Orca 直连")).forEach { (key, name) ->
+                FilterChip(selected = provider == key, onClick = { provider = key }, label = { Text(name) })
             }
         }
-
-        HorizontalDivider()
-        Text("AI 与公式识别密钥", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Text("API Key 使用 Android Keystore AES-256 硬件加密存储。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilterChip(selected = provider == "doubao", onClick = { provider = "doubao"; model = ocrClient.getModel("doubao") }, label = { Text("豆包（火山方舟）") })
-            FilterChip(selected = provider == "gemini", onClick = { provider = "gemini"; model = ocrClient.getModel("gemini") }, label = { Text("Gemini Vision") })
-            FilterChip(selected = provider == "orca_lan", onClick = { provider = "orca_lan" }, label = { Text("局域网 Orca") })
-        }
-        OutlinedTextField(
-            value = apiKey,
-            onValueChange = { apiKey = it },
-            label = { Text("输入 API Key（留空保持原密钥）") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = model,
-            onValueChange = { model = it },
-            label = { Text("模型名称（留空默认）") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { state.activeSheet = null }) { Text("取消") }
-            Button(onClick = { ocrClient.saveSettings(provider, apiKey, model); state.activeSheet = null }) { Text("加密保存") }
+        if (provider != "orca_lan") {
+            if (!ocrClient.secureStorageAvailable) {
+                Text("系统加密存储不可用，请解锁设备后重启应用。原有配置已保留。", color = MaterialTheme.colorScheme.error)
+            }
+            val savedKey = ocrClient.getApiKey(provider).isNotBlank()
+            Text(ocrClient.getBaseUrl(provider), fontSize = 12.sp)
+            OutlinedTextField(
+                value = apiKey, onValueChange = { apiKey = it },
+                label = { Text(if (savedKey) "API Key 已保存，留空保留" else "输入 API Key") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            if (provider == "deepseek") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    mapOf("deepseek-flash" to "Flash · 图文", "deepseek-v4-pro" to "Pro · 文字").forEach { (id, name) ->
+                        FilterChip(selected = model == id, onClick = { model = id }, label = { Text(name) })
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = model, onValueChange = { model = it },
+                label = { Text("模型 ID（留空恢复默认）") },
+                placeholder = { Text(OnlineOcrClient.defaultModelFor(provider)) },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            Button(enabled = ocrClient.secureStorageAvailable && (savedKey || apiKey.isNotBlank()), onClick = {
+                ocrClient.saveSettings(provider, apiKey, model)
+                state.activeSheet = null
+            }) { Text("保存并设为默认 AI") }
+        } else {
+            Text("局域网直连 · 端到端加密", style = MaterialTheme.typography.titleMedium)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(lanStatusMsg, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = pairCodeInput,
+                        visualTransformation = PasswordVisualTransformation(),
+                        onValueChange = { pairCodeInput = it },
+                        label = { Text("粘贴 Orca 配对码（orca://pair?code=...）") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = pairCodeInput.isNotBlank(),
+                            onClick = {
+                                runCatching { OrcaLanRpcClient.parsePairingOffer(pairCodeInput) ?: error("无效的 Orca 配对码") }
+                                    .onSuccess { offer ->
+                                        lanHost = offer.host
+                                        lanPort = offer.port.toString()
+                                        lanToken = offer.deviceToken
+                                        lanPubKey = offer.publicKeyB64
+                                        lanAgent = ""
+                                        lanWorktree = ""
+                                        pairCodeInput = ""
+                                        lanStatusMsg = "配对码解析成功：ws://${offer.host}:${offer.port}（若电脑返回 127.0.0.1 请改填局域网 IP）"
+                                    }
+                                    .onFailure { err ->
+                                        lanStatusMsg = err.message ?: "配对码解析失败"
+                                    }
+                            }
+                        ) { Text("解析配对码") }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = lanHost,
+                            onValueChange = { lanHost = it },
+                            label = { Text("局域网 IP") },
+                            placeholder = { Text("192.168.x.x") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(2f)
+                        )
+                        OutlinedTextField(
+                            value = lanPort,
+                            onValueChange = { lanPort = it.filter { ch -> ch.isDigit() }.take(5) },
+                            label = { Text("端口") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = lanToken,
+                        onValueChange = { lanToken = it },
+                        label = { Text("设备 Token (deviceToken)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = lanPubKey,
+                        onValueChange = { lanPubKey = it },
+                        label = { Text("服务端 Curve25519 公钥 (Base64)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = lanAgent,
+                        onValueChange = { lanAgent = it },
+                        label = { Text("目标 Agent（留空自动发现，如 claude / codex）") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = lanWorktree, onValueChange = { lanWorktree = it },
+                        label = { Text("目标工作区 ID（留空自动选择）") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    catalog?.let { host ->
+                        Text("点选 Agent 和工作区，再次点击取消选择", fontSize = 12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            host.agents.forEach { id ->
+                                FilterChip(selected = id == lanAgent, onClick = { lanAgent = if (lanAgent == id) "" else id },
+                                    label = { Text(id) })
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            host.worktrees.forEach { id ->
+                                FilterChip(selected = id == lanWorktree, onClick = { lanWorktree = if (lanWorktree == id) "" else id },
+                                    label = { Text(id) })
+                            }
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = cfg.isConfigured && !lanTesting, onClick = {
+                            lanTesting = true
+                            catalog = null
+                            lanStatusMsg = "正在连接 ${cfg.wsUrl}…"
+                            scope.launch {
+                                try {
+                                    val host = orcaLanClient.fetchHostCatalog(cfg)
+                                    catalog = host
+                                    lanStatusMsg = host.summary
+                                } catch (e: Exception) {
+                                    lanStatusMsg = "连接失败：${e.message}"
+                                } finally {
+                                    lanTesting = false
+                                }
+                            }
+                        }) { Text(if (lanTesting) "连接中…" else "测试并获取列表") }
+                        Button(enabled = cfg.isConfigured && !lanTesting, onClick = {
+                            orcaLanClient.saveConfig(cfg)
+                            ocrClient.setActiveProvider("orca_lan")
+                            state.activeSheet = null
+                        }) { Text("保存并启用 Orca") }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(14.dp))
     }

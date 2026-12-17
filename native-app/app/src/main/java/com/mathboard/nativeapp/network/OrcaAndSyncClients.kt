@@ -3,9 +3,10 @@ package com.mathboard.nativeapp.network
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
-import com.mathboard.nativeapp.rust.RustMathCore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
@@ -16,17 +17,16 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.ByteArrayOutputStream
-import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
+
+data class TutorUpdate(val text: String = "", val status: String = "")
 
 /**
  * Native Kotlin Orca AI Math Assistant with:
  * - Real SSE streaming (Doubao / OpenAI `stream: true` & Gemini `streamGenerateContent?alt=sse`)
  * - Kotlin Flow 32ms UI-throttled emission for zero-jank 90Hz Compose rendering
  * - Multimodal Bitmap attachments (canvas snapshot / lasso crop / gallery photo)
- * - Graceful offline Rust math streaming demo when no API key is configured yet
+ * - Provider-specific credentials and explicit attachment support
  */
 class OrcaAiClient(
     private val ocrClient: OnlineOcrClient,
@@ -35,75 +35,89 @@ class OrcaAiClient(
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
     fun getActiveProvider(): String = ocrClient.getProvider()
+    fun setActiveProvider(provider: String) = ocrClient.setActiveProvider(provider)
+    fun getModel(provider: String): String = ocrClient.getModel(provider)
+
     fun hasApiKey(provider: String = ocrClient.getProvider()): Boolean =
         if (provider == "orca_lan") lanClient?.isConfigured() == true
         else ocrClient.getApiKey(provider).isNotBlank()
 
     fun isLanConfigured(): Boolean = lanClient?.isConfigured() == true
     fun getLanEndpointLabel(): String = lanClient?.getConfig()?.let { "${it.host}:${it.port}" }.orEmpty()
+    fun resetSession() { lanClient?.resetSession() }
+    fun supportsImages(provider: String) = OnlineOcrClient.supportsImages(provider, getModel(provider))
 
-    /**
-     * Stage 2: Flow-throttled SSE streaming (or direct LAN Orca WebSocket NaCl E2EE RPC)
-     * returning progressively accumulated Markdown text.
-     */
     fun streamMathTutor(
         question: String,
         attachments: List<Bitmap> = emptyList(),
-        providerOverride: String? = null
-    ): Flow<String> = channelFlow {
+        providerOverride: String? = null,
+        history: List<Pair<String, String>> = emptyList()
+    ): Flow<TutorUpdate> = channelFlow {
         val provider = providerOverride ?: ocrClient.getProvider()
 
         if (provider == "orca_lan") {
             val lan = lanClient ?: throw IllegalStateException("局域网直连客户端未初始化")
-            lan.streamChat(question).collect { send(it) }
+            lan.streamChat(question, attachments).collect { send(it) }
             return@channelFlow
         }
 
         val apiKey = ocrClient.getApiKey(provider)
 
-        // If user hasn't configured an API Key yet, run local Rust math streaming demo
-        if (apiKey.isBlank()) {
-            streamOfflineRustDemo(question) { accumulated -> send(accumulated) }
-            return@channelFlow
-        }
-
+        require(apiKey.isNotBlank()) { "请先在设置 → 在线 AI 配置密钥" }
         val model = ocrClient.getModel(provider)
+        val baseUrl = ocrClient.getBaseUrl(provider)
         val isGemini = provider == "gemini"
-        val encodedImages = attachments.map { bmp ->
-            val baos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.PNG, 85, baos)
-            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-        }
+        require(attachments.isEmpty() || supportsImages(provider)) { "当前模型仅支持文字，请切换至 DeepSeek Flash 或其他视觉模型" }
+        val encodedImages = attachments.map { Base64.encodeToString(encodeAttachment(it), Base64.NO_WRAP) }
 
         val sysPrompt = "你是 MathBoard Studio 的数学教学助手 AI。请用结构化 Markdown 与简洁清晰的中文分步解答；独立数学公式请使用 $$...$$ 块级 LaTeX 书写，方便直接排版渲染。"
-        val endpoint = if (isGemini) {
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse"
-        } else {
-            "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+        val endpoint = when {
+            isGemini -> "$baseUrl/v1beta/models/$model:streamGenerateContent?alt=sse"
+            baseUrl.endsWith("/chat/completions") -> baseUrl
+            else -> "$baseUrl/chat/completions"
         }
 
         val bodyJson = if (isGemini) {
+            val contents = JSONArray()
+            for ((role, text) in history.takeLast(6)) {
+                val gRole = if (role == "assistant") "model" else "user"
+                contents.put(
+                    JSONObject()
+                        .put("role", gRole)
+                        .put("parts", JSONArray().put(JSONObject().put("text", text)))
+                )
+            }
             val parts = JSONArray().put(JSONObject().put("text", "$sysPrompt\n\n用户问题：$question"))
             for (b64 in encodedImages) {
                 parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", b64)))
             }
-            JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            contents.put(JSONObject().put("role", "user").put("parts", parts))
+            JSONObject().put("contents", contents)
         } else {
-            val userContent = JSONArray().put(JSONObject().put("type", "text").put("text", question))
-            for (b64 in encodedImages) {
-                userContent.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/png;base64,$b64")))
+            val msgs = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", sysPrompt))
+            for ((role, text) in history.takeLast(6)) {
+                msgs.put(JSONObject().put("role", role).put("content", text))
+            }
+            if (encodedImages.isEmpty()) {
+                msgs.put(JSONObject().put("role", "user").put("content", question))
+            } else {
+                val userContent = JSONArray().put(JSONObject().put("type", "text").put("text", question))
+                for (b64 in encodedImages) {
+                    userContent.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/png;base64,$b64")))
+                }
+                msgs.put(JSONObject().put("role", "user").put("content", userContent))
             }
             JSONObject()
                 .put("model", model)
                 .put("stream", true)
-                .put("messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", sysPrompt))
-                    .put(JSONObject().put("role", "user").put("content", userContent))
-                )
+                .put("messages", msgs)
         }
 
         val req = Request.Builder()
@@ -116,100 +130,71 @@ class OrcaAiClient(
             }
             .build()
 
-        val acc = StringBuilder()
+        val answer = StringBuilder()
         var lastEmitMs = 0L
-        val throttleMs = 32L // ~30fps throttled emission to keep 90Hz Compose silky smooth
-
-        httpClient.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) {
-                throw IllegalStateException("AI 流式请求失败 (HTTP ${res.code})")
-            }
-            val body = res.body ?: throw IllegalStateException("响应体为空")
-            BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    val trimmed = line?.trim().orEmpty()
-                    if (!trimmed.startsWith("data:")) continue
-                    val payload = trimmed.removePrefix("data:").trim()
-                    if (payload.isEmpty() || payload == "[DONE]") continue
-
-                    val delta = extractDelta(payload, isGemini)
-                    if (delta.isNotEmpty()) {
-                        acc.append(delta)
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmitMs >= throttleMs) {
-                            send(acc.toString())
-                            lastEmitMs = now
-                        }
+        var thinking = false
+        val call = httpClient.newCall(req)
+        // Cancel the blocking OkHttp read even if no more SSE events arrive.
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            call.execute().use { res ->
+                check(res.isSuccessful) { "AI 请求失败 (HTTP ${res.code})，请检查模型、密钥与额度" }
+                val reader = res.body?.charStream()?.buffered() ?: error("响应体为空")
+                while (true) {
+                    val line = reader.readLine()?.trim() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val payload = line.removePrefix("data:").trim()
+                    if (payload == "[DONE]") break
+                    if (payload.isBlank()) continue
+                    val (reasoning, content) = parseDelta(payload, isGemini)
+                    if (reasoning && answer.isEmpty() && !thinking) {
+                        thinking = true
+                        send(TutorUpdate(status = "正在思考…"))
+                    }
+                    if (content.isEmpty()) continue
+                    answer.append(content)
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitMs >= 32L) {
+                        send(TutorUpdate(answer.toString()))
+                        lastEmitMs = now
                     }
                 }
             }
-        }
-        // Final flush
-        if (acc.isNotEmpty()) {
-            send(acc.toString())
+            check(answer.isNotBlank()) { "模型没有返回正文，请检查模型设置后重试" }
+            send(TutorUpdate(answer.toString()))
+        } finally {
+            watcher.cancel()
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun extractDelta(payload: String, isGemini: Boolean): String {
-        return runCatching {
+    companion object {
+        internal fun parseDelta(payload: String, gemini: Boolean): Pair<Boolean, String> {
             val json = JSONObject(payload)
-            if (isGemini) {
-                val parts = json.optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                buildString {
-                    if (parts != null) {
-                        for (i in 0 until parts.length()) {
-                            append(parts.optJSONObject(i)?.optString("text", "").orEmpty())
-                        }
+            check(json.isNull("error")) { "服务端返回流式错误，请检查模型设置或额度" }
+            if (gemini) {
+                val parts = json.optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts") ?: return false to ""
+                val text = buildString {
+                    for (i in 0 until parts.length()) {
+                        val part = parts.optJSONObject(i) ?: continue
+                        if (!part.optBoolean("thought") && !part.isNull("text")) append(part.optString("text"))
                     }
                 }
-            } else {
-                val choice = json.optJSONArray("choices")?.optJSONObject(0)
-                choice?.optJSONObject("delta")?.optString("content", "")
-                    ?: choice?.optJSONObject("message")?.optString("content", "")
-                    ?: ""
+                return false to text
             }
-        }.getOrDefault("")
-    }
-
-    private suspend fun streamOfflineRustDemo(question: String, onEmit: suspend (String) -> Unit) {
-        val exprMatch = Regex("([x0-9\\s\\+\\-\\*\\/\\^\\(\\)]+)").findAll(question)
-            .map { it.value.trim() }
-            .firstOrNull { it.contains("x") && it.length >= 3 }
-            ?: "x^2 - 2*x - 3"
-
-        val deriv = RustMathCore.derivative(exprMatch).getOrElse { "2x - 2" }
-        val roots = RustMathCore.solveRoots(exprMatch).getOrDefault(emptyList())
-        val rootStr = if (roots.isEmpty()) "无实数根" else roots.joinToString(", ") { "%.2f".format(it) }
-
-        val fullReply = buildString {
-            append("### 离线 Rust 数学引擎即时分析\n\n")
-            append("你尚未在 **右上角设置** 中配置云端豆包 / Gemini API Key，当前已自动切换为 **本地 Rust 引擎流式演示模式**。\n\n")
-            append("针对表达式 `$exprMatch`，本地符号引擎计算如下：\n\n")
-            append("$$\n\\frac{d}{dx}\\left($exprMatch\\right) = $deriv\n$$\n\n")
-            append("- **实数零点**：`x = $rootStr`\n")
-            append("- **可视化建议**：点击下方公式卡片的 **「发到 GeoGebra」** 即可在内置离线 2D/3D 引擎中实时拖动参数演示。\n\n")
-            append("> 提示：配置豆包或 Gemini API Key 后，即可解锁多模态拍照识题与云端 SSE 实时流式解答。")
-        }
-
-        val acc = StringBuilder()
-        var idx = 0
-        while (idx < fullReply.length) {
-            val step = minOf(6, fullReply.length - idx)
-            acc.append(fullReply.substring(idx, idx + step))
-            idx += step
-            onEmit(acc.toString())
-            delay(28L)
+            val choice = json.optJSONArray("choices")?.optJSONObject(0) ?: return false to ""
+            val delta = choice.optJSONObject("delta") ?: choice.optJSONObject("message") ?: return false to ""
+            return (!delta.isNull("reasoning_content") && delta.optString("reasoning_content").isNotBlank()) to
+                (if (delta.isNull("content")) "" else delta.optString("content"))
         }
     }
 
     suspend fun askMathTutor(question: String, canvasSnapshot: Bitmap? = null): String {
         var latest = ""
         val list = if (canvasSnapshot != null) listOf(canvasSnapshot) else emptyList()
-        streamMathTutor(question, list).collect { latest = it }
+        streamMathTutor(question, list).collect { latest = it.text }
         return latest
     }
 }

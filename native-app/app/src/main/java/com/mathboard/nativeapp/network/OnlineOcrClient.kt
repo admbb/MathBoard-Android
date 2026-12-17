@@ -15,7 +15,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -28,7 +27,9 @@ import java.util.concurrent.TimeUnit
 class OnlineOcrClient(context: Context) {
 
     private val appContext: Context = context.applicationContext
-    private val prefs: SharedPreferences by lazy { createSecurePrefs(appContext) }
+    private val prefs: SharedPreferences? by lazy { runCatching { createSecurePrefs(appContext) }.getOrNull() }
+    val secureStorageAvailable: Boolean get() = prefs != null
+    private val revision = androidx.compose.runtime.mutableIntStateOf(0)
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -36,35 +37,55 @@ class OnlineOcrClient(context: Context) {
         .followSslRedirects(false)
         .build()
 
-    fun getProvider(): String = prefs.getString("ocr_provider", "doubao") ?: "doubao"
-    fun getApiKey(provider: String): String = prefs.getString("${provider}_api_key", "") ?: ""
-    fun getModel(provider: String): String = prefs.getString(
-        "${provider}_model",
-        if (provider == "gemini") "gemini-2.5-flash" else "doubao-1-5-vision-pro-32k-250115"
-    ) ?: ""
+    private val active by lazy { androidx.compose.runtime.mutableStateOf(prefs?.getString("ocr_provider", "doubao") ?: "doubao") }
+    fun getProvider(): String {
+        revision.intValue
+        return active.value
+    }
+    fun getApiKey(provider: String): String = prefs?.getString("${provider}_api_key", "").orEmpty()
+    fun getModel(provider: String): String = prefs?.getString("${provider}_model", null).orEmpty()
+        .ifBlank { defaultModelFor(provider) }
+
+    fun getBaseUrl(provider: String): String = when (provider) {
+        "deepseek" -> "https://api.deepseek.com"
+        "gemini" -> "https://generativelanguage.googleapis.com"
+        "doubao" -> "https://ark.cn-beijing.volces.com/api/v3"
+        else -> error("未知在线服务")
+    }
 
     fun saveSettings(provider: String, apiKey: String, model: String) {
-        val p = if (provider == "gemini") "gemini" else "doubao"
-        val editor = prefs.edit().putString("ocr_provider", p)
-        if (apiKey.isNotBlank()) editor.putString("${p}_api_key", apiKey.trim())
-        if (model.isNotBlank()) editor.putString("${p}_model", model.trim())
-        editor.apply()
+        val editor = prefs?.edit()
+        if (editor == null) {
+            if (provider == "orca_lan") active.value = provider
+            return
+        }
+        if (provider != "orca_lan") {
+            require(provider in onlineProviders)
+            if (apiKey.isNotBlank()) editor.putString("${provider}_api_key", apiKey.trim())
+            editor.putString("${provider}_model", model.trim().ifBlank { defaultModelFor(provider) })
+        }
+        editor.putString("ocr_provider", provider).apply()
+        revision.intValue++
+        active.value = provider
+    }
+
+    fun setActiveProvider(provider: String) = saveSettings(provider, "", getModel(provider))
+
+    fun visionProvider(): String? {
+        val current = getProvider()
+        return (listOf(current) + onlineProviders.keys).firstOrNull {
+            it in onlineProviders && supportsImages(it, getModel(it)) && getApiKey(it).isNotBlank()
+        }
     }
 
     suspend fun recognizeBitmap(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
-        val provider = getProvider()
+        val provider = visionProvider() ?: error("请配置豆包、Gemini 或 DeepSeek Flash 视觉模型，或切换离线识别")
         val apiKey = getApiKey(provider)
-        require(apiKey.isNotBlank()) {
-            if (provider == "doubao") "请先点击右上角「设置」配置豆包 API Key" else "请先点击右上角「设置」配置 Gemini API Key"
-        }
-
-        val baos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos)
-        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        val b64 = Base64.encodeToString(encodeAttachment(bitmap), Base64.NO_WRAP)
 
         val isGemini = provider == "gemini"
         val model = getModel(provider)
-        val baseUrl = if (isGemini) "https://generativelanguage.googleapis.com" else "https://ark.cn-beijing.volces.com/api/v3"
+        val baseUrl = getBaseUrl(provider).trimEnd('/')
         val parsed = validateHttpsPublicUrl(baseUrl)
         val resolved = InetAddress.getAllByName(parsed.host)
         require(resolved.isNotEmpty() && resolved.all { isPublicIpAddress(it) }) { "非公网 API 地址，已拒绝" }
@@ -122,32 +143,32 @@ class OnlineOcrClient(context: Context) {
     }
 
     companion object {
+        val onlineProviders = mapOf("doubao" to "豆包", "gemini" to "Gemini", "deepseek" to "DeepSeek")
+
+        fun defaultModelFor(provider: String): String = when (provider) {
+            "deepseek" -> "deepseek-flash"
+            "gemini" -> "gemini-2.5-flash"
+            "doubao" -> "doubao-1-5-vision-pro-32k-250115"
+            else -> ""
+        }
+
+        fun supportsImages(provider: String, model: String) = provider != "deepseek" ||
+            model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp")
+
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val SYSTEM_PROMPT = "Transcribe only mathematical formulas into clean standard LaTeX without markdown fences or explanations."
         private const val USER_PROMPT = "Output only the LaTeX formula."
 
         private fun createSecurePrefs(context: Context): SharedPreferences {
             val name = "mathboard_native_ocr_keystore"
-            fun buildEncrypted(): SharedPreferences {
-                val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-                return EncryptedSharedPreferences.create(
-                    context,
-                    name,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-            }
-            return try {
-                buildEncrypted()
-            } catch (_: Throwable) {
-                runCatching { context.deleteSharedPreferences(name) }
-                try {
-                    buildEncrypted()
-                } catch (_: Throwable) {
-                    context.getSharedPreferences("${name}_fallback", Context.MODE_PRIVATE)
-                }
-            }
+            val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            return EncryptedSharedPreferences.create(
+                context,
+                name,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
         }
 
         fun validateHttpsPublicUrl(raw: String): okhttp3.HttpUrl {

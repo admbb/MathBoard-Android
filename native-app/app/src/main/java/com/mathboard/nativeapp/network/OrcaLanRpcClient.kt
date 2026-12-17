@@ -1,11 +1,16 @@
 package com.mathboard.nativeapp.network
 
 import android.content.Context
-import android.util.Base64
+import android.graphics.Bitmap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
@@ -70,10 +75,34 @@ class OrcaLanRpcClient(context: Context) {
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
+    data class HostCatalog(
+        val summary: String,
+        val worktrees: List<String>,
+        val agents: List<String>
+    )
+
     @Volatile
     private var cachedSessionId: String? = null
     @Volatile
     private var cachedRuntimeFence: Int? = null
+
+    fun resetSession() {
+        cachedSessionId = null
+        cachedRuntimeFence = null
+    }
+
+    private suspend fun cancelTurn(conn: AuthenticatedConnection, sid: String, fence: Int): Boolean =
+        withContext(NonCancellable) {
+            runCatching {
+                val method = "agentSession.cancel"
+                val envelope = JSONObject()
+                    .put("sessionId", sid)
+                    .put("clientOperationId", createOperationId())
+                    .put("expectedRuntimeFence", fence)
+                    .put("payloadFingerprint", structuredPayloadFingerprint(method, sid, JSONObject()))
+                checkedResult(conn.call(method, JSONObject().put("envelope", envelope), timeoutMs = 3500L))
+            }.isSuccess
+        }
 
     fun getConfig(): LanConfig = LanConfig(
         host = prefs.getString("host", "").orEmpty(),
@@ -85,8 +114,9 @@ class OrcaLanRpcClient(context: Context) {
     )
 
     fun saveConfig(config: LanConfig) {
-        cachedSessionId = null
-        cachedRuntimeFence = null
+        require(config.isConfigured)
+        if (config == getConfig()) return
+        resetSession()
         prefs.edit()
             .putString("host", config.host.trim())
             .putInt("port", config.port.coerceIn(1, 65535))
@@ -99,26 +129,11 @@ class OrcaLanRpcClient(context: Context) {
 
     fun isConfigured(): Boolean = getConfig().isConfigured
 
-    fun applyPairingCode(rawInput: String): ParsedPairingOffer {
-        val offer = parsePairingOffer(rawInput)
-            ?: throw IllegalArgumentException("配对码格式无效，请粘贴桌面端 Orca 生成的 orca://pair?code=... 链接")
-        val prev = getConfig()
-        saveConfig(
-            prev.copy(
-                host = offer.host,
-                port = offer.port,
-                deviceToken = offer.deviceToken,
-                serverPublicKeyB64 = offer.publicKeyB64
-            )
-        )
-        return offer
-    }
-
     /**
-     * Connects to the configured LAN Orca server, completes NaCl Box E2EE auth,
-     * and probes `status.get` + `worktree.list`.
+     * Connects to the configured LAN Orca server, completes E2EE v2 auth,
+     * and discovers available worktrees & agents.
      */
-    suspend fun testConnection(configOverride: LanConfig? = null): String = withContext(Dispatchers.IO) {
+    suspend fun fetchHostCatalog(configOverride: LanConfig? = null): HostCatalog = withContext(Dispatchers.IO) {
         val cfg = configOverride ?: getConfig()
         if (!cfg.isConfigured) {
             throw IllegalStateException("请先填写局域网 IP、端口、设备 Token 与服务端公钥（或粘贴 Orca 配对码）")
@@ -128,18 +143,25 @@ class OrcaLanRpcClient(context: Context) {
             val statusRes = conn.call("status.get", JSONObject(), timeoutMs = 8000L)
             val runtimeId = statusRes.optJSONObject("_meta")?.optString("runtimeId").orEmpty()
             val worktreesRes = runCatching { conn.call("worktree.list", JSONObject(), timeoutMs = 8000L) }.getOrNull()
-            val wtCount = extractWorktreeIds(worktreesRes).size
+            val agentsRes = runCatching { conn.call("agentSession.agents", JSONObject(), timeoutMs = 8000L) }.getOrNull()
+            val worktrees = extractWorktreeIds(worktreesRes)
+            val agents = extractAllStructuredAgents(agentsRes)
             val suffix = if (runtimeId.isNotBlank()) " · runtime ${runtimeId.take(8)}" else ""
-            "直连成功 (${cfg.host}:${cfg.port}$suffix)，发现 $wtCount 个工作区"
+            val summary = "直连成功 (${cfg.host}:${cfg.port}$suffix)，发现 ${worktrees.size} 个工作区、${agents.size} 个 Agent"
+            HostCatalog(summary = summary, worktrees = worktrees, agents = agents)
         } finally {
             conn.close()
         }
     }
 
+    suspend fun testConnection(configOverride: LanConfig? = null): String =
+        fetchHostCatalog(configOverride).summary
+
     /**
      * Streams an AI conversation turn directly over encrypted LAN WebSocket RPC to remote Orca.
+     * Supports uploading canvas/selection/photo bitmaps via `agentSessionAttachment`.
      */
-    fun streamChat(question: String): Flow<String> = channelFlow {
+    fun streamChat(question: String, attachments: List<Bitmap> = emptyList()): Flow<TutorUpdate> = channelFlow {
         val cfg = getConfig()
         if (!cfg.isConfigured) {
             throw IllegalStateException("尚未配置局域网 Orca 连接，请在右上角「设置 → 局域网直连 Orca」中粘贴配对码或填写 IP")
@@ -147,7 +169,7 @@ class OrcaLanRpcClient(context: Context) {
 
         val conn = openAuthenticatedConnection(cfg)
         try {
-            send("已通过 NaCl E2EE 直连 `${cfg.host}:${cfg.port}`，正在调度远程 Agent…")
+            send(TutorUpdate(status = "已通过 E2EE v2 直连 `${cfg.host}:${cfg.port}`，正在调度远程 Agent…"))
 
             // 1. Resolve target worktree
             val worktreeId = cfg.preferredWorktree.ifBlank {
@@ -155,19 +177,19 @@ class OrcaLanRpcClient(context: Context) {
                 extractWorktreeIds(wtRes).firstOrNull().orEmpty()
             }
 
-            // 2. Try structured agentSession flow first (stablyai/orca native mobile chat protocol)
-            val structuredWorked = runCatching {
-                streamViaStructuredSession(conn, cfg, worktreeId, question) { partial ->
-                    send(partial)
+            // Legacy text fallback is safe only if structured RPC is unavailable before sending.
+            var mayFallback = attachments.isEmpty() && cfg.preferredAgent.isBlank() && cfg.preferredWorktree.isBlank()
+            val fallbackErr = try {
+                streamViaStructuredSession(conn, cfg, worktreeId, question, attachments, { mayFallback = false }) {
+                    send(it)
                 }
-            }
-            if (structuredWorked.isSuccess) {
                 return@channelFlow
+            } catch (err: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (!mayFallback || !isMissingMethod(err.message.orEmpty())) throw err
+                err
             }
-
-            // 3. Fallback: direct `agent.list` -> `agent.send` -> `agent.read`
-            val fallbackErr = structuredWorked.exceptionOrNull()
-            val agentsRes = runCatching { conn.call("agent.list", JSONObject(), timeoutMs = 8000L) }.getOrNull()
+            val agentsRes = conn.call("agent.list", JSONObject(), timeoutMs = 8000L)
             val firstAgentId = extractFirstAgentId(agentsRes)
             if (firstAgentId != null) {
                 conn.call(
@@ -184,7 +206,7 @@ class OrcaLanRpcClient(context: Context) {
                     val text = extractLatestAssistantText(readRes)
                     if (text.isNotBlank() && text != lastText) {
                         lastText = text
-                        send(text)
+                        send(TutorUpdate(text))
                     }
                     val busy = readRes?.optJSONObject("result")?.optBoolean("working", false) == true
                     if (!busy && lastText.isNotBlank() && tick >= 2) break
@@ -192,18 +214,27 @@ class OrcaLanRpcClient(context: Context) {
                 if (lastText.isNotBlank()) return@channelFlow
             }
 
-            throw fallbackErr ?: IllegalStateException("远程 Orca 未返回有效会话响应，请确认电脑端已打开工作区与 Agent")
+            throw fallbackErr
         } finally {
             conn.close()
         }
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun uploadBitmapToHost(conn: AuthenticatedConnection, sid: String, bmp: Bitmap): String {
+        val bytes = encodeAttachment(bmp)
+        return uploadAttachment(sid, bytes) { method, params ->
+            conn.call(method, params, timeoutMs = 15_000L).optJSONObject("result") ?: JSONObject()
+        }
+    }
 
     private suspend fun streamViaStructuredSession(
         conn: AuthenticatedConnection,
         cfg: LanConfig,
         worktreeId: String,
         question: String,
-        onPartial: suspend (String) -> Unit
+        attachments: List<Bitmap>,
+        beforeSend: () -> Unit,
+        onPartial: suspend (TutorUpdate) -> Unit
     ) {
         if (worktreeId.isBlank()) {
             throw IllegalStateException("远程 Orca 当前没有可用工作区")
@@ -219,7 +250,7 @@ class OrcaLanRpcClient(context: Context) {
         var fence = cachedRuntimeFence
 
         if (cachedSessionId == null) {
-            onPartial("正在远程工作区创建 `${agentId}` 会话…")
+            onPartial(TutorUpdate(status = "正在远程工作区创建 `${agentId}` 会话…"))
             val createOpId = createOperationId()
             val createFields = JSONObject()
                 .put("worktree", worktreeId)
@@ -236,31 +267,39 @@ class OrcaLanRpcClient(context: Context) {
                         .put("payloadFingerprint", structuredPayloadFingerprint("agentSession.create", sessionId, createFields))
                 )
             val createRes = conn.call("agentSession.create", createParams, timeoutMs = 35_000L)
-            val createdId = createRes.optJSONObject("result")?.optString("sessionId").orEmpty().ifBlank { sessionId }
-            val createdFence = createRes.optJSONObject("result")?.optInt("fence", 1) ?: 1
+            val created = checkedResult(createRes)
+            val createdId = created.optString("sessionId").ifBlank { sessionId }
+            val createdFence = created.optInt("fence", 1)
+            check(cfg == getConfig()) { "直连配置已更改，请重新提问" }
             cachedSessionId = createdId
             cachedRuntimeFence = createdFence
             fence = createdFence
         }
 
         val activeSessionId = cachedSessionId ?: sessionId
+        val imagePaths = attachments.mapIndexed { index, bitmap ->
+            onPartial(TutorUpdate(status = "正在加密上传图片 ${index + 1}/${attachments.size}…"))
+            uploadBitmapToHost(conn, activeSessionId, bitmap)
+        }
+        var sendStarted = false
         val eventChannel = Channel<Result<JSONObject>>(Channel.BUFFERED)
         // Omit textAppend:1 so Orca publishes full reduced item states in every snapshot/batch frame.
         val subReqId = conn.subscribe(
             method = "agentSession.subscribe",
             params = JSONObject().put("sessionId", activeSessionId),
-            onEvent = { ev -> eventChannel.trySend(Result.success(ev)) },
-            onError = { err -> eventChannel.trySend(Result.failure(err)) }
+            onEvent = { ev ->
+                if (eventChannel.trySend(Result.success(ev)).isFailure) eventChannel.close(IllegalStateException("消息积压，请重新连接"))
+            },
+            onError = { err -> eventChannel.close(err) }
         )
 
         try {
-            // Drain opening snapshot (up to 1.5s) so we know which itemIds & turnId pre-existed before this turn.
+            // Never send before the initial snapshot, or the previous answer could be replayed.
             val preExistingItemIds = HashSet<String>()
-            var preExistingTurnId = ""
-            val openingSnap = runCatching {
-                withTimeout(1_500L) { eventChannel.receiveCatching().getOrNull() }
-            }.getOrNull()?.getOrNull()
-            if (openingSnap != null) {
+            val preExistingTurnId: String
+            val openingSnap = withTimeoutOrNull(12_000L) { eventChannel.receive().getOrThrow() }
+                ?: error("等待 Orca 会话快照超时，问题尚未发送")
+            run {
                 val snapFence = openingSnap.optInt("fence", -1)
                 if (snapFence > 0) {
                     cachedRuntimeFence = snapFence
@@ -278,11 +317,15 @@ class OrcaLanRpcClient(context: Context) {
                     .ifBlank { openingSnap.optJSONObject("page")?.optJSONObject("latestTurn")?.optString("itemId").orEmpty() }
             }
 
-            onPartial("会话已就绪，正在发送问题给 `${agentId}`…")
+            onPartial(TutorUpdate(status = "会话已就绪，正在发送问题给 `${agentId}`…"))
+            val blocks = JSONArray().put(JSONObject().put("type", "text").put("text", question))
+            for (imgPath in imagePaths) {
+                blocks.put(JSONObject().put("type", "image-ref").put("path", imgPath))
+            }
             val sendBody = JSONObject()
                 .put("kind", "message")
                 .put("role", "user")
-                .put("blocks", JSONArray().put(JSONObject().put("type", "text").put("text", question)))
+                .put("blocks", blocks)
             val sendOpId = createOperationId()
             val sendFields = JSONObject().put("body", sendBody)
             val sendParams = JSONObject()
@@ -296,8 +339,12 @@ class OrcaLanRpcClient(context: Context) {
                 )
                 .put("body", sendBody)
 
-            conn.call("agentSession.send", sendParams, timeoutMs = 35_000L)
-            onPartial("`${agentId}` 正在思考并生成回复…")
+            check(cfg == getConfig()) { "直连配置已更改，请重新提问" }
+            currentCoroutineContext().ensureActive()
+            beforeSend()
+            sendStarted = true
+            checkedResult(conn.call("agentSession.send", sendParams, timeoutMs = 35_000L))
+            onPartial(TutorUpdate(status = "`${agentId}` 正在思考并生成回复…"))
 
             val itemTexts = LinkedHashMap<String, String>()
             var lastEmitted = ""
@@ -310,11 +357,8 @@ class OrcaLanRpcClient(context: Context) {
                 val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
                 // If we already received assistant text, use a shorter idle settle timeout (12s) and exit cleanly instead of erroring.
                 val waitMs = if (itemTexts.isNotEmpty()) minOf(remaining, 12_000L) else minOf(remaining, 60_000L)
-                val received = try {
-                    withTimeout(waitMs) { eventChannel.receiveCatching().getOrNull() }
-                } catch (timeoutErr: Throwable) {
-                    if (itemTexts.isNotEmpty()) break else throw timeoutErr
-                } ?: break
+                val received = withTimeoutOrNull(waitMs) { eventChannel.receive() }
+                    ?: break
 
                 val ev = received.getOrThrow()
                 val type = ev.optString("type", "")
@@ -368,7 +412,7 @@ class OrcaLanRpcClient(context: Context) {
                 val combined = itemTexts.values.joinToString("\n\n").trim()
                 val now = System.currentTimeMillis()
                 if (combined.isNotBlank() && combined != lastEmitted && now - lastEmitMs >= 32L) {
-                    onPartial(combined)
+                    onPartial(TutorUpdate(combined))
                     lastEmitted = combined
                     lastEmitMs = now
                 }
@@ -402,17 +446,22 @@ class OrcaLanRpcClient(context: Context) {
                         (sawCompletedAssistantItem && activity == null && latestTurnState != "running")
                     )
                 if (done) {
-                    if (combined != lastEmitted) onPartial(combined)
+                    if (combined != lastEmitted) onPartial(TutorUpdate(combined))
                     break
                 }
             }
             val finalCombined = itemTexts.values.joinToString("\n\n").trim()
             if (finalCombined.isNotBlank()) {
-                if (finalCombined != lastEmitted) onPartial(finalCombined)
+                if (finalCombined != lastEmitted) onPartial(TutorUpdate(finalCombined))
             } else {
                 throw IllegalStateException("等待远程 Agent 回复超时，请确认电脑端 `${agentId}` 已登录且未卡在审批提示")
             }
         } finally {
+            if (sendStarted && !currentCoroutineContext().isActive) {
+                if (!cancelTurn(conn, activeSessionId, cachedRuntimeFence ?: fence ?: 1) &&
+                    activeSessionId == cachedSessionId
+                ) resetSession()
+            }
             conn.unsubscribe(subReqId, activeSessionId)
             eventChannel.close()
         }
@@ -546,6 +595,7 @@ class OrcaLanRpcClient(context: Context) {
                 authSignal.completeExceptionally(err)
                 pendingCalls.values.forEach { it.completeExceptionally(err) }
                 pendingCalls.clear()
+                streamHandlers.values.forEach { it.second(err) }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -553,6 +603,7 @@ class OrcaLanRpcClient(context: Context) {
                 if (!authSignal.isCompleted) authSignal.completeExceptionally(err)
                 pendingCalls.values.forEach { it.completeExceptionally(err) }
                 pendingCalls.clear()
+                streamHandlers.values.forEach { it.second(err) }
             }
         })
 
@@ -583,11 +634,13 @@ class OrcaLanRpcClient(context: Context) {
                 .put("id", id)
                 .put("method", method)
                 .put("params", params)
-            ws.send(sealOutbound(req.toString()))
             return try {
+                currentCoroutineContext().ensureActive()
+                check(ws.send(sealOutbound(req.toString()))) { "Orca 连接已断开" }
                 withTimeout(timeoutMs) { deferred.await() }
             } catch (t: Throwable) {
                 pendingCalls.remove(id)
+                currentCoroutineContext().ensureActive()
                 throw IllegalStateException("RPC `$method` 失败：${t.message ?: t.javaClass.simpleName}", t)
             }
         }
@@ -642,13 +695,14 @@ class OrcaLanRpcClient(context: Context) {
         return out
     }
 
-    private fun extractFirstStructuredAgent(rpcResponse: JSONObject?): String? {
-        val result = rpcResponse?.opt("result") ?: return null
+    private fun extractAllStructuredAgents(rpcResponse: JSONObject?): List<String> {
+        val result = rpcResponse?.opt("result") ?: return emptyList()
         val arr = when (result) {
             is JSONArray -> result
             is JSONObject -> result.optJSONArray("agents") ?: result.optJSONArray("items")
             else -> null
-        } ?: return null
+        } ?: return emptyList()
+        val out = mutableListOf<String>()
         for (i in 0 until arr.length()) {
             val item = arr.opt(i)
             val name = when (item) {
@@ -656,10 +710,13 @@ class OrcaLanRpcClient(context: Context) {
                 is JSONObject -> item.optString("id").ifBlank { item.optString("agent").ifBlank { item.optString("name") } }
                 else -> ""
             }
-            if (name.isNotBlank()) return name
+            if (name.isNotBlank() && name !in out) out.add(name)
         }
-        return null
+        return out
     }
+
+    private fun extractFirstStructuredAgent(rpcResponse: JSONObject?): String? =
+        extractAllStructuredAgents(rpcResponse).firstOrNull()
 
     private fun extractFirstAgentId(rpcResponse: JSONObject?): String? {
         val result = rpcResponse?.opt("result") ?: return null
@@ -707,6 +764,40 @@ class OrcaLanRpcClient(context: Context) {
     }
 
     companion object {
+        internal fun isMissingMethod(message: String) =
+            listOf("method_not_found", "unknown_method", "unknown method", "method not found").any {
+                message.contains(it, ignoreCase = true)
+            }
+
+        internal suspend fun uploadAttachment(
+            sid: String, bytes: ByteArray, rpc: suspend (String, JSONObject) -> JSONObject
+        ): String {
+            val prefix = "agentSessionAttachment.upload"
+            val start = JSONObject().put("sessionId", sid).put("name", "mathboard.png").put("byteLength", bytes.size)
+            val id = rpc(prefix + "Start", start).getString("uploadId")
+            fun params() = JSONObject().put("uploadId", id)
+            try {
+                var offset = 0
+                while (offset < bytes.size) {
+                    val end = minOf(bytes.size, offset + 192 * 1024)
+                    val chunk = java.util.Base64.getEncoder().encodeToString(bytes.copyOfRange(offset, end))
+                    val ack = rpc(prefix + "Append", params().put("offset", offset).put("contentBase64", chunk))
+                    check(ack.getInt("receivedBytes") == end) { "图片分块长度不符，已中止发送" }
+                    offset = end
+                }
+                val result = rpc(prefix + "Commit", params())
+                check(result.getInt("byteLength") == bytes.size && result.optString("path").isNotBlank()) {
+                    "Orca 图片上传不完整，未发送问题"
+                }
+                return result.getString("path")
+            } catch (e: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { withTimeout(2000L) { rpc(prefix + "Abort", params()) } }
+                }
+                throw e
+            }
+        }
+
         private const val PREFS_NAME = "mathboard_orca_lan_v1"
 
         private val CLIENT_CAPABILITIES = listOf(
@@ -722,6 +813,45 @@ class OrcaLanRpcClient(context: Context) {
             return "$nowMs-$entropy"
         }
 
+        // A transport acknowledgement can carry a refused agent operation.
+        internal fun checkedResult(response: JSONObject): JSONObject {
+            val result = response.optJSONObject("result") ?: error("Orca 未返回操作确认")
+            val value = result.optJSONObject("value") ?: result
+            val submission = value.optJSONObject("submission")
+            if (!result.optBoolean("ok", true) || submission?.optString("dispatchState") == "rejected") {
+                val refusal = result.optJSONObject("refusal") ?: result.optJSONObject("error")
+                    ?: submission?.optJSONObject("rejection")
+                val reason = refusal?.optString("message").orEmpty().ifBlank {
+                    refusal?.optString("code").orEmpty().ifBlank { "请新建对话并检查工作区与 Agent 状态" }
+                }
+                error("Orca 拒绝了本次操作：$reason")
+            }
+            return value
+        }
+
+        // Android JSONObject.quote escapes slashes. Orca computes the fingerprint using JSON.stringify.
+        private fun quoteForWire(value: String): String = buildString {
+            append('"')
+            value.forEachIndexed { i, c ->
+                when (c) {
+                    '"' -> append("\\\"")
+                    '\\' -> append("\\\\")
+                    '\b' -> append("\\b")
+                    '\u000c' -> append("\\f")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> {
+                        val unpaired = (c.isHighSurrogate() && value.getOrNull(i + 1)?.isLowSurrogate() != true) ||
+                            (c.isLowSurrogate() && value.getOrNull(i - 1)?.isHighSurrogate() != true)
+                        if (c.code < 32 || unpaired) append("\\u").append(c.code.toString(16).padStart(4, '0'))
+                        else append(c)
+                    }
+                }
+            }
+            append('"')
+        }
+
         internal fun canonicalizeJson(value: Any?): String = when (value) {
             null, JSONObject.NULL -> "null"
             is JSONObject -> {
@@ -730,7 +860,7 @@ class OrcaLanRpcClient(context: Context) {
                 while (it.hasNext()) keys.add(it.next())
                 keys.sort()
                 keys.joinToString(",", "{", "}") { k ->
-                    "${JSONObject.quote(k)}:${canonicalizeJson(value.opt(k))}"
+                    "${quoteForWire(k)}:${canonicalizeJson(value.opt(k))}"
                 }
             }
             is JSONArray -> {
@@ -738,9 +868,9 @@ class OrcaLanRpcClient(context: Context) {
                     canonicalizeJson(value.opt(idx))
                 }
             }
-            is String -> JSONObject.quote(value)
+            is String -> quoteForWire(value)
             is Boolean, is Number -> value.toString()
-            else -> JSONObject.quote(value.toString())
+            else -> quoteForWire(value.toString())
         }
 
         internal fun structuredPayloadFingerprint(method: String, sessionId: String, fields: JSONObject): String {

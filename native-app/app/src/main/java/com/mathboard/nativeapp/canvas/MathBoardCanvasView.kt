@@ -507,6 +507,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return bmp
     }
 
+    /** Chat never substitutes a page for a missing selection. Render off-page ink in world coordinates. */
+    fun captureForAssistant(selectionOnly: Boolean): Bitmap? {
+        if (!selectionOnly && doc.mode == CanvasMode.A4_PAGED) return exportCurrentPageBitmap()
+        val bounds = if (selectionOnly) {
+            RectF(selectionBounds ?: return null).apply { inset(-12f, -12f) }
+        } else {
+            RectF(-offsetX / zoom, -offsetY / zoom, (width - offsetX) / zoom, (height - offsetY) / zoom)
+        }
+        if (bounds.isEmpty) return null
+        val scale = min(3f, 1920f / max(bounds.width(), bounds.height()))
+        val image = Bitmap.createBitmap((bounds.width() * scale).toInt().coerceAtLeast(1),
+            (bounds.height() * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        canvas.drawColor(doc.paperTheme.pageColor)
+        canvas.scale(scale, scale)
+        canvas.translate(-bounds.left, -bounds.top)
+        renderPageToCanvas(canvas, doc.currentPage(), doc.paperTheme, pdfBgBitmap, doc.mode == CanvasMode.A4_PAGED)
+        return image
+    }
+
     /** Export selected region (if Lasso active) or full page for targeted OCR */
     fun exportSelectionOrPageBitmap(): Bitmap {
         val full = exportCurrentPageBitmap()
@@ -517,7 +537,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val w = (b.width().toInt() + pad * 2).coerceIn(2, full.width - left)
         val h = (b.height().toInt() + pad * 2).coerceIn(2, full.height - top)
         val cropped = Bitmap.createBitmap(full, left, top, w, h)
-        full.recycle()
+        if (full !== cropped) full.recycle()
         return cropped
     }
 

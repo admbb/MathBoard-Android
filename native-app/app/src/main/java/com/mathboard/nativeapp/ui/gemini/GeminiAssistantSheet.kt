@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -75,7 +74,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyListState
+import com.mathboard.nativeapp.network.OnlineOcrClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,8 +111,28 @@ data class GeminiChatMessage(
     val isUser: Boolean,
     val text: String,
     val attachments: List<ChatAttachment> = emptyList(),
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    val provider: String = "",
+    val complete: Boolean = false,
+    val status: String = ""
 )
+
+internal fun historyFor(messages: List<GeminiChatMessage>, provider: String) =
+    messages.chunked(2).filter { pair ->
+        pair.size == 2 && pair[0].isUser && !pair[1].isUser && pair[1].complete && pair[1].provider == provider
+    }.takeLast(3).flatMap { listOf("user" to it[0].text, "assistant" to it[1].text) }
+
+// Owned by the window host so a mode change doesn't dispose a running request.
+internal class AssistantConversation(val scope: CoroutineScope) {
+    val messages = mutableStateListOf<GeminiChatMessage>()
+    val pending = mutableStateListOf<ChatAttachment>()
+    val scroll = LazyListState()
+    val input = mutableStateOf("")
+    val busy = mutableStateOf(false)
+    val job = mutableStateOf<Job?>(null)
+    var includedCanvas = false
+    var detached by mutableStateOf(false)
+}
 
 /**
  * Full Android Gemini-style Jetpack Compose + Material 3 Assistant Experience:
@@ -119,7 +143,8 @@ data class GeminiChatMessage(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GeminiAssistantScreen(
+internal fun GeminiAssistantScreen(
+    chat: AssistantConversation,
     darkTheme: Boolean,
     orcaClient: OrcaAiClient,
     initialIncludeCanvas: Boolean,
@@ -137,23 +162,46 @@ fun GeminiAssistantScreen(
 ) {
     GeminiComposeTheme(darkTheme = darkTheme) {
         val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val listState = rememberLazyListState()
-
-        val messages = remember { mutableStateListOf<GeminiChatMessage>() }
-        val pendingAttachments = remember { mutableStateListOf<ChatAttachment>() }
-        var inputText by remember { mutableStateOf("") }
+        val scope = chat.scope
+        val listState = chat.scroll
+        val messages = chat.messages
+        val pendingAttachments = chat.pending
+        var inputText by chat.input
         var isInputFocused by remember { mutableStateOf(false) }
-        var isStreaming by remember { mutableStateOf(false) }
-        var streamJob by remember { mutableStateOf<Job?>(null) }
-
-        var selectedProvider by remember { mutableStateOf(orcaClient.getActiveProvider()) }
+        var isStreaming by chat.busy
+        var streamJob by chat.job
+        val selectedProvider = orcaClient.getActiveProvider()
         var showAttachSheet by remember { mutableStateOf(false) }
         var showModelSheet by remember { mutableStateOf(false) }
         var showVoiceSheet by remember { mutableStateOf(false) }
 
+        val chooseImage = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.GetContent()
+        ) { uri ->
+            if (uri != null) scope.launch {
+                try {
+                    val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                        android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                            val w = info.size.width
+                            val h = info.size.height
+                            val scale = 1920f / maxOf(w, h)
+                            if (scale < 1f) decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1),
+                                (h * scale).toInt().coerceAtLeast(1))
+                        }
+                    }
+                    pendingAttachments.add(ChatAttachment(label = "本机图片", bitmap = bitmap))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Toast.makeText(context, "无法读取所选图片", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         // Stage 2: Smart Scroll Anchoring
-        var userDetachedScroll by remember { mutableStateOf(false) }
+
         val isAtBottom by remember {
             derivedStateOf {
                 val layout = listState.layoutInfo
@@ -164,15 +212,21 @@ fun GeminiAssistantScreen(
 
         LaunchedEffect(listState.isScrollInProgress, isAtBottom) {
             if (listState.isScrollInProgress && !isAtBottom) {
-                userDetachedScroll = true
+                chat.detached = true
             } else if (isAtBottom) {
-                userDetachedScroll = false
+                chat.detached = false
             }
+        }
+
+        // Scrolling belongs to the visible view. Dragging or minimizing must never cancel the network job.
+        LaunchedEffect(messages.lastOrNull()?.text, messages.size) {
+            if (messages.isNotEmpty() && !chat.detached) listState.scrollToItem(messages.lastIndex)
         }
 
         // Auto-attach canvas snapshot if launched via "结合画布提问"
         LaunchedEffect(initialIncludeCanvas) {
-            if (initialIncludeCanvas && pendingAttachments.isEmpty()) {
+            if (initialIncludeCanvas && !chat.includedCanvas && pendingAttachments.isEmpty()) {
+                chat.includedCanvas = true
                 onCaptureCanvasSnapshot()?.let { bmp ->
                     pendingAttachments.add(ChatAttachment(label = "当前画布", bitmap = bmp))
                 }
@@ -183,49 +237,74 @@ fun GeminiAssistantScreen(
         }
 
         fun sendPrompt(promptOverride: String? = null) {
+            if (isStreaming) return
             val q = (promptOverride ?: inputText).trim()
             if (q.isEmpty() && pendingAttachments.isEmpty()) return
+            if (!orcaClient.hasApiKey(selectedProvider)) {
+                if (promptOverride != null) inputText = q
+                Toast.makeText(context, "请先配置所选 AI 服务", Toast.LENGTH_SHORT).show()
+                onOpenSettings()
+                return
+            }
+            if (pendingAttachments.isNotEmpty() && !orcaClient.supportsImages(selectedProvider)) {
+                if (promptOverride != null) inputText = q
+                Toast.makeText(context, "当前模型仅支持文字，请切换到 Flash 或其他视觉模型", Toast.LENGTH_LONG).show()
+                showModelSheet = true
+                return
+            }
+            val history = historyFor(messages, selectedProvider)
             val finalQ = q.ifEmpty { "请分析我附加的数学图像内容。" }
             val attached = pendingAttachments.toList()
+            // Keep the thumbnail in the transcript, release the full canvas after this turn.
+            val previews = attached.map { item ->
+                val bmp = item.bitmap
+                val scale = 224f / maxOf(bmp.width, bmp.height)
+                if (scale >= 1f) item else item.copy(bitmap = Bitmap.createScaledBitmap(
+                    bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true
+                ))
+            }
             pendingAttachments.clear()
             if (promptOverride == null) inputText = ""
 
-            messages.add(GeminiChatMessage(isUser = true, text = finalQ, attachments = attached))
+            messages.add(GeminiChatMessage(isUser = true, text = finalQ, attachments = previews))
             val aiMsgId = UUID.randomUUID().toString()
-            messages.add(GeminiChatMessage(id = aiMsgId, isUser = false, text = "", isStreaming = true))
+            messages.add(GeminiChatMessage(id = aiMsgId, isUser = false, text = "", isStreaming = true, provider = selectedProvider))
 
-            userDetachedScroll = false
+            chat.detached = false
             isStreaming = true
-            streamJob?.cancel()
             streamJob = scope.launch {
-                runCatching { listState.animateScrollToItem(messages.lastIndex) }
                 try {
                     orcaClient.streamMathTutor(
                         question = finalQ,
                         attachments = attached.map { it.bitmap },
-                        providerOverride = selectedProvider
+                        providerOverride = selectedProvider,
+                        history = history
                     ).collect { accumulated ->
                         val idx = messages.indexOfFirst { it.id == aiMsgId }
                         if (idx >= 0) {
-                            messages[idx] = messages[idx].copy(text = accumulated, isStreaming = true)
-                            if (!userDetachedScroll) {
-                                listState.scrollToItem(idx)
-                            }
+                            messages[idx] = messages[idx].copy(text = accumulated.text, status = accumulated.status, isStreaming = true)
                         }
                     }
                     val idx = messages.indexOfFirst { it.id == aiMsgId }
                     if (idx >= 0) {
-                        messages[idx] = messages[idx].copy(isStreaming = false)
+                        messages[idx] = messages[idx].copy(isStreaming = false, complete = true)
                     }
-                } catch (e: Throwable) {
+                } catch (e: CancellationException) {
+                    val idx = messages.indexOfFirst { it.id == aiMsgId }
+                    if (idx >= 0) messages[idx] = messages[idx].copy(
+                        status = "已停止", isStreaming = false
+                    )
+                    throw e
+                } catch (e: Exception) {
                     val idx = messages.indexOfFirst { it.id == aiMsgId }
                     if (idx >= 0) {
                         messages[idx] = messages[idx].copy(
-                            text = "请求中断：${e.message ?: "请检查网络或密钥设置"}",
+                            status = "请求中断：${e.message ?: "请检查网络或密钥设置"}",
                             isStreaming = false
                         )
                     }
                 } finally {
+                    streamJob = null
                     isStreaming = false
                 }
             }
@@ -274,8 +353,9 @@ fun GeminiAssistantScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { showModelSheet = true }
+                                .clickable(enabled = !isStreaming) { showModelSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             GeminiSparkleIcon(size = 22.dp, spinning = isStreaming)
@@ -300,10 +380,13 @@ fun GeminiAssistantScreen(
                                         selectedProvider == "orca_lan" && orcaClient.isLanConfigured() ->
                                             "局域网直连 · ${orcaClient.getLanEndpointLabel()}"
                                         selectedProvider == "orca_lan" -> "局域网 Orca 未配对（点设置配置）"
-                                        !orcaClient.hasApiKey(selectedProvider) -> "离线 Rust 数学流式引擎"
+                                        !orcaClient.hasApiKey(selectedProvider) -> "${OnlineOcrClient.onlineProviders[selectedProvider]} · 待配置"
+                                        selectedProvider == "deepseek" -> orcaClient.getModel(selectedProvider)
                                         selectedProvider == "gemini" -> "Gemini Vision · SSE"
                                         else -> "豆包 Vision · SSE"
                                     },
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -312,10 +395,11 @@ fun GeminiAssistantScreen(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (messages.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    streamJob?.cancel()
-                                    isStreaming = false
+                                IconButton(modifier = Modifier.size(34.dp), enabled = !isStreaming, onClick = {
+                                    orcaClient.resetSession()
                                     messages.clear()
+                                    inputText = ""
+                                    pendingAttachments.clear()
                                 }) {
                                     Icon(
                                         Icons.Rounded.DeleteOutline,
@@ -367,7 +451,7 @@ fun GeminiAssistantScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            IconButton(onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
+                            IconButton(enabled = !isStreaming, onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
                                 Icon(
                                     Icons.Rounded.Settings,
                                     contentDescription = "密钥设置",
@@ -456,7 +540,10 @@ fun GeminiAssistantScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     // '+' Multimodal Attachment Sheet trigger
-                                    IconButton(onClick = { showAttachSheet = true }) {
+                                    IconButton(onClick = {
+                                        if (pendingAttachments.size < 4) showAttachSheet = true
+                                        else Toast.makeText(context, "每次最多添加 4 张图片", Toast.LENGTH_SHORT).show()
+                                    }) {
                                         Icon(
                                             Icons.Rounded.Add,
                                             contentDescription = "添加附件",
@@ -516,7 +603,6 @@ fun GeminiAssistantScreen(
                                             .clickable(enabled = isStreaming || canSend) {
                                                 if (isStreaming) {
                                                     streamJob?.cancel()
-                                                    isStreaming = false
                                                 } else {
                                                     sendPrompt()
                                                 }
@@ -687,13 +773,7 @@ fun GeminiAssistantScreen(
                                             modifier = Modifier.padding(top = 2.dp, end = 12.dp)
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            if (msg.text.isEmpty() && msg.isStreaming) {
-                                                Text(
-                                                    text = "正在思考与推导…",
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 14.sp
-                                                )
-                                            } else {
+                                            if (msg.text.isNotEmpty()) {
                                                 MarkdownBlocksView(
                                                     markdown = msg.text,
                                                     onInsertFormulaToCanvas = { latex ->
@@ -707,6 +787,10 @@ fun GeminiAssistantScreen(
                                                 )
                                             }
 
+                                            if (msg.status.isNotEmpty() || (msg.text.isEmpty() && msg.isStreaming)) {
+                                                Text(msg.status.ifBlank { "正在思考与推导…" },
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                            }
                                             if (!msg.isStreaming && msg.text.isNotBlank()) {
                                                 Spacer(Modifier.height(6.dp))
                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -737,7 +821,7 @@ fun GeminiAssistantScreen(
 
                         // Stage 2: Smart Scroll Anchoring Floating "Back to Bottom" Pill
                         AnimatedVisibility(
-                            visible = userDetachedScroll && !isAtBottom,
+                            visible = chat.detached && !isAtBottom,
                             enter = fadeIn() + slideInVertically { it / 2 },
                             exit = fadeOut() + slideOutVertically { it / 2 },
                             modifier = Modifier
@@ -746,7 +830,7 @@ fun GeminiAssistantScreen(
                         ) {
                             SmallFloatingActionButton(
                                 onClick = {
-                                    userDetachedScroll = false
+                                    chat.detached = false
                                     scope.launch { listState.animateScrollToItem(messages.lastIndex) }
                                 },
                                 shape = CircleShape,
@@ -781,13 +865,13 @@ fun GeminiAssistantScreen(
                     ) {
                         AttachOptionTile(
                             icon = Icons.Rounded.Draw,
-                            title = "当前整页画布",
-                            subtitle = "截屏识题",
+                            title = "当前画布",
+                            subtitle = "A4 整页或无限画布视区",
                             modifier = Modifier.weight(1f)
                         ) {
                             showAttachSheet = false
                             onCaptureCanvasSnapshot()?.let { bmp ->
-                                pendingAttachments.add(ChatAttachment(label = "整页画布", bitmap = bmp))
+                                pendingAttachments.add(ChatAttachment(label = "当前画布", bitmap = bmp))
                             }
                         }
                         AttachOptionTile(
@@ -799,7 +883,18 @@ fun GeminiAssistantScreen(
                             showAttachSheet = false
                             onCaptureSelectionSnapshot()?.let { bmp ->
                                 pendingAttachments.add(ChatAttachment(label = "套索选区", bitmap = bmp))
-                            }
+                            } ?: Toast.makeText(context, "请先用套索选中要提问的区域", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AttachOptionTile(
+                            icon = Icons.Rounded.Image,
+                            title = "本机图片",
+                            subtitle = "从相册或文件选择",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            showAttachSheet = false
+                            chooseImage.launch("image/*")
                         }
                         AttachOptionTile(
                             icon = Icons.Rounded.Mic,
@@ -826,10 +921,12 @@ fun GeminiAssistantScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("选择推理引擎", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("选择 AI 服务", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("各服务分别保留上下文。在线模型仅携带本服务最近三轮文字。", fontSize = 12.sp)
                     listOf(
                         Triple(
                             "orca_lan",
@@ -837,6 +934,8 @@ fun GeminiAssistantScreen(
                             if (orcaClient.isLanConfigured()) "直连 ${orcaClient.getLanEndpointLabel()}（零中间件 WebSocket）"
                             else "未配对：请先在设置中粘贴配对码或填写局域网 IP"
                         ),
+                        Triple("deepseek", "DeepSeek", orcaClient.getModel("deepseek") +
+                            if (orcaClient.supportsImages("deepseek")) " · 图文解题" else " · 文字推理"),
                         Triple("doubao", "豆包 Vision（火山方舟）", "支持中文手写公式识别与 SSE 实时流式解题"),
                         Triple("gemini", "Gemini Vision", "Google 多模态视觉推理与 LaTeX 深度推导")
                     ).forEach { (key, title, desc) ->
@@ -848,14 +947,14 @@ fun GeminiAssistantScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
-                                    selectedProvider = key
+                                    orcaClient.setActiveProvider(key)
                                     showModelSheet = false
                                 }
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                 Spacer(Modifier.height(2.dp))
-                                Text(desc, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(desc + if (orcaClient.hasApiKey(key)) "" else " · 待配置", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

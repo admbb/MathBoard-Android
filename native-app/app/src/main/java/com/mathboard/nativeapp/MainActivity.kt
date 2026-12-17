@@ -870,8 +870,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             .apply()
     }
 
-    override fun onCaptureCanvasSnapshot(): Bitmap? = runCatching { canvasView.exportCurrentPageBitmap() }.getOrNull()
-    override fun onCaptureSelectionSnapshot(): Bitmap? = runCatching { canvasView.exportSelectionOrPageBitmap() }.getOrNull()
+    override fun onCaptureCanvasSnapshot(): Bitmap? = runCatching { canvasView.captureForAssistant(false) }.getOrNull()
+    override fun onCaptureSelectionSnapshot(): Bitmap? = runCatching { canvasView.captureForAssistant(true) }.getOrNull()
 
     override fun onRequestMicPermission() {
         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
