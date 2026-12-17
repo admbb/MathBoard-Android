@@ -219,6 +219,7 @@ class OrcaLanRpcClient(context: Context) {
         var fence = cachedRuntimeFence
 
         if (cachedSessionId == null) {
+            onPartial("正在远程工作区创建 `${agentId}` 会话…")
             val createOpId = createOperationId()
             val createFields = JSONObject()
                 .put("worktree", worktreeId)
@@ -234,7 +235,7 @@ class OrcaLanRpcClient(context: Context) {
                         .put("expectedRuntimeFence", JSONObject.NULL)
                         .put("payloadFingerprint", structuredPayloadFingerprint("agentSession.create", sessionId, createFields))
                 )
-            val createRes = conn.call("agentSession.create", createParams, timeoutMs = 15000L)
+            val createRes = conn.call("agentSession.create", createParams, timeoutMs = 35_000L)
             val createdId = createRes.optJSONObject("result")?.optString("sessionId").orEmpty().ifBlank { sessionId }
             val createdFence = createRes.optJSONObject("result")?.optInt("fence", 1) ?: 1
             cachedSessionId = createdId
@@ -243,20 +244,17 @@ class OrcaLanRpcClient(context: Context) {
         }
 
         val activeSessionId = cachedSessionId ?: sessionId
-        val eventChannel = Channel<JSONObject>(Channel.BUFFERED)
+        val eventChannel = Channel<Result<JSONObject>>(Channel.BUFFERED)
+        // Omit textAppend:1 so Orca publishes full reduced item states in every snapshot/batch frame.
         val subReqId = conn.subscribe(
             method = "agentSession.subscribe",
-            params = JSONObject()
-                .put("sessionId", activeSessionId)
-                .put(
-                    "capabilities",
-                    JSONObject()
-                        .put("textAppend", 1)
-                ),
-            onEvent = { ev -> eventChannel.trySend(ev) }
+            params = JSONObject().put("sessionId", activeSessionId),
+            onEvent = { ev -> eventChannel.trySend(Result.success(ev)) },
+            onError = { err -> eventChannel.trySend(Result.failure(err)) }
         )
 
         try {
+            onPartial("会话已就绪，正在发送问题给 `${agentId}`…")
             val sendBody = JSONObject()
                 .put("kind", "message")
                 .put("role", "user")
@@ -274,15 +272,21 @@ class OrcaLanRpcClient(context: Context) {
                 )
                 .put("body", sendBody)
 
-            conn.call("agentSession.send", sendParams, timeoutMs = 15000L)
+            conn.call("agentSession.send", sendParams, timeoutMs = 35_000L)
+            onPartial("`${agentId}` 正在思考并生成回复…")
 
             val itemTexts = LinkedHashMap<String, String>()
             var lastEmitted = ""
             var lastEmitMs = 0L
-            val deadlineMs = System.currentTimeMillis() + 90_000L
+            var sawPostSendActivity = false
+            val deadlineMs = System.currentTimeMillis() + 120_000L
 
             while (System.currentTimeMillis() < deadlineMs) {
-                val ev = withTimeout(15_000L) { eventChannel.receiveCatching().getOrNull() } ?: break
+                val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                val received = withTimeout(minOf(remaining, 60_000L)) {
+                    eventChannel.receiveCatching().getOrNull()
+                } ?: break
+                val ev = received.getOrThrow()
                 val type = ev.optString("type", "")
                 if (type == "end") break
                 val newFence = ev.optInt("fence", -1)
@@ -298,11 +302,15 @@ class OrcaLanRpcClient(context: Context) {
                         val item = items.optJSONObject(i) ?: continue
                         val role = item.optString("role", "")
                         val kind = item.optString("kind", "")
-                        if (role == "assistant" || kind == "assistant" || kind == "message" && role != "user") {
+                        val bodyRole = item.optJSONObject("body")?.optString("role", "").orEmpty()
+                        val isAssistant = role == "assistant" || bodyRole == "assistant" ||
+                            kind == "assistant" || (kind == "message" && role != "user" && bodyRole != "user")
+                        if (isAssistant) {
                             val id = item.optString("id", "item_$i")
                             val txt = extractTextFromRenderItem(item)
                             if (txt.isNotBlank()) {
                                 itemTexts[id] = txt
+                                sawPostSendActivity = true
                             }
                         }
                     }
@@ -318,9 +326,13 @@ class OrcaLanRpcClient(context: Context) {
 
                 val status = ev.optString("status", "")
                 val activity = ev.optJSONObject("activity")
+                val latestTurnState = ev.optJSONObject("latestTurn")?.optString("state", "").orEmpty()
+                if (activity != null || status == "working" || status == "running" || latestTurnState == "running") {
+                    sawPostSendActivity = true
+                }
                 val isIdle = status == "idle" || status == "completed" || status == "stopped" ||
-                    (activity == null && ev.optJSONObject("latestTurn")?.optString("state") == "completed")
-                if (isIdle && combined.isNotBlank()) {
+                    latestTurnState == "completed" || latestTurnState == "stopped" || latestTurnState == "failed"
+                if (sawPostSendActivity && isIdle && combined.isNotBlank()) {
                     if (combined != lastEmitted) onPartial(combined)
                     break
                 }
@@ -328,7 +340,7 @@ class OrcaLanRpcClient(context: Context) {
             if (lastEmitted.isBlank()) {
                 val finalCombined = itemTexts.values.joinToString("\n\n").trim()
                 if (finalCombined.isNotBlank()) onPartial(finalCombined)
-                else throw IllegalStateException("等待远程 Agent 回复超时")
+                else throw IllegalStateException("等待远程 Agent 回复超时，请确认电脑端 `${agentId}` 已登录且未卡在审批提示")
             }
         } finally {
             conn.unsubscribe(subReqId, activeSessionId)
@@ -344,7 +356,7 @@ class OrcaLanRpcClient(context: Context) {
         val readySignal = CompletableDeferred<Unit>()
         val authSignal = CompletableDeferred<Unit>()
         val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
-        val streamHandlers = ConcurrentHashMap<String, (JSONObject) -> Unit>()
+        val streamHandlers = ConcurrentHashMap<String, Pair<(JSONObject) -> Unit, (Throwable) -> Unit>>()
         var handshakeState = 0 // 0=awaiting_ready, 1=awaiting_auth, 2=ready
         var v2Session: OrcaE2eeV2Session? = null
 
@@ -431,10 +443,17 @@ class OrcaLanRpcClient(context: Context) {
 
                 val id = obj.optString("id", "")
                 if (id.isNotEmpty()) {
-                    val streamCb = streamHandlers[id]
-                    if (streamCb != null) {
-                        val result = obj.optJSONObject("result")
-                        if (result != null) streamCb(result)
+                    val streamPair = streamHandlers[id]
+                    if (streamPair != null) {
+                        if (obj.optBoolean("ok", true)) {
+                            val result = obj.optJSONObject("result")
+                            if (result != null) streamPair.first(result)
+                        } else {
+                            val errObj = obj.optJSONObject("error")
+                            val code = errObj?.optString("code", "stream_error") ?: "stream_error"
+                            val msg = errObj?.optString("message", "订阅流失败") ?: "订阅流失败"
+                            streamPair.second(IllegalStateException("[$code] $msg"))
+                        }
                         return
                     }
                     val deferred = pendingCalls.remove(id)
@@ -484,9 +503,9 @@ class OrcaLanRpcClient(context: Context) {
         private val ws: WebSocket,
         private val sealOutbound: (String) -> String,
         private val pendingCalls: ConcurrentHashMap<String, CompletableDeferred<JSONObject>>,
-        private val streamHandlers: ConcurrentHashMap<String, (JSONObject) -> Unit>
+        private val streamHandlers: ConcurrentHashMap<String, Pair<(JSONObject) -> Unit, (Throwable) -> Unit>>
     ) {
-        suspend fun call(method: String, params: JSONObject, timeoutMs: Long = 15_000L): JSONObject {
+        suspend fun call(method: String, params: JSONObject, timeoutMs: Long = 35_000L): JSONObject {
             val id = UUID.randomUUID().toString()
             val deferred = CompletableDeferred<JSONObject>()
             pendingCalls[id] = deferred
@@ -499,13 +518,18 @@ class OrcaLanRpcClient(context: Context) {
                 withTimeout(timeoutMs) { deferred.await() }
             } catch (t: Throwable) {
                 pendingCalls.remove(id)
-                throw t
+                throw IllegalStateException("RPC `$method` 失败：${t.message ?: t.javaClass.simpleName}", t)
             }
         }
 
-        fun subscribe(method: String, params: JSONObject, onEvent: (JSONObject) -> Unit): String {
+        fun subscribe(
+            method: String,
+            params: JSONObject,
+            onEvent: (JSONObject) -> Unit,
+            onError: (Throwable) -> Unit
+        ): String {
             val id = UUID.randomUUID().toString()
-            streamHandlers[id] = onEvent
+            streamHandlers[id] = Pair(onEvent, onError)
             val req = JSONObject()
                 .put("id", id)
                 .put("method", method)
@@ -619,7 +643,8 @@ class OrcaLanRpcClient(context: Context) {
             "agent-session.structured.v1",
             "agent-session.structured.claude.v1",
             "agent-session.structured.registered-agents.v1",
-            "agent-session.structured.client-launch-mode.v1"
+            "agent-session.structured.client-launch-mode.v1",
+            "agent-session.pending-send-result.v1"
         )
 
         internal fun createOperationId(nowMs: Long = System.currentTimeMillis()): String {
