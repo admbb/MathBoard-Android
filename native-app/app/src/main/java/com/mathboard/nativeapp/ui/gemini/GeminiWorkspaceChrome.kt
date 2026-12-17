@@ -299,7 +299,7 @@ fun GeminiWorkspaceOverlay(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
                     tonalElevation = 4.dp,
                     shadowElevation = 4.dp,
-                    modifier = Modifier.clickable { actions.onToggleFocusMode() }
+                    modifier = Modifier.clip(CircleShape).clickable { actions.onToggleFocusMode() }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1021,7 +1021,7 @@ private fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                 Surface(
                     shape = CircleShape,
                     color = if (state.geoGebraOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.clickable { actions.onToggleGeoGebra() }
+                    modifier = Modifier.clip(CircleShape).clickable { actions.onToggleGeoGebra() }
                 ) {
                     Text(
                         text = "GeoGebra",
@@ -1053,7 +1053,7 @@ private fun ModePillTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
     ) {
         Text(
             text = label,
@@ -1204,7 +1204,7 @@ private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWor
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { state.activeSheet = WorkspaceSheet.INSERT_HUB }
+                modifier = Modifier.clip(CircleShape).clickable { state.activeSheet = WorkspaceSheet.INSERT_HUB }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
@@ -1247,7 +1247,7 @@ private fun CustomDockToolPill(
     Surface(
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = if (selected) 10.dp else 8.dp, vertical = 6.dp),
@@ -1296,7 +1296,7 @@ private fun DockToolPill(
     Surface(
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = if (selected) 10.dp else 8.dp, vertical = 7.dp),
@@ -1434,6 +1434,7 @@ private fun ShapesSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAct
                         color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable {
                                 actions.onSelectTool(tool)
                                 state.activeSheet = null
@@ -1590,6 +1591,7 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                     color = Color(pt.pageColor),
                     modifier = Modifier
                         .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
                         .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                         .clickable { actions.onSelectPaperTheme(pt) }
                 ) {
@@ -1920,6 +1922,7 @@ private fun BookshelfSheet(
                 color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable {
                         actions.onSelectNotebook(doc)
                         closeShelf()
@@ -2391,7 +2394,7 @@ private fun GeminiActionCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

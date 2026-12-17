@@ -283,40 +283,73 @@ class LocalFormulaOcrEngine(private val context: Context) {
         pixelTensor.use { px ->
             enc.run(mapOf(inputName to px)).use { encOut ->
                 val hidden = encOut[0] as OnnxTensor
+                val hiddenShape = hidden.info.shape
+                val encSeqLen = if (hiddenShape.size >= 2) hiddenShape[1].coerceAtLeast(1L) else 1L
                 val decInputNames = dec.inputNames.toList()
-                val idsName = decInputNames.firstOrNull { it.contains("input_ids") } ?: decInputNames.first()
-                val hiddenName = decInputNames.firstOrNull { it.contains("encoder") || it.contains("hidden") }
-                    ?: decInputNames.getOrElse(1) { decInputNames.first() }
+                val encMaskTensor = if (decInputNames.any { it.contains("encoder_attention_mask") }) {
+                    val ones = LongArray(encSeqLen.toInt()) { 1L }
+                    OnnxTensor.createTensor(env, LongBuffer.wrap(ones), longArrayOf(1L, encSeqLen))
+                } else null
 
-                val generated = mutableListOf(bosId.toLong())
-                val maxTokens = 160
-                for (step in 0 until maxTokens) {
-                    val idsTensor = OnnxTensor.createTensor(
-                        env,
-                        LongBuffer.wrap(generated.toLongArray()),
-                        longArrayOf(1L, generated.size.toLong())
-                    )
-                    val nextToken = idsTensor.use { ids ->
-                        val feed = mutableMapOf<String, OnnxTensor>(idsName to ids)
-                        if (hiddenName != idsName) feed[hiddenName] = hidden
-                        dec.run(feed).use { decOut ->
-                            val logits = decOut[0].value as Array<Array<FloatArray>>
-                            val lastStep = logits[0][logits[0].lastIndex]
-                            var bestIdx = 0
-                            var bestVal = Float.NEGATIVE_INFINITY
-                            for (i in lastStep.indices) {
-                                if (lastStep[i] > bestVal) {
-                                    bestVal = lastStep[i]
-                                    bestIdx = i
+                try {
+                    val generated = mutableListOf(bosId.toLong())
+                    val maxTokens = 160
+                    for (step in 0 until maxTokens) {
+                        val seqLen = generated.size.toLong()
+                        val idsTensor = OnnxTensor.createTensor(
+                            env,
+                            LongBuffer.wrap(generated.toLongArray()),
+                            longArrayOf(1L, seqLen)
+                        )
+                        val decMaskTensor = if (decInputNames.any { it == "attention_mask" || it == "decoder_attention_mask" }) {
+                            val ones = LongArray(generated.size) { 1L }
+                            OnnxTensor.createTensor(env, LongBuffer.wrap(ones), longArrayOf(1L, seqLen))
+                        } else null
+                        val cacheFlagTensor = if (decInputNames.any { it.contains("use_cache") }) {
+                            OnnxTensor.createTensor(env, booleanArrayOf(false))
+                        } else null
+
+                        val nextToken = try {
+                            val feed = LinkedHashMap<String, OnnxTensor>()
+                            for (name in decInputNames) {
+                                when {
+                                    name.contains("input_ids") -> feed[name] = idsTensor
+                                    name.contains("encoder_attention_mask") && encMaskTensor != null -> feed[name] = encMaskTensor
+                                    (name == "attention_mask" || name == "decoder_attention_mask") && decMaskTensor != null -> feed[name] = decMaskTensor
+                                    name.contains("encoder") || name.contains("hidden") -> feed[name] = hidden
+                                    name.contains("use_cache") && cacheFlagTensor != null -> feed[name] = cacheFlagTensor
                                 }
                             }
-                            bestIdx
+                            dec.run(feed).use { decOut ->
+                                val logitsTensor = decOut[0] as OnnxTensor
+                                val shape = logitsTensor.info.shape
+                                val vocabSize = shape.last().toInt().coerceAtLeast(1)
+                                val fb = logitsTensor.floatBuffer
+                                val totalFloats = fb.remaining()
+                                val offset = (totalFloats - vocabSize).coerceAtLeast(0)
+                                var bestIdx = 0
+                                var bestVal = Float.NEGATIVE_INFINITY
+                                for (i in 0 until vocabSize) {
+                                    val v = fb.get(offset + i)
+                                    if (v > bestVal) {
+                                        bestVal = v
+                                        bestIdx = i
+                                    }
+                                }
+                                bestIdx
+                            }
+                        } finally {
+                            idsTensor.close()
+                            decMaskTensor?.close()
+                            cacheFlagTensor?.close()
                         }
+                        if (nextToken == eosId) break
+                        generated.add(nextToken.toLong())
                     }
-                    if (nextToken == eosId) break
-                    generated.add(nextToken.toLong())
+                    decodeTokens(generated.drop(1).map { it.toInt() })
+                } finally {
+                    encMaskTensor?.close()
                 }
-                decodeTokens(generated.drop(1).map { it.toInt() })
             }
         }
     }

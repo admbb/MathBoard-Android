@@ -16,6 +16,10 @@
 -dontwarn org.openjsse.**
 
 -keep class com.mathboard.nativeapp.rust.RustMathCore { *; }
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
 -keepclassmembers class com.mathboard.nativeapp.geo.GeoGebraSidebarController$JsBridge {
     @android.webkit.JavascriptInterface <methods>;
 }

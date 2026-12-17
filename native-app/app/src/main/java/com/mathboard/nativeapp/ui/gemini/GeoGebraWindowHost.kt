@@ -469,7 +469,7 @@ private fun GeoGebraWindowContent(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.clickable { onShowModes() }
+                    modifier = Modifier.clip(CircleShape).clickable { onShowModes() }
                 ) {
                     Text(
                         text = modeLabel,

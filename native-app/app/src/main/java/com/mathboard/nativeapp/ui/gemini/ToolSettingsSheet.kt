@@ -112,6 +112,7 @@ private fun PenSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorks
                 color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
                     .border(
                         if (sel) 1.8.dp else 1.dp,
                         if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
@@ -289,6 +290,7 @@ private fun EraserSettingsContent(
                 color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
                     .border(
                         if (sel) 1.8.dp else 1.dp,
                         if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
