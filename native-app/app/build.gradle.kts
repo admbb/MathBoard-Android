@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 783
-        versionName = "7.8.3-orca-stream-fix-smx620"
+        versionCode = 784
+        versionName = "7.8.4-orca-turn-complete-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

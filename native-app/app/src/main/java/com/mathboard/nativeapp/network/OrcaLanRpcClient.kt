@@ -254,6 +254,30 @@ class OrcaLanRpcClient(context: Context) {
         )
 
         try {
+            // Drain opening snapshot (up to 1.5s) so we know which itemIds & turnId pre-existed before this turn.
+            val preExistingItemIds = HashSet<String>()
+            var preExistingTurnId = ""
+            val openingSnap = runCatching {
+                withTimeout(1_500L) { eventChannel.receiveCatching().getOrNull() }
+            }.getOrNull()?.getOrNull()
+            if (openingSnap != null) {
+                val snapFence = openingSnap.optInt("fence", -1)
+                if (snapFence > 0) {
+                    cachedRuntimeFence = snapFence
+                    fence = snapFence
+                }
+                val snapItems = openingSnap.optJSONObject("page")?.optJSONArray("items")
+                if (snapItems != null) {
+                    for (i in 0 until snapItems.length()) {
+                        val it = snapItems.optJSONObject(i) ?: continue
+                        val id = it.optString("itemId").ifBlank { it.optString("id") }
+                        if (id.isNotBlank()) preExistingItemIds.add(id)
+                    }
+                }
+                preExistingTurnId = openingSnap.optJSONObject("latestTurn")?.optString("itemId").orEmpty()
+                    .ifBlank { openingSnap.optJSONObject("page")?.optJSONObject("latestTurn")?.optString("itemId").orEmpty() }
+            }
+
             onPartial("会话已就绪，正在发送问题给 `${agentId}`…")
             val sendBody = JSONObject()
                 .put("kind", "message")
@@ -279,19 +303,26 @@ class OrcaLanRpcClient(context: Context) {
             var lastEmitted = ""
             var lastEmitMs = 0L
             var sawPostSendActivity = false
-            val deadlineMs = System.currentTimeMillis() + 120_000L
+            var sawCompletedAssistantItem = false
+            val deadlineMs = System.currentTimeMillis() + 180_000L
 
             while (System.currentTimeMillis() < deadlineMs) {
                 val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
-                val received = withTimeout(minOf(remaining, 60_000L)) {
-                    eventChannel.receiveCatching().getOrNull()
+                // If we already received assistant text, use a shorter idle settle timeout (12s) and exit cleanly instead of erroring.
+                val waitMs = if (itemTexts.isNotEmpty()) minOf(remaining, 12_000L) else minOf(remaining, 60_000L)
+                val received = try {
+                    withTimeout(waitMs) { eventChannel.receiveCatching().getOrNull() }
+                } catch (timeoutErr: Throwable) {
+                    if (itemTexts.isNotEmpty()) break else throw timeoutErr
                 } ?: break
+
                 val ev = received.getOrThrow()
                 val type = ev.optString("type", "")
                 if (type == "end") break
                 val newFence = ev.optInt("fence", -1)
                 if (newFence > 0) cachedRuntimeFence = newFence
 
+                var turnFinishedInBatch = false
                 val items = when (type) {
                     "snapshot", "reset" -> ev.optJSONObject("page")?.optJSONArray("items")
                     "batch" -> ev.optJSONObject("batch")?.optJSONArray("items")
@@ -300,17 +331,35 @@ class OrcaLanRpcClient(context: Context) {
                 if (items != null) {
                     for (i in 0 until items.length()) {
                         val item = items.optJSONObject(i) ?: continue
-                        val role = item.optString("role", "")
-                        val kind = item.optString("kind", "")
-                        val bodyRole = item.optJSONObject("body")?.optString("role", "").orEmpty()
-                        val isAssistant = role == "assistant" || bodyRole == "assistant" ||
-                            kind == "assistant" || (kind == "message" && role != "user" && bodyRole != "user")
+                        val id = item.optString("itemId").ifBlank { item.optString("id", "item_$i") }
+                        if (id in preExistingItemIds) continue
+
+                        val bodyObj = item.optJSONObject("body")
+                        val kind = item.optString("kind").ifBlank { bodyObj?.optString("kind").orEmpty() }
+                        val role = item.optString("role").ifBlank { bodyObj?.optString("role").orEmpty() }
+
+                        if (kind == "turn") {
+                            val turnState = item.optJSONObject("turn")?.optString("state").orEmpty()
+                                .ifBlank { bodyObj?.optJSONObject("turn")?.optString("state").orEmpty() }
+                                .ifBlank { item.optString("state") }
+                            if (turnState == "running") sawPostSendActivity = true
+                            if (turnState == "completed" || turnState == "interrupted" || turnState == "unverifiable") {
+                                turnFinishedInBatch = true
+                            }
+                            continue
+                        }
+
+                        val isAssistant = role == "assistant" || kind == "assistant" ||
+                            (kind == "message" && role != "user")
                         if (isAssistant) {
-                            val id = item.optString("id", "item_$i")
                             val txt = extractTextFromRenderItem(item)
                             if (txt.isNotBlank()) {
                                 itemTexts[id] = txt
                                 sawPostSendActivity = true
+                            }
+                            val msgState = item.optString("state").ifBlank { bodyObj?.optString("state").orEmpty() }
+                            if (msgState == "completed") {
+                                sawCompletedAssistantItem = true
                             }
                         }
                     }
@@ -324,23 +373,44 @@ class OrcaLanRpcClient(context: Context) {
                     lastEmitMs = now
                 }
 
-                val status = ev.optString("status", "")
+                // Read official AgentSessionLatestTurn: { itemId, observedAt, turn: { state: 'running'|'completed'|'interrupted'|'unverifiable' } }
+                val latestTurnObj = ev.optJSONObject("latestTurn")
+                    ?: ev.optJSONObject("page")?.optJSONObject("latestTurn")
+                val latestTurnItemId = latestTurnObj?.optString("itemId").orEmpty()
+                val latestTurnState = latestTurnObj?.optJSONObject("turn")?.optString("state").orEmpty()
+                    .ifBlank { latestTurnObj?.optString("state").orEmpty() }
+                val isNewTurn = latestTurnItemId.isNotBlank() && latestTurnItemId != preExistingTurnId
+
                 val activity = ev.optJSONObject("activity")
-                val latestTurnState = ev.optJSONObject("latestTurn")?.optString("state", "").orEmpty()
-                if (activity != null || status == "working" || status == "running" || latestTurnState == "running") {
+                val topStatus = ev.optString("status", "")
+                if (activity != null || topStatus == "working" || topStatus == "running" ||
+                    (isNewTurn && latestTurnState == "running")
+                ) {
                     sawPostSendActivity = true
                 }
-                val isIdle = status == "idle" || status == "completed" || status == "stopped" ||
-                    latestTurnState == "completed" || latestTurnState == "stopped" || latestTurnState == "failed"
-                if (sawPostSendActivity && isIdle && combined.isNotBlank()) {
+
+                val latestTurnDone = isNewTurn && (
+                    latestTurnState == "completed" ||
+                        latestTurnState == "interrupted" ||
+                        latestTurnState == "unverifiable"
+                    )
+                val topIdle = topStatus == "idle" || topStatus == "completed" || topStatus == "stopped"
+                val done = combined.isNotBlank() && (
+                    latestTurnDone ||
+                        turnFinishedInBatch ||
+                        (sawPostSendActivity && topIdle) ||
+                        (sawCompletedAssistantItem && activity == null && latestTurnState != "running")
+                    )
+                if (done) {
                     if (combined != lastEmitted) onPartial(combined)
                     break
                 }
             }
-            if (lastEmitted.isBlank()) {
-                val finalCombined = itemTexts.values.joinToString("\n\n").trim()
-                if (finalCombined.isNotBlank()) onPartial(finalCombined)
-                else throw IllegalStateException("等待远程 Agent 回复超时，请确认电脑端 `${agentId}` 已登录且未卡在审批提示")
+            val finalCombined = itemTexts.values.joinToString("\n\n").trim()
+            if (finalCombined.isNotBlank()) {
+                if (finalCombined != lastEmitted) onPartial(finalCombined)
+            } else {
+                throw IllegalStateException("等待远程 Agent 回复超时，请确认电脑端 `${agentId}` 已登录且未卡在审批提示")
             }
         } finally {
             conn.unsubscribe(subReqId, activeSessionId)
