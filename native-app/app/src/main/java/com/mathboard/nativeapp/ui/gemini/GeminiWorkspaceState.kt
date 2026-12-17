@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.LassoMode
 import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.PaperStyle
@@ -53,6 +54,8 @@ class GeminiWorkspaceState {
 
     var activeTool by mutableStateOf(ToolType.PEN)
     var activeColor by mutableIntStateOf(AndroidColor.parseColor("#1C1C1E"))
+    var lassoMode by mutableStateOf(LassoMode.FREE)
+    var canvasZoom by mutableFloatStateOf(1f)
     var activeWidth by mutableFloatStateOf(3.2f)
     var penNibStyle by mutableStateOf(PenNibStyle.FOUNTAIN)
     var penPressureSensitivity by mutableFloatStateOf(0.85f)

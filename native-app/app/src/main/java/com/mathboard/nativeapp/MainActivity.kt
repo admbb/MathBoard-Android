@@ -35,6 +35,7 @@ import com.mathboard.nativeapp.ink.HandwritingToTextEngine
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.LassoMode
 import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
@@ -193,6 +194,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
         loadQuickColors()
         val prefs = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+        val mode = prefs.getString("lasso_mode", null)
+        uiState.lassoMode = LassoMode.entries.firstOrNull { it.name == mode } ?: LassoMode.FREE
+        canvasView.lassoMode = uiState.lassoMode
+        canvasView.activeColor = uiState.activeColor
         uiState.stylusOnly = prefs.getBoolean("stylus_only", true)
         canvasView.palmRejection.stylusOnlyWriting = uiState.stylusOnly
         uiState.hideStatusBar = prefs.getBoolean("hide_status_bar", false)
@@ -307,6 +312,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onSelectColor(color: Int) {
         uiState.activeColor = color
         canvasView.activeColor = color
+    }
+
+    override fun onLassoMode(mode: LassoMode) {
+        uiState.lassoMode = mode
+        canvasView.lassoMode = mode
+        canvasView.clearSelection()
+        getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE).edit().putString("lasso_mode", mode.name).apply()
     }
 
     override fun onChangeWidth(width: Float) {
@@ -1178,6 +1190,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onZoomChanged(zoomPercent: Int) {
+        uiState.canvasZoom = canvasView.currentZoom
         uiState.zoomPercent = zoomPercent
     }
 

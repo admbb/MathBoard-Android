@@ -151,6 +151,7 @@ import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.LassoMode
 import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.NotebookDoc
@@ -175,6 +176,7 @@ import kotlinx.coroutines.launch
 interface GeminiWorkspaceActions {
     fun onSelectTool(tool: ToolType)
     fun onSelectColor(color: Int)
+    fun onLassoMode(mode: LassoMode)
     fun onChangeWidth(width: Float)
     fun onChangePenNibStyle(style: PenNibStyle)
     fun onChangePenPressure(sensitivity: Float)
@@ -313,6 +315,22 @@ fun GeminiWorkspaceOverlay(
                         Icon(Icons.Rounded.FullscreenExit, contentDescription = "退出专注", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("退出专注", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            if (state.activeTool == ToolType.LASSO && !state.focusMode && !isAiFullscreen && !state.hasSelection) {
+                Surface(
+                    shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding().padding(bottom = 80.dp)
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LassoMode.entries.forEach { mode ->
+                            FilterChip(selected = state.lassoMode == mode, onClick = { actions.onLassoMode(mode) },
+                                leadingIcon = { Icon(if (mode == LassoMode.FREE) Icons.Rounded.Gesture else Icons.Rounded.CropSquare,
+                                    null, Modifier.size(17.dp)) }, label = { Text(mode.label) })
+                        }
                     }
                 }
             }
@@ -1162,8 +1180,11 @@ private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWor
             DockToolPill(Icons.Rounded.PanTool, "抓手", state.activeTool == ToolType.HAND, showCheck = true) {
                 actions.onSelectTool(ToolType.HAND)
             }
-            DockToolPill(Icons.Rounded.Gesture, "套索", state.activeTool == ToolType.LASSO, showCheck = true) {
-                actions.onSelectTool(ToolType.LASSO)
+            DockToolPill(if (state.lassoMode == LassoMode.FREE) Icons.Rounded.Gesture else Icons.Rounded.CropSquare,
+                state.lassoMode.label, state.activeTool == ToolType.LASSO, showCheck = false) {
+                if (state.activeTool == ToolType.LASSO) actions.onLassoMode(
+                    if (state.lassoMode == LassoMode.FREE) LassoMode.RECTANGLE else LassoMode.FREE
+                ) else actions.onSelectTool(ToolType.LASSO)
             }
             DockToolPill(Icons.Rounded.TextFields, "文本", state.activeTool == ToolType.TEXT, showCheck = true) {
                 actions.onSelectTool(ToolType.TEXT)
@@ -1482,26 +1503,22 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
     ) {
         Text("笔触与纸张", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
-        // Live Bezier stroke preview
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                val p = Path().apply {
-                    moveTo(0f, size.height * 0.72f)
-                    cubicTo(size.width * 0.22f, size.height * 0.1f, size.width * 0.38f, size.height * 0.92f, size.width * 0.58f, size.height * 0.45f)
-                    cubicTo(size.width * 0.76f, size.height * 0.1f, size.width * 0.88f, size.height * 0.68f, size.width, size.height * 0.42f)
-                }
-                drawPath(
-                    path = p,
-                    color = Color(state.activeColor),
-                    style = Stroke(width = state.activeWidth * 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
+        val tool = when (state.activeTool) {
+            ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER -> state.activeTool
+            else -> ToolType.PEN
+        }
+        LiveToolPreview(tool, state, actions)
+        val erasing = tool == ToolType.ERASER
+        val marker = tool == ToolType.HIGHLIGHTER
+        val value = if (erasing) state.eraserRadius * 2 else if (marker) state.highlighterWidth else state.activeWidth
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (erasing) "橡皮直径" else "${tool.label}粗细", fontSize = 13.sp)
+            Slider(value, { when {
+                erasing -> actions.onChangeEraserRadius(it / 2)
+                marker -> actions.onChangeHighlighterWidth(it)
+                else -> actions.onChangeWidth(it)
+            } }, Modifier.weight(1f), valueRange = if (erasing) 24f..128f else if (marker) 10f..40f else 1f..16f)
+            Text("${"%.1f".format(value)} px", fontSize = 13.sp)
         }
 
         // Curated swatches with Notability-style white checkmark + quick-slot management
@@ -1546,19 +1563,6 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                     Text("移出快捷栏", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
             }
-        }
-
-        // Width Slider
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("粗细", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.width(12.dp))
-            Slider(
-                value = state.activeWidth,
-                onValueChange = { actions.onChangeWidth(it) },
-                valueRange = 1f..16f,
-                modifier = Modifier.weight(1f)
-            )
-            Text("${"%.1f".format(state.activeWidth)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
 
         // Material 3 Switches

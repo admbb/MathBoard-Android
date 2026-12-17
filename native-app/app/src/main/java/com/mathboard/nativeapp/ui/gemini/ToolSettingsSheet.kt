@@ -50,6 +50,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +61,12 @@ import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.PenNibStyle
 import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.ToolType
+import com.mathboard.nativeapp.canvas.ToolSize
+import com.mathboard.nativeapp.canvas.MathBoardCanvasView
+import com.mathboard.nativeapp.model.InkStroke
+import com.mathboard.nativeapp.model.StrokePoint
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Offset
 import com.mathboard.nativeapp.ui.NotabilityTokens
 
 /**
@@ -94,14 +103,7 @@ fun ToolSettingsSheet(
 private fun PenSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     Text("钢笔笔尖与参数", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
-    StrokePreviewBox(
-        color = Color(state.activeColor),
-        widthPx = when (state.penNibStyle) {
-            PenNibStyle.BALLPOINT -> state.activeWidth * 2.0f
-            PenNibStyle.CALLIGRAPHY -> state.activeWidth * 2.7f
-            PenNibStyle.FOUNTAIN -> state.activeWidth * 2.2f
-        }
-    )
+    LiveToolPreview(ToolType.PEN, state, actions)
 
     Text("笔尖类型", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,7 +136,7 @@ private fun PenSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorks
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("笔画宽度", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
-        Slider(value = state.activeWidth, onValueChange = { actions.onChangeWidth(it) }, valueRange = 1f..12f, modifier = Modifier.weight(1f))
+        Slider(value = state.activeWidth, onValueChange = { actions.onChangeWidth(it) }, valueRange = 1f..16f, modifier = Modifier.weight(1f))
         Text("${"%.1f".format(state.activeWidth)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 
@@ -177,10 +179,7 @@ private fun PenSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorks
 private fun PencilSettingsContent(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     Text("铅笔铅芯与质感", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
-    StrokePreviewBox(
-        color = Color(state.activeColor).copy(alpha = state.pencilGrade.alpha / 255f),
-        widthPx = state.activeWidth * state.pencilGrade.widthScale * 2.1f
-    )
+    LiveToolPreview(ToolType.PENCIL, state, actions)
 
     Text("铅芯硬度（2H 浅细 → 4B 深浓）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -197,7 +196,7 @@ private fun PencilSettingsContent(state: GeminiWorkspaceState, actions: GeminiWo
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("铅笔粗细", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
-        Slider(value = state.activeWidth, onValueChange = { actions.onChangeWidth(it) }, valueRange = 1f..10f, modifier = Modifier.weight(1f))
+        Slider(value = state.activeWidth, onValueChange = { actions.onChangeWidth(it) }, valueRange = 1f..16f, modifier = Modifier.weight(1f))
         Text("${"%.1f".format(state.activeWidth)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 
@@ -228,10 +227,7 @@ private fun HighlighterSettingsContent(state: GeminiWorkspaceState, actions: Gem
 
     Text("荧光笔设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
-    StrokePreviewBox(
-        color = Color(state.activeColor).copy(alpha = state.highlighterAlpha / 255f),
-        widthPx = state.highlighterWidth * 1.15f
-    )
+    LiveToolPreview(ToolType.HIGHLIGHTER, state, actions)
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("笔头宽度", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
@@ -281,6 +277,7 @@ private fun EraserSettingsContent(
     var confirmClear by remember { mutableStateOf(false) }
 
     Text("橡皮擦设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    LiveToolPreview(ToolType.ERASER, state, actions)
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         EraserMode.values().forEach { mode ->
@@ -310,15 +307,15 @@ private fun EraserSettingsContent(
     }
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("橡皮大小", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+        Text("橡皮直径", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
         Slider(
-            value = state.eraserRadius,
-            onValueChange = { actions.onChangeEraserRadius(it) },
-            valueRange = 12f..64f,
+            value = state.eraserRadius * 2f,
+            onValueChange = { actions.onChangeEraserRadius(it / 2f) },
+            valueRange = 24f..128f,
             modifier = Modifier.weight(1f)
         )
-        Text("${state.eraserRadius.toInt()} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("${(state.eraserRadius * 2).toInt()} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -398,25 +395,89 @@ private fun LaserSettingsContent(state: GeminiWorkspaceState, actions: GeminiWor
 }
 
 @Composable
-private fun StrokePreviewBox(color: Color, widthPx: Float) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(62.dp)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            val p = Path().apply {
-                moveTo(0f, size.height * 0.72f)
-                cubicTo(size.width * 0.22f, size.height * 0.1f, size.width * 0.38f, size.height * 0.92f, size.width * 0.58f, size.height * 0.45f)
-                cubicTo(size.width * 0.76f, size.height * 0.1f, size.width * 0.88f, size.height * 0.68f, size.width, size.height * 0.42f)
+internal fun LiveToolPreview(tool: ToolType, state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+    val diameter = ToolSize.diameter(
+        tool = tool,
+        width = state.activeWidth,
+        nib = state.penNibStyle,
+        grade = state.pencilGrade,
+        highlighter = state.highlighterWidth,
+        eraserRadius = state.eraserRadius,
+        zoom = state.canvasZoom
+    )
+    val erase = tool == ToolType.ERASER
+    val ink = Color(state.activeColor)
+    val accent = MaterialTheme.colorScheme.primary
+    val paper = if (!erase && ink.luminance() > .76f) Color(0xFF29303C) else Color(0xFFFAFAF9)
+    val zoom = state.canvasZoom
+    val pressure = state.penPressureSensitivity
+    val alpha = when (tool) {
+        ToolType.HIGHLIGHTER -> state.highlighterAlpha
+        ToolType.PENCIL -> state.pencilGrade.alpha
+        else -> 255
+    }
+    val tilt = state.pencilTiltShading
+    val nib = state.penNibStyle
+    val heightDp = with(androidx.compose.ui.platform.LocalDensity.current) { (diameter + 74f).toDp().coerceAtLeast(86.dp) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (erase) "实际擦除直径" else "实际笔尖直径 · 画布 ${state.zoomPercent}%", fontSize = 13.sp)
+            Text("${"%.1f".format(diameter)} 屏幕像素", color = accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+        Canvas(Modifier.fillMaxWidth().height(heightDp).clip(RoundedCornerShape(16.dp)).background(paper)) {
+            val mid = size.height / 2
+            val w = size.width
+            val step = 14.dp.toPx()
+            val grid = Color(0x18808B98)
+            for (i in 0..(w/step).toInt()) drawLine(grid, Offset(i*step,0f), Offset(i*step,size.height))
+            for (i in 0..(size.height/step).toInt()) drawLine(grid, Offset(0f,i*step), Offset(w,i*step))
+            val radius = diameter / 2
+            if (erase) {
+                val center = Offset(w / 2, mid)
+                for (i in -1..1) {
+                    val y = mid + i * 8.dp.toPx()
+                    drawLine(Color(0xFF657796), Offset(w*.14f,y), Offset(w*.86f,y), 2.dp.toPx(), StrokeCap.Round)
+                }
+                drawCircle(paper, radius, center)
+                drawCircle(accent.copy(alpha=.10f),radius,center)
+                drawCircle(accent,radius-1f,center,style=Stroke(2f))
+            } else {
+                val x0 = maxOf(w*.14f, radius + 12f)
+                drawCircle(ink.copy(alpha=alpha/255f), radius, Offset(x0,mid))
+                val start = maxOf(w*.32f, x0 + 2*radius + 16f)
+                val end = w-radius-15f
+                val pts = MutableList(121) { i ->
+                    val f = i / 120f
+                    val wave = kotlin.math.sin(f * 2.0 * Math.PI).toFloat()
+                    val p = .5f - .42f * wave * (if (tool == ToolType.PEN) pressure else 1f)
+                    StrokePoint((start + (end-start)*f)/zoom, (mid + wave*22f)/zoom, p,
+                        if (tool == ToolType.PENCIL && tilt) .55f*f else 0f)
+                }
+                drawIntoCanvas {
+                    val native = it.nativeCanvas
+                    native.save()
+                    native.scale(zoom,zoom)
+                    MathBoardCanvasView.drawSingleStroke(native, InkStroke(tool=tool,color=state.activeColor,
+                        width=diameter/zoom,alpha=alpha,points=pts,nibStyle=nib),null)
+                    native.restore()
+                }
             }
-            drawPath(
-                path = p,
-                color = color,
-                style = Stroke(width = widthPx.coerceIn(2f, 36f), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+        }
+        if (erase) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(24,52,88,128).forEach { d ->
+                    FilterChip(selected = kotlin.math.abs(d-diameter)<1f, onClick = { actions.onChangeEraserRadius(d/2f) },
+                        label = { Text("$d px") })
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("左侧原大笔尖 · 右侧试写", fontSize=12.sp, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if (diameter < 8f) {
+                    Text("笔尖 × 6", fontSize=12.sp, color=accent)
+                    Canvas(Modifier.size(26.dp)) { drawCircle(ink, diameter * 3f) }
+                }
+            }
         }
     }
 }

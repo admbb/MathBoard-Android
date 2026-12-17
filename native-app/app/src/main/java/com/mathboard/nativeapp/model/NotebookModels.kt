@@ -34,6 +34,8 @@ enum class PencilGrade(val label: String, val alpha: Int, val widthScale: Float)
     B4("4B", 248, 1.48f)
 }
 
+enum class LassoMode(val label: String) { FREE("自由套索"), RECTANGLE("长方形套索") }
+
 enum class EraserMode(val label: String, val desc: String) {
     STROKE("整笔擦除", "触碰即整条笔迹清除"),
     PRECISION("像素局部", "按橡皮大小精细拆分擦除")
