@@ -123,7 +123,8 @@ data class FormulaCard(
     var x: Float,
     var y: Float,
     var latex: String,
-    var fontSize: Float = 34f
+    var fontSize: Float = 34f,
+    var bgColor: Int = Color.TRANSPARENT
 )
 
 data class TextCard(

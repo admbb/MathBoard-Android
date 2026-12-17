@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -102,6 +103,9 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private val exportPngLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> if (uri != null) exportCurrentPagePng(uri) }
     private val importImageLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importImagesFromUris(uris)
+    }
+    private val pickLocalVideoLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importLocalVideoFromUri(uri)
     }
     private val replaceVideoCoverLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val vid = canvasView.getSelectedVideoCard()
@@ -638,13 +642,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
     }
 
-    override fun onInsertFormulaBlocks(rawLatex: String) {
+    override fun onInsertFormulaBlocks(rawLatex: String, bgColor: Int) {
         val blocks = splitMultiBlockLatex(rawLatex)
         var insertedFormulas = 0
         var textY = 120f
         blocks.forEach { (isMath, content) ->
             if (isMath) {
-                canvasView.addFormulaCard(content)
+                canvasView.addFormulaCard(content, bgColor)
                 insertedFormulas++
             } else {
                 canvasView.addTextCard(90f, textY, content)
@@ -655,8 +659,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         if (blocks.size > 1) Toast.makeText(this, "已自动识别并插入 $insertedFormulas 个公式与 ${blocks.size - insertedFormulas} 段文字", Toast.LENGTH_SHORT).show()
     }
 
-    override fun onUpdateFormulaCard(id: String, newLatex: String) {
-        canvasView.updateFormulaLatex(id, newLatex)
+    override fun onUpdateFormulaCard(id: String, newLatex: String, bgColor: Int) {
+        canvasView.updateFormulaLatex(id, newLatex, bgColor)
         Toast.makeText(this, "公式已更新", Toast.LENGTH_SHORT).show()
     }
 
@@ -692,6 +696,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onPickGalleryImage() {
         importImageLauncher.launch(arrayOf("image/*"))
+    }
+
+    override fun onPickLocalVideo() {
+        pickLocalVideoLauncher.launch(arrayOf("video/*"))
     }
 
     override fun onSmartClipboardPaste() {
@@ -1021,6 +1029,67 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
     }
 
+    private fun importLocalVideoFromUri(uri: Uri) {
+        Toast.makeText(this, "正在导入本地视频…", Toast.LENGTH_SHORT).show()
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                var displayName = "本地视频"
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) displayName = c.getString(idx) ?: displayName
+                    }
+                }
+                var durationLabel = "本地视频"
+                var coverB64 = ""
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(this@MainActivity, uri)
+                    val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    if (durMs > 0L) {
+                        durationLabel = "本地视频 · ${VideoCoverResolver.formatSeconds((durMs / 1000L).toInt())}"
+                    }
+                    val frame = mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: mmr.getFrameAtTime(0L)
+                    if (frame != null) {
+                        val scale = if (max(frame.width, frame.height) > 720f) 720f / max(frame.width, frame.height) else 1f
+                        val thumb = if (scale < 1f) {
+                            Bitmap.createScaledBitmap(frame, (frame.width * scale).roundToInt(), (frame.height * scale).roundToInt(), true)
+                                .also { frame.recycle() }
+                        } else frame
+                        val baos = ByteArrayOutputStream()
+                        thumb.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                        thumb.recycle()
+                        coverB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    }
+                } finally {
+                    runCatching { mmr.release() }
+                }
+                val card = VideoCard(
+                    x = 120f,
+                    y = 160f,
+                    title = displayName,
+                    author = durationLabel,
+                    sourceUrl = uri.toString(),
+                    timestampNote = "00:00",
+                    coverBase64 = coverB64
+                )
+                withContext(Dispatchers.Main) {
+                    canvasView.addVideoCard(card)
+                    repository.save(currentDoc)
+                    Toast.makeText(this@MainActivity, "已插入本地视频卡片，轻点即可原生播放", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "本地视频导入失败：${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun replaceVideoCoverFromUri(videoId: String, uri: Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -1110,6 +1179,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onFormulaDoubleTapped(card: FormulaCard) {
         uiState.editingFormulaId = card.id
         uiState.formulaInitialLatex = card.latex
+        uiState.formulaBgColor = card.bgColor
         uiState.activeSheet = WorkspaceSheet.FORMULA_EDITOR
     }
 

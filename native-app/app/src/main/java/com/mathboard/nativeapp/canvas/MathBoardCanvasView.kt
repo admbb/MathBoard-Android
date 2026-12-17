@@ -292,9 +292,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         else -> null
     }
 
-    fun updateFormulaLatex(id: String, newLatex: String) {
+    fun updateFormulaLatex(id: String, newLatex: String, bgColor: Int? = null) {
         val card = doc.currentPage().formulas.firstOrNull { it.id == id } ?: return
         card.latex = newLatex
+        if (bgColor != null) card.bgColor = bgColor
         recomputeSelectionBounds()
         listener?.onDocumentMutated()
         invalidate()
@@ -419,10 +420,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    fun addFormulaCard(latex: String) {
+    fun addFormulaCard(latex: String, bgColor: Int = Color.TRANSPARENT) {
         val page = doc.currentPage()
         val y = 130f + (page.formulas.size % 7) * 120f
-        page.formulas.add(FormulaCard(x = 90f, y = y, latex = latex))
+        page.formulas.add(FormulaCard(x = 90f, y = y, latex = latex, bgColor = bgColor))
         listener?.onDocumentMutated()
         invalidate()
     }
@@ -1410,24 +1411,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 drawVideoCard(canvas, v, theme)
             }
 
-            // 4. Native LaTeX Formula Cards (NativeMathRenderer)
+            // 4. Native LaTeX Formula Cards (NativeMathRenderer, supports Transparent & Custom Backgrounds)
             if (page.formulas.isNotEmpty()) {
-                val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (theme.isDark) Color.parseColor("#232935") else Color.parseColor("#FFFFFF")
-                }
+                val bg = Paint(Paint.ANTI_ALIAS_FLAG)
                 val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.parseColor("#3B82F6")
+                    style = Paint.Style.STROKE; strokeWidth = 1.6f; color = Color.parseColor("#CBD5E1")
                 }
-                val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (theme.isDark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")
-                    textSize = 34f
-                }
+                val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 34f }
                 for (f in page.formulas) {
                     mathPaint.textSize = f.fontSize
                     val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mathPaint)
                     val rect = RectF(f.x, f.y, f.x + mw + 44f, f.y + mh + 30f)
-                    canvas.drawRoundRect(rect, 14f, 14f, bg)
-                    canvas.drawRoundRect(rect, 14f, 14f, border)
+                    if (f.bgColor != Color.TRANSPARENT) {
+                        bg.color = f.bgColor
+                        canvas.drawRoundRect(rect, 14f, 14f, bg)
+                        canvas.drawRoundRect(rect, 14f, 14f, border)
+                        val lum = (0.299 * Color.red(f.bgColor) + 0.587 * Color.green(f.bgColor) + 0.114 * Color.blue(f.bgColor)) / 255.0
+                        mathPaint.color = if (lum < 0.45) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
+                    } else {
+                        mathPaint.color = if (theme.isDark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")
+                    }
                     NativeMathRenderer.drawFormula(canvas, f.latex, f.x + 22f, f.y + 16f, f.fontSize, mathPaint)
                 }
             }

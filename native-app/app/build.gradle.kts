@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 760
-        versionName = "7.6.0-ondevice-ai-smx620"
+        versionCode = 770
+        versionName = "7.7.0-pix2text-localvideo-formulabg-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

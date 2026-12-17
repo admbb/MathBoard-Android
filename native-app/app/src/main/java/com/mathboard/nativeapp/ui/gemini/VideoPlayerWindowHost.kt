@@ -3,6 +3,9 @@ package com.mathboard.nativeapp.ui.gemini
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -10,6 +13,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,6 +107,9 @@ fun VideoPlayerWindowHost(
     val embedSpec = remember(video.id, video.sourceUrl, video.timestampNote) {
         VideoCoverResolver.buildEmbedSpec(video.sourceUrl, video.timestampNote)
     }
+    val isLocalVideo = remember(video.sourceUrl) {
+        video.sourceUrl.startsWith("content://") || video.sourceUrl.startsWith("file://")
+    }
     var useWebFallback by remember(video.id) { mutableStateOf(false) }
 
     val saved = remember {
@@ -179,8 +188,37 @@ fun VideoPlayerWindowHost(
         }
     }
 
-    val playerWebView = remember(video.id, embedSpec.embedUrl) {
-        WebView(context).apply {
+    val localVideoContainer = remember(video.id, isLocalVideo) {
+        if (!isLocalVideo) null
+        else FrameLayout(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            val vv = VideoView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+                val mc = MediaController(context)
+                mc.setAnchorView(this)
+                setMediaController(mc)
+                setVideoURI(Uri.parse(video.sourceUrl))
+                setOnPreparedListener { mp ->
+                    mp.isLooping = false
+                    start()
+                }
+            }
+            tag = vv
+            addView(vv)
+        }
+    }
+
+    val playerWebView = remember(video.id, embedSpec.embedUrl, isLocalVideo) {
+        if (isLocalVideo) null
+        else WebView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -208,13 +246,19 @@ fun VideoPlayerWindowHost(
         }
     }
 
-    DisposableEffect(playerWebView) {
+    DisposableEffect(playerWebView, localVideoContainer) {
         onDispose {
             persistBounds()
-            (playerWebView.parent as? ViewGroup)?.removeView(playerWebView)
-            playerWebView.stopLoading()
-            playerWebView.loadUrl("about:blank")
-            playerWebView.destroy()
+            localVideoContainer?.let { container ->
+                (container.tag as? VideoView)?.stopPlayback()
+                (container.parent as? ViewGroup)?.removeView(container)
+            }
+            playerWebView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                wv.destroy()
+            }
         }
     }
 
@@ -227,19 +271,33 @@ fun VideoPlayerWindowHost(
     }
 
     val captureCurrentFrame: () -> Unit = {
-        val w = playerWebView.width
-        val h = playerWebView.height
-        if (w > 20 && h > 20) {
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val c = AndroidCanvas(bmp)
-            playerWebView.draw(c)
-            onCaptureSnapshotToCanvas(bmp)
+        if (isLocalVideo) {
+            val vv = localVideoContainer?.tag as? VideoView
+            val posUs = ((vv?.currentPosition ?: 0).coerceAtLeast(0) * 1000L)
+            val mmr = MediaMetadataRetriever()
+            runCatching {
+                mmr.setDataSource(context, Uri.parse(video.sourceUrl))
+                val frame = mmr.getFrameAtTime(posUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: mmr.getFrameAtTime(0L)
+                if (frame != null) onCaptureSnapshotToCanvas(frame)
+            }.also { runCatching { mmr.release() } }
+        } else {
+            val wv = playerWebView
+            if (wv != null && wv.width > 20 && wv.height > 20) {
+                val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.ARGB_8888)
+                val c = AndroidCanvas(bmp)
+                wv.draw(c)
+                onCaptureSnapshotToCanvas(bmp)
+            }
         }
     }
 
     val togglePlayerSource: () -> Unit = {
-        useWebFallback = !useWebFallback
-        loadVideoIntoWebView(playerWebView, useWebFallback)
+        val wv = playerWebView
+        if (wv != null) {
+            useWebFallback = !useWebFallback
+            loadVideoIntoWebView(wv, useWebFallback)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -277,6 +335,7 @@ fun VideoPlayerWindowHost(
                             hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
                             useWebFallback = useWebFallback,
                             playerWebView = playerWebView,
+                            localVideoContainer = localVideoContainer,
                             windowMode = AiWindowMode.DOCKED_RIGHT,
                             onChangeWindowMode = handleModeChange,
                             onToggleWebFallback = togglePlayerSource,
@@ -364,6 +423,7 @@ fun VideoPlayerWindowHost(
                             hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
                             useWebFallback = useWebFallback,
                             playerWebView = playerWebView,
+                            localVideoContainer = localVideoContainer,
                             windowMode = AiWindowMode.FLOATING,
                             onChangeWindowMode = handleModeChange,
                             dragHandleModifier = dragModifier,
@@ -468,6 +528,7 @@ fun VideoPlayerWindowHost(
                         hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
                         useWebFallback = useWebFallback,
                         playerWebView = playerWebView,
+                        localVideoContainer = localVideoContainer,
                         windowMode = AiWindowMode.FULLSCREEN,
                         onChangeWindowMode = handleModeChange,
                         onToggleWebFallback = togglePlayerSource,
@@ -488,7 +549,8 @@ private fun VideoWindowContent(
     platformLabel: String,
     hasWebFallback: Boolean,
     useWebFallback: Boolean,
-    playerWebView: WebView,
+    playerWebView: WebView?,
+    localVideoContainer: FrameLayout?,
     windowMode: AiWindowMode,
     onChangeWindowMode: (AiWindowMode) -> Unit,
     dragHandleModifier: Modifier = Modifier,
@@ -618,8 +680,9 @@ private fun VideoWindowContent(
 
         AndroidView(
             factory = {
-                (playerWebView.parent as? ViewGroup)?.removeView(playerWebView)
-                playerWebView
+                val target: android.view.View = localVideoContainer ?: playerWebView!!
+                (target.parent as? ViewGroup)?.removeView(target)
+                target
             },
             modifier = Modifier
                 .fillMaxWidth()

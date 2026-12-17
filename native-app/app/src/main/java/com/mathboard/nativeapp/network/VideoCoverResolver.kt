@@ -258,6 +258,9 @@ class VideoCoverResolver {
         }
 
         fun buildEmbedSpec(sourceUrl: String, timestampNote: String = "00:00"): EmbedPlaybackSpec {
+            if (sourceUrl.startsWith("content://") || sourceUrl.startsWith("file://")) {
+                return EmbedPlaybackSpec("本地视频", sourceUrl, isDirectVideo = true)
+            }
             val normalized = normalizeUrl(sourceUrl)
             val urlObj = normalized.toHttpUrlOrNull()
             val startSec = parseTimestampSeconds(timestampNote).takeIf { it > 0 }

@@ -220,14 +220,15 @@ interface GeminiWorkspaceActions {
     fun onPlaySelectedVideo()
     fun onReplaceSelectedVideoCover()
     fun onSendSelectionToGeoGebra()
-    fun onInsertFormulaBlocks(rawLatex: String)
-    fun onUpdateFormulaCard(id: String, newLatex: String)
+    fun onInsertFormulaBlocks(rawLatex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
+    fun onUpdateFormulaCard(id: String, newLatex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
     fun onSendLatexToGeoGebra(latex: String)
     fun onInsertGraphExpressions(exprs: List<String>)
     fun onInsertTextAt(worldX: Float, worldY: Float, text: String)
     fun onInsertTextCenter(text: String)
     fun onUpdateTextCard(id: String, newText: String)
     fun onPickGalleryImage()
+    fun onPickLocalVideo()
     fun onSmartClipboardPaste()
     fun onInsertVideoUrl(url: String, timestamp: String)
     fun onInsertVideoSnapshot(bmp: Bitmap)
@@ -1365,7 +1366,7 @@ private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
             GeminiActionCard(Icons.Rounded.Image, "插入图片", "相册多选高清图", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onPickGalleryImage()
             }
-            GeminiActionCard(Icons.Rounded.PlayCircleOutline, "视频笔记卡片", "B站/YouTube/直链播放", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.PlayCircleOutline, "视频笔记卡片", "本地视频 / B站 / YouTube", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.VIDEO_INSERT
             }
             GeminiActionCard(Icons.Rounded.ContentCopy, "剪贴板粘贴", "自动识 LaTeX/视频/图", Modifier.weight(1f)) {
@@ -1373,7 +1374,7 @@ private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.Functions, "LaTeX 公式", "KaTeX 印刷级预览", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.Functions, "LaTeX 公式", "KaTeX 透明/彩色背景", Modifier.weight(1f)) {
                 state.editingFormulaId = null; state.formulaInitialLatex = ""; state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
             }
             GeminiActionCard(Icons.Rounded.Calculate, "Rust 计算绘图", "求导 / 积分 / 矢量图", Modifier.weight(1f)) {
@@ -1612,7 +1613,30 @@ private fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorks
     var latex by remember(state.formulaInitialLatex) {
         mutableStateOf(state.formulaInitialLatex.ifBlank { "f(x) = \\frac{1}{2}x^2 - 2x + 1" })
     }
-    val inkColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    var selectedBg by remember(state.editingFormulaId, state.formulaBgColor) {
+        mutableStateOf(state.formulaBgColor)
+    }
+    val bgChoices = remember {
+        listOf(
+            android.graphics.Color.TRANSPARENT to "透明",
+            android.graphics.Color.parseColor("#FFFFFF") to "纯白",
+            android.graphics.Color.parseColor("#FFFBEB") to "米黄",
+            android.graphics.Color.parseColor("#EFF6FF") to "淡蓝",
+            android.graphics.Color.parseColor("#ECFDF5") to "浅绿",
+            android.graphics.Color.parseColor("#1E293B") to "深灰"
+        )
+    }
+    val isDarkBg = selectedBg == android.graphics.Color.parseColor("#1E293B")
+    val inkColor = when {
+        selectedBg == android.graphics.Color.TRANSPARENT -> MaterialTheme.colorScheme.onSurface.toArgb()
+        isDarkBg -> android.graphics.Color.parseColor("#F8FAFC")
+        else -> android.graphics.Color.parseColor("#0F172A")
+    }
+    val previewSurfaceColor = if (selectedBg == android.graphics.Color.TRANSPARENT) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        Color(selectedBg)
+    }
     val symbols = listOf("\\frac{}{}", "\\sqrt{}", "^{}", "_{}", "\\int", "\\sum", "\\pi", "\\theta", "\\Delta", "\\mathbb{R}", "\\le", "\\ge", "\\neq", "\\pm", "\\infty", "\\\\")
 
     Column(
@@ -1630,7 +1654,7 @@ private fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorks
         )
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = previewSurfaceColor,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(92.dp)
@@ -1641,6 +1665,27 @@ private fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorks
                 update = { v -> v.textColor = inkColor; v.latex = latex },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        // Formula Card Background Picker (Transparent default + curated tints)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("卡片背景", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            bgChoices.forEach { (bgInt, label) ->
+                val sel = selectedBg == bgInt
+                FilterChip(
+                    selected = sel,
+                    onClick = {
+                        selectedBg = bgInt
+                        state.formulaBgColor = bgInt
+                    },
+                    label = { Text(label, fontSize = 12.sp) }
+                )
+            }
         }
         OutlinedTextField(
             value = latex,
@@ -1673,8 +1718,8 @@ private fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorks
                     val editId = state.editingFormulaId
                     state.activeSheet = null
                     state.editingFormulaId = null
-                    if (editId != null) actions.onUpdateFormulaCard(editId, latex.trim())
-                    else actions.onInsertFormulaBlocks(latex)
+                    if (editId != null) actions.onUpdateFormulaCard(editId, latex.trim(), selectedBg)
+                    else actions.onInsertFormulaBlocks(latex, selectedBg)
                 }
             }) { Text(if (state.editingFormulaId != null) "保存修改" else "插入公式卡片") }
         }
@@ -1776,7 +1821,19 @@ private fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("插入视频笔记卡片", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Text("自动拉取 B 站 BV 号 / YouTube 标题与封面，插入画布后可在「移动」模式拖动缩放或轻点直达播放。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("支持从平板本地导入 MP4/MOV/MKV 视频，或粘贴 B 站 / YouTube 链接，插入后轻点即可悬浮边看边记。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FilledTonalButton(
+            onClick = {
+                state.activeSheet = null
+                actions.onPickLocalVideo()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("从平板选择本地视频文件（MP4 / MOV / MKV）", fontWeight = FontWeight.SemiBold)
+        }
+        HorizontalDivider()
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
@@ -2167,12 +2224,12 @@ private fun SettingsSheet(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("离线公式小模型 (MixTeX ONNX)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                    Text("离线公式小模型 (Pix2Text-MFR)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
                     val badgeText = when (localOcrStatus.state) {
                         LocalFormulaOcrEngine.ModelState.INSTALLED -> "已下载 · ${"%.1f".format(localOcrStatus.sizeBytes / 1048576f)} MB"
                         LocalFormulaOcrEngine.ModelState.DOWNLOADING -> "下载中 ${localOcrStatus.progressPercent}%"
                         LocalFormulaOcrEngine.ModelState.ERROR -> "下载失败"
-                        LocalFormulaOcrEngine.ModelState.NOT_INSTALLED -> "未下载 (~75 MB)"
+                        LocalFormulaOcrEngine.ModelState.NOT_INSTALLED -> "未下载 (~112 MB)"
                     }
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                         Text(badgeText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))

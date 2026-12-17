@@ -43,7 +43,7 @@ class LocalFormulaOcrEngine(private val context: Context) {
         val message: String = ""
     )
 
-    private val modelDir = File(context.filesDir, "models/formula-ocr-onnx")
+    private val modelDir = File(context.filesDir, "models/pix2text-mfr-onnx")
     private val encoderFile = File(modelDir, "encoder_model.onnx")
     private val decoderFile = File(modelDir, "decoder_model.onnx")
     private val tokenizerFile = File(modelDir, "tokenizer.json")
@@ -71,16 +71,16 @@ class LocalFormulaOcrEngine(private val context: Context) {
 
     private data class RemoteArtifact(val file: File, val relPath: String)
 
-    // Quantized ONNX LaTeX OCR artifacts (hf-mirror.com primary for fast CN access, huggingface.co fallback)
+    // Public zero-auth Pix2Text-MFR ONNX artifacts (verified HTTP 200 on hf-mirror.com & huggingface.co)
     private val repoMirrors = listOf(
-        "https://hf-mirror.com/MixTeX/MixTeX-Latex-OCR/resolve/main/onnx/",
-        "https://huggingface.co/MixTeX/MixTeX-Latex-OCR/resolve/main/onnx/"
+        "https://hf-mirror.com/breezedeus/pix2text-mfr/resolve/main/",
+        "https://huggingface.co/breezedeus/pix2text-mfr/resolve/main/"
     )
 
     private val artifacts = listOf(
         RemoteArtifact(tokenizerFile, "tokenizer.json"),
-        RemoteArtifact(encoderFile, "encoder_model.onnx"),
-        RemoteArtifact(decoderFile, "decoder_model.onnx")
+        RemoteArtifact(decoderFile, "decoder_model.onnx"),
+        RemoteArtifact(encoderFile, "encoder_model.onnx")
     )
 
     fun isInstalled(): Boolean =
@@ -271,7 +271,7 @@ class LocalFormulaOcrEngine(private val context: Context) {
         val enc = encSession!!
         val dec = decSession!!
 
-        val tensorSize = 448
+        val tensorSize = 384
         val inputData = preprocessBitmap(bitmap, tensorSize)
         val inputName = enc.inputNames.first()
         val pixelTensor = OnnxTensor.createTensor(

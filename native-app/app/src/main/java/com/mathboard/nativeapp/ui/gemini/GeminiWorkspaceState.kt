@@ -93,6 +93,7 @@ class GeminiWorkspaceState {
 
     var activeSheet by mutableStateOf<WorkspaceSheet?>(null)
     var formulaInitialLatex by mutableStateOf("")
+    var formulaBgColor by mutableIntStateOf(AndroidColor.TRANSPARENT)
     var editingFormulaId by mutableStateOf<String?>(null)
     var textInsertWorldPoint by mutableStateOf<Pair<Float, Float>?>(null)
     var editingTextId by mutableStateOf<String?>(null)

@@ -105,7 +105,15 @@ class NotebookRepository(private val context: Context) {
             }
             val formulasArr = JSONArray().apply {
                 p.formulas.forEach { f ->
-                    put(JSONObject().put("id", f.id).put("x", f.x.toDouble()).put("y", f.y.toDouble()).put("latex", f.latex).put("fontSize", f.fontSize.toDouble()))
+                    put(
+                        JSONObject()
+                            .put("id", f.id)
+                            .put("x", f.x.toDouble())
+                            .put("y", f.y.toDouble())
+                            .put("latex", f.latex)
+                            .put("fontSize", f.fontSize.toDouble())
+                            .put("bgColor", f.bgColor)
+                    )
                 }
             }
             val textsArr = JSONArray().apply {
@@ -194,7 +202,16 @@ class NotebookRepository(private val context: Context) {
             val fArr = po.optJSONArray("formulas") ?: JSONArray()
             for (j in 0 until fArr.length()) {
                 val fo = fArr.getJSONObject(j)
-                formulas.add(FormulaCard(fo.optString("id"), fo.optDouble("x", 100.0).toFloat(), fo.optDouble("y", 140.0).toFloat(), fo.optString("latex"), fo.optDouble("fontSize", 34.0).toFloat()))
+                formulas.add(
+                    FormulaCard(
+                        fo.optString("id"),
+                        fo.optDouble("x", 100.0).toFloat(),
+                        fo.optDouble("y", 140.0).toFloat(),
+                        fo.optString("latex"),
+                        fo.optDouble("fontSize", 34.0).toFloat(),
+                        fo.optInt("bgColor", android.graphics.Color.TRANSPARENT)
+                    )
+                )
             }
             val texts = mutableListOf<TextCard>()
             val tArr = po.optJSONArray("texts") ?: JSONArray()
