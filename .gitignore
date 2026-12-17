@@ -1,0 +1,28 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+local.properties
+
+# Keystore & Secrets (NEVER commit)
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.local
+.ocr-config.json
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Node / Web build artifacts
+node_modules/
+*.log
