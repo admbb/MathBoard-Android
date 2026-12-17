@@ -865,6 +865,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(holdSnapRunnable)
                 if (effectiveTool == ToolType.ERASER || isSideButtonErasing) {
+                    eraseAtScreenPoint(event.x, event.y)
                     isSideButtonErasing = false
                     erasingNow = false
                     notifyHistoryAndSave()
@@ -1367,60 +1368,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun eraseAtScreenPoint(sx: Float, sy: Float) {
-        val wx = (sx - offsetX) / zoom
-        val wy = (sy - offsetY) / zoom
+        val steps = if (erasingNow) {
+            kotlin.math.ceil(hypot(sx-hoverX, sy-hoverY) / eraserRadius.coerceAtLeast(1f)).toInt().coerceIn(1, 128)
+        } else 1
+        val page = doc.currentPage()
+        for (step in 1..steps) {
+            val t = step.toFloat() / steps
+            val eraser = InkEraser((hoverX + t*(sx-hoverX) - offsetX)/zoom,
+                (hoverY + t*(sy-hoverY) - offsetY)/zoom, eraserRadius / zoom)
+            val iterator = page.strokes.listIterator()
+            while (iterator.hasNext()) {
+                val stroke = iterator.next()
+                if (eraserHighlighterOnly && stroke.tool != ToolType.HIGHLIGHTER) continue
+                val pieces = eraser.erase(stroke, eraserMode) ?: continue
+                iterator.remove()
+                pieces.forEach(iterator::add)
+            }
+        }
         erasingNow = true
         hoverX = sx
         hoverY = sy
-        val hitRadius = eraserRadius / zoom
-        val page = doc.currentPage()
-
-        if (eraserMode == EraserMode.STROKE) {
-            page.strokes.removeAll { stroke ->
-                if (eraserHighlighterOnly && stroke.tool != ToolType.HIGHLIGHTER) return@removeAll false
-                stroke.points.any { pt ->
-                    abs(pt.x - wx) <= hitRadius && abs(pt.y - wy) <= hitRadius &&
-                        hypot((pt.x - wx).toDouble(), (pt.y - wy).toDouble()) <= hitRadius
-                }
-            }
-        } else {
-            // Precision eraser: split strokes around hit radius instead of deleting whole stroke
-            val updated = mutableListOf<InkStroke>()
-            var changed = false
-            for (stroke in page.strokes) {
-                if (eraserHighlighterOnly && stroke.tool != ToolType.HIGHLIGHTER) {
-                    updated.add(stroke)
-                    continue
-                }
-                val segments = mutableListOf<MutableList<StrokePoint>>()
-                var current = mutableListOf<StrokePoint>()
-                var hitAny = false
-                for (pt in stroke.points) {
-                    val hit = abs(pt.x - wx) <= hitRadius && abs(pt.y - wy) <= hitRadius &&
-                        hypot((pt.x - wx).toDouble(), (pt.y - wy).toDouble()) <= hitRadius
-                    if (hit) {
-                        hitAny = true
-                        if (current.size >= 2) segments.add(current)
-                        current = mutableListOf()
-                    } else {
-                        current.add(pt)
-                    }
-                }
-                if (current.size >= 2) segments.add(current)
-                if (!hitAny) {
-                    updated.add(stroke)
-                } else {
-                    changed = true
-                    segments.forEach { seg ->
-                        updated.add(stroke.copy(id = UUID.randomUUID().toString(), points = seg))
-                    }
-                }
-            }
-            if (changed) {
-                page.strokes.clear()
-                page.strokes.addAll(updated)
-            }
-        }
     }
 
     private fun pushUndoSnapshot(page: NotePage) {

@@ -5,10 +5,14 @@ import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import com.mathboard.nativeapp.canvas.MathBoardCanvasView
+import com.mathboard.nativeapp.model.*
 import com.mathboard.nativeapp.canvas.FunctionPlot
 import com.mathboard.nativeapp.math.GraphAction
 import com.mathboard.nativeapp.math.GraphCalculation
-import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.rust.RustMathCore
 import java.io.File
 import kotlin.math.abs
@@ -18,6 +22,65 @@ class MathSmokeRunner : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         start()
+    }
+
+    private fun checkCanvas() {
+        val view = MathBoardCanvasView(targetContext)
+        val doc = NotebookDoc()
+        val page = doc.currentPage()
+        val ink = InkStroke(tool = ToolType.LINE, width = 5f, color = 0xff2456bc.toInt(),
+            points = mutableListOf(StrokePoint(200f,600f), StrokePoint(1040f,600f)))
+        page.strokes.add(ink)
+        page.strokes.add(ink.copy(id = "outside", points = mutableListOf(
+            StrokePoint(720f,850f), StrokePoint(760f,850f))))
+        view.layout(0,0,1000,1400)
+        view.bindDocument(doc)
+        val zoom = view.currentZoom
+        val time = SystemClock.uptimeMillis()
+        fun send(action: Int, x: Float, y: Float) {
+            val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }
+            val coords = MotionEvent.PointerCoords().apply {
+                this.x = 500 + zoom*(x-620)
+                this.y = 700 + zoom*(y-877)
+                pressure = .5f
+            }
+            val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, 1, arrayOf(pointer),
+                arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+            try { check(view.onTouchEvent(event)) } finally { event.recycle() }
+        }
+        fun capture(name: String) {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            File(targetContext.cacheDir, "$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            bitmap.recycle()
+        }
+        view.activeTool = ToolType.LASSO
+        for (mode in LassoMode.entries) {
+            view.clearSelection()
+            view.lassoMode = mode
+            send(MotionEvent.ACTION_DOWN, 400f, 400f)
+            if (mode == LassoMode.FREE) send(MotionEvent.ACTION_MOVE, 820f, 400f)
+            val endX = if (mode == LassoMode.FREE) 400f else 820f
+            send(MotionEvent.ACTION_MOVE, endX, 900f)
+            capture(mode.name)
+            send(MotionEvent.ACTION_UP, endX, 900f)
+            check(view.hasSelection())
+            check(view.getSelectedOrRecentStrokes().size == if (mode == LassoMode.FREE) 1 else 2)
+        }
+        view.activeTool = ToolType.ERASER
+        view.eraserRadius = 36f
+        view.eraserMode = EraserMode.PRECISION
+        send(MotionEvent.ACTION_DOWN, 620f,600f)
+        capture("cut")
+        send(MotionEvent.ACTION_UP, 620f,600f)
+        check(page.strokes.size == 3)
+        check(abs((page.strokes[1].points.first().x - page.strokes[0].points.last().x)*zoom - 72f) < .01f)
+        view.undo()
+        check(page.strokes.size == 2)
+        view.redo()
+        check(page.strokes.size == 3)
     }
 
     override fun onStart() {
@@ -45,7 +108,11 @@ class MathSmokeRunner : Instrumentation() {
                 }
                 bitmap.recycle()
             }
-            RustMathCore.engineInfo() + " OK"
+            var canvasError: Throwable? = null
+            runOnMainSync { canvasError = runCatching { checkCanvas() }.exceptionOrNull() }
+            canvasError?.let { throw it }
+            SheetRenderCheck(this).run()
+            RustMathCore.engineInfo() + " sheets OK · lasso / precision eraser / undo / redo OK"
         }
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("stream", result.getOrElse { it.stackTraceToString() }) })
