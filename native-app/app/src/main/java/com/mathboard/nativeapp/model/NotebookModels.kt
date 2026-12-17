@@ -73,30 +73,30 @@ enum class PaperTheme(
 ) {
     WARM_IVORY(
         "柔和米白（护眼）",
-        Color.parseColor("#E6E3DC"),
-        Color.parseColor("#FAF8F2"),
-        Color.parseColor("#D8D3C8"),
+        0xFFE6E3DC.toInt(),
+        0xFFFAF8F2.toInt(),
+        0xFFD8D3C8.toInt(),
         false
     ),
     PURE_WHITE(
         "纯白纸张",
-        Color.parseColor("#E5E7EB"),
-        Color.parseColor("#FFFFFF"),
-        Color.parseColor("#D1D5DB"),
+        0xFFE5E7EB.toInt(),
+        0xFFFFFFFF.toInt(),
+        0xFFD1D5DB.toInt(),
         false
     ),
     EYE_GREEN(
         "护眼浅绿",
-        Color.parseColor("#DCE6DD"),
-        Color.parseColor("#EFF6EE"),
-        Color.parseColor("#C2D6C4"),
+        0xFFDCE6DD.toInt(),
+        0xFFEFF6EE.toInt(),
+        0xFFC2D6C4.toInt(),
         false
     ),
     DARK_SLATE(
         "暗夜深灰",
-        Color.parseColor("#111318"),
-        Color.parseColor("#1C2028"),
-        Color.parseColor("#2E3442"),
+        0xFF111318.toInt(),
+        0xFF1C2028.toInt(),
+        0xFF2E3442.toInt(),
         true
     )
 }
@@ -132,7 +132,7 @@ data class TextCard(
     var x: Float,
     var y: Float,
     var text: String,
-    var color: Int = Color.parseColor("#0F172A"),
+    var color: Int = 0xFF0F172A.toInt(),
     var fontSize: Float = 30f
 )
 

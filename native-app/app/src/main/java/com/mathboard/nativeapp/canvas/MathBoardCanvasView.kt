@@ -3,12 +3,16 @@ package com.mathboard.nativeapp.canvas
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.util.Base64
 import android.util.LruCache
@@ -831,11 +835,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 activeStrokeSnapped = false
                 predictedPoint = null
                 if (stroke != null && stroke.points.isNotEmpty()) {
-                    // Rust zero-GC stroke smoothing (skip if Hold-to-Snap already produced crisp geometry)
-                    if (!wasSnapped && (stroke.tool == ToolType.PEN || stroke.tool == ToolType.PENCIL) && stroke.points.size >= 3) {
+                    // Rust zero-GC stroke smoothing for Pen (keep raw tilt & micro-grain points for Pencil!)
+                    if (!wasSnapped && stroke.tool == ToolType.PEN && stroke.points.size >= 3) {
                         val fitted = RustMathCore.smoothStroke(
                             stroke.points,
-                            autoStraightenLine && stroke.tool == ToolType.PEN
+                            autoStraightenLine
                         )
                         stroke = stroke.copy(points = fitted.toMutableList())
                     }
@@ -1680,6 +1684,32 @@ class MathBoardCanvasView @JvmOverloads constructor(
             canvas.drawText("${v.author.ifBlank { "视频笔记" }} · 抓手模式点击播放", v.x + 14f, v.y + v.height - 16f, subPaint)
         }
 
+        /**
+         * Procedural 64x64 paper-tooth graphite grain shader (cached once, zero per-frame allocations).
+         * Lets fine paper pores show through pencil strokes so Pencil looks unmistakably like matte
+         * graphite rather than liquid fountain-pen ink.
+         */
+        private val graphiteGrainShader: BitmapShader by lazy {
+            val size = 64
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(size * size)
+            var seed = 0x5EED1234
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val n1 = (seed and 0xFF)
+                    val ridge = ((x * 3 + y * 5) and 7) * 8
+                    val tooth = ((n1 * 3 + ridge) / 4).coerceIn(0, 255)
+                    val alpha = if (tooth < 52) tooth + 16 else (tooth + 62).coerceAtMost(255)
+                    pixels[y * size + x] = Color.argb(alpha, 255, 255, 255)
+                }
+            }
+            bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+            BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+
         private fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?) {
             val pts = stroke.points
             if (pts.isEmpty()) return
@@ -1731,6 +1761,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
             if (pts.size == 1) {
                 paint.style = Paint.Style.FILL
+                if (stroke.tool == ToolType.PENCIL) {
+                    paint.shader = graphiteGrainShader
+                    paint.colorFilter = PorterDuffColorFilter(stroke.color, PorterDuff.Mode.SRC_IN)
+                }
                 canvas.drawCircle(pts[0].x, pts[0].y, stroke.width * 0.55f, paint)
                 return
             }
@@ -1748,17 +1782,71 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 return
             }
 
-            for (i in 1 until pts.size) {
+            // Authentic Graphite Pencil: paper-tooth grain texture + pressure darkness + S Pen tilt shading!
+            if (stroke.tool == ToolType.PENCIL) {
+                paint.shader = graphiteGrainShader
+                paint.colorFilter = PorterDuffColorFilter(stroke.color, PorterDuff.Mode.SRC_IN)
+                val baseAlpha = stroke.alpha.coerceIn(70, 245)
+                for (i in 1 until pts.size + (if (predicted == null) 0 else 1)) {
+                    val p0 = pts[i - 1]
+                    val p1 = pts.getOrNull(i) ?: predicted ?: break
+                    val pressure = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.12f, 1f)
+                    val tilt = (p0.tilt + p1.tilt) * 0.5f
+                    paint.strokeWidth = Graphite.width(stroke.width, pressure, tilt)
+                    paint.alpha = Graphite.opacity(baseAlpha, pressure, tilt)
+                    canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
+                }
+                return
+            }
+
+            // Crisp Liquid Ink Pen with distinct nib styles (FOUNTAIN / BALLPOINT / CALLIGRAPHY)
+            val n = pts.size
+            for (i in 1 until n) {
                 val p0 = pts[i - 1]; val p1 = pts[i]
-                val avgP = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.18f, 1.0f)
-                paint.strokeWidth = stroke.width * (0.45f + 0.85f * avgP)
+                val avgP = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.15f, 1.0f)
+                val dx = p1.x - p0.x
+                val dy = p1.y - p0.y
+                val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+
+                paint.strokeWidth = when (stroke.nibStyle) {
+                    PenNibStyle.BALLPOINT -> stroke.width * (0.86f + 0.24f * avgP)
+                    PenNibStyle.CALLIGRAPHY -> {
+                        val angle = atan2(dy.toDouble(), dx.toDouble())
+                        val nibFactor = abs(sin(angle - 0.70)).toFloat()
+                        stroke.width * (0.34f + 1.32f * nibFactor) * (0.72f + 0.45f * avgP)
+                    }
+                    PenNibStyle.FOUNTAIN -> {
+                        val speedThin = (1f - (dist / 42f).coerceIn(0f, 0.28f))
+                        val endTaper = when {
+                            i <= 2 && n > 6 -> 0.72f + 0.14f * i
+                            i >= n - 2 && n > 6 -> 0.72f + 0.14f * (n - 1 - i)
+                            else -> 1f
+                        }
+                        stroke.width * (0.32f + 1.18f * avgP) * speedThin * endTaper
+                    }
+                }
                 canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
             }
             if (predicted != null) {
                 val last = pts.last()
-                paint.strokeWidth = stroke.width * (0.45f + 0.85f * last.pressure)
+                val avgP = last.pressure.coerceIn(0.15f, 1.0f)
+                paint.strokeWidth = when (stroke.nibStyle) {
+                    PenNibStyle.BALLPOINT -> stroke.width * (0.86f + 0.24f * avgP)
+                    PenNibStyle.CALLIGRAPHY -> stroke.width * (0.65f + 0.65f * avgP)
+                    PenNibStyle.FOUNTAIN -> stroke.width * (0.32f + 1.18f * avgP)
+                }
                 canvas.drawLine(last.x, last.y, predicted.x, predicted.y, paint)
             }
         }
     }
+}
+
+internal object Graphite {
+    private fun slant(tilt: Float) = (tilt - 0.34f).coerceIn(0f, 1.06f)
+
+    fun width(base: Float, pressure: Float, tilt: Float) =
+        base * (0.62f + 0.58f * pressure) * (1f + slant(tilt) * 3.2f)
+
+    fun opacity(alpha: Int, pressure: Float, tilt: Float) =
+        (alpha * (0.48f + 0.52f * pressure) * (1f - slant(tilt) * 0.45f)).toInt().coerceIn(32, 245)
 }

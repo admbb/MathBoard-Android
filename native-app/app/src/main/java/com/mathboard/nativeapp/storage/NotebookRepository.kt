@@ -9,6 +9,7 @@ import com.mathboard.nativeapp.model.ImageCard
 import com.mathboard.nativeapp.model.InkStroke
 import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.NotebookDoc
+import com.mathboard.nativeapp.model.PenNibStyle
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
 import com.mathboard.nativeapp.model.StrokePoint
@@ -32,7 +33,7 @@ class NotebookRepository(private val context: Context) {
 
     fun listNotebooks(): List<NotebookDoc> {
         val files = dir.listFiles { f -> f.extension == "json" } ?: emptyArray()
-        val docs = files.mapNotNull { runCatching { fromJson(JSONObject(it.readText())) }.getOrNull() }
+        val docs = files.mapNotNull { runCatching { NotebookJson.fromJson(JSONObject(it.readText())) }.getOrNull() }
             .sortedByDescending { it.updatedAt }
         return if (docs.isEmpty()) {
             val initial = NotebookDoc()
@@ -47,7 +48,7 @@ class NotebookRepository(private val context: Context) {
         doc.updatedAt = System.currentTimeMillis()
         val target = File(dir, "${doc.id}.json")
         val tmp = File(dir, "${doc.id}.json.tmp")
-        tmp.writeText(toJson(doc).toString())
+        tmp.writeText(NotebookJson.toJson(doc).toString())
         if (!tmp.renameTo(target)) {
             target.writeText(tmp.readText())
             tmp.delete()
@@ -58,16 +59,16 @@ class NotebookRepository(private val context: Context) {
         File(dir, "$docId.json").delete()
     }
 
-    fun serializeDocToJsonString(doc: NotebookDoc): String = toJson(doc).toString(2)
+    fun serializeDocToJsonString(doc: NotebookDoc): String = NotebookJson.toJson(doc).toString(2)
 
     fun importDocFromJsonString(jsonText: String): NotebookDoc {
-        val imported = fromJson(JSONObject(jsonText))
+        val imported = NotebookJson.fromJson(JSONObject(jsonText))
         save(imported)
         return imported
     }
 
     fun exportMathNoteToUri(doc: NotebookDoc, uri: Uri) {
-        val payload = toJson(doc).toString(2)
+        val payload = NotebookJson.toJson(doc).toString(2)
         context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(payload.toByteArray(Charsets.UTF_8))
             out.flush()
@@ -78,20 +79,23 @@ class NotebookRepository(private val context: Context) {
         val text = context.contentResolver.openInputStream(uri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
         } ?: throw IllegalStateException("无法读取 .mathnote 文件")
-        val imported = fromJson(JSONObject(text))
+        val imported = NotebookJson.fromJson(JSONObject(text))
         val cloned = imported.copy(id = UUID.randomUUID().toString())
         save(cloned)
         return cloned
     }
 
-    private fun toJson(doc: NotebookDoc): JSONObject {
+}
+
+internal object NotebookJson {
+    fun toJson(doc: NotebookDoc): JSONObject {
         val pagesArr = JSONArray()
         for (p in doc.pages) {
             val strokesArr = JSONArray()
             for (s in p.strokes) {
                 val ptsArr = JSONArray()
                 for (pt in s.points) {
-                    ptsArr.put(JSONArray().put(pt.x.toDouble()).put(pt.y.toDouble()).put(pt.pressure.toDouble()))
+                    ptsArr.put(JSONArray().put(pt.x.toDouble()).put(pt.y.toDouble()).put(pt.pressure.toDouble()).put(pt.tilt.toDouble()))
                 }
                 strokesArr.put(
                     JSONObject()
@@ -100,6 +104,7 @@ class NotebookRepository(private val context: Context) {
                         .put("color", s.color)
                         .put("width", s.width.toDouble())
                         .put("alpha", s.alpha)
+                        .put("nibStyle", s.nibStyle.name)
                         .put("pts", ptsArr)
                 )
             }
@@ -180,7 +185,7 @@ class NotebookRepository(private val context: Context) {
             .put("pages", pagesArr)
     }
 
-    private fun fromJson(obj: JSONObject): NotebookDoc {
+    fun fromJson(obj: JSONObject): NotebookDoc {
         val pages = mutableListOf<NotePage>()
         val pagesArr = obj.optJSONArray("pages") ?: JSONArray()
         for (i in 0 until pagesArr.length()) {
@@ -193,10 +198,12 @@ class NotebookRepository(private val context: Context) {
                 val pArr = so.optJSONArray("pts") ?: JSONArray()
                 for (k in 0 until pArr.length()) {
                     val pa = pArr.getJSONArray(k)
-                    pts.add(StrokePoint(pa.optDouble(0).toFloat(), pa.optDouble(1).toFloat(), pa.optDouble(2, 0.5).toFloat()))
+                    pts.add(StrokePoint(pa.optDouble(0).toFloat(), pa.optDouble(1).toFloat(), pa.optDouble(2, 0.5).toFloat(), pa.optDouble(3, 0.0).toFloat()))
                 }
                 val tool = runCatching { ToolType.valueOf(so.optString("tool", "PEN")) }.getOrDefault(ToolType.PEN)
-                strokes.add(InkStroke(so.optString("id"), tool, so.optInt("color"), so.optDouble("width", 3.0).toFloat(), so.optInt("alpha", 255), pts))
+                val nib = PenNibStyle.entries.firstOrNull { it.name == so.optString("nibStyle") }
+                    ?: PenNibStyle.FOUNTAIN
+                strokes.add(InkStroke(so.optString("id"), tool, so.optInt("color"), so.optDouble("width", 3.0).toFloat(), so.optInt("alpha", 255), pts, nib))
             }
             val formulas = mutableListOf<FormulaCard>()
             val fArr = po.optJSONArray("formulas") ?: JSONArray()
