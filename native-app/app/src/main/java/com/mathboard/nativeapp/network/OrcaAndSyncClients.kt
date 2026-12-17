@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp.network
 
 import android.content.Context
+import com.mathboard.nativeapp.model.TeachingStage
 import android.graphics.Bitmap
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,8 @@ class OrcaAiClient(
         else ocrClient.getApiKey(provider).isNotBlank()
 
     fun isLanConfigured(): Boolean = lanClient?.isConfigured() == true
-    fun getLanEndpointLabel(): String = lanClient?.getConfig()?.let { "${it.host}:${it.port}" }.orEmpty()
+    fun lanRevision() = lanClient?.configurationRevision ?: 0
+    suspend fun checkLanReady() = lanClient?.checkReady() == true
     fun resetSession() { lanClient?.resetSession() }
     fun supportsImages(provider: String) = OnlineOcrClient.supportsImages(provider, getModel(provider))
 
@@ -57,13 +59,14 @@ class OrcaAiClient(
         question: String,
         attachments: List<Bitmap> = emptyList(),
         providerOverride: String? = null,
-        history: List<Pair<String, String>> = emptyList()
+        history: List<Pair<String, String>> = emptyList(),
+        stage: TeachingStage = TeachingStage.MIDDLE
     ): Flow<TutorUpdate> = channelFlow {
         val provider = providerOverride ?: ocrClient.getProvider()
 
         if (provider == "orca_lan") {
             val lan = lanClient ?: throw IllegalStateException("局域网直连客户端未初始化")
-            lan.streamChat(question, attachments).collect { send(it) }
+            lan.streamChat(question, attachments, stage).collect { send(it) }
             return@channelFlow
         }
 
@@ -76,50 +79,13 @@ class OrcaAiClient(
         require(attachments.isEmpty() || supportsImages(provider)) { "当前模型仅支持文字，请切换至 DeepSeek Flash 或其他视觉模型" }
         val encodedImages = attachments.map { Base64.encodeToString(encodeAttachment(it), Base64.NO_WRAP) }
 
-        val sysPrompt = "你是 MathBoard Studio 的数学教学助手 AI。请用结构化 Markdown 与简洁清晰的中文分步解答；独立数学公式请使用 $$...$$ 块级 LaTeX 书写，方便直接排版渲染。"
         val endpoint = when {
             isGemini -> "$baseUrl/v1beta/models/$model:streamGenerateContent?alt=sse"
             baseUrl.endsWith("/chat/completions") -> baseUrl
             else -> "$baseUrl/chat/completions"
         }
 
-        val bodyJson = if (isGemini) {
-            val contents = JSONArray()
-            for ((role, text) in history.takeLast(6)) {
-                val gRole = if (role == "assistant") "model" else "user"
-                contents.put(
-                    JSONObject()
-                        .put("role", gRole)
-                        .put("parts", JSONArray().put(JSONObject().put("text", text)))
-                )
-            }
-            val parts = JSONArray().put(JSONObject().put("text", "$sysPrompt\n\n用户问题：$question"))
-            for (b64 in encodedImages) {
-                parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", b64)))
-            }
-            contents.put(JSONObject().put("role", "user").put("parts", parts))
-            JSONObject().put("contents", contents)
-        } else {
-            val msgs = JSONArray()
-                .put(JSONObject().put("role", "system").put("content", sysPrompt))
-            for ((role, text) in history.takeLast(6)) {
-                msgs.put(JSONObject().put("role", role).put("content", text))
-            }
-            if (encodedImages.isEmpty()) {
-                msgs.put(JSONObject().put("role", "user").put("content", question))
-            } else {
-                val userContent = JSONArray().put(JSONObject().put("type", "text").put("text", question))
-                for (b64 in encodedImages) {
-                    userContent.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/png;base64,$b64")))
-                }
-                msgs.put(JSONObject().put("role", "user").put("content", userContent))
-            }
-            JSONObject()
-                .put("model", model)
-                .put("stream", true)
-                .put("messages", msgs)
-        }
-
+        val bodyJson = tutorBody(isGemini, model, stage, question, history, encodedImages)
         val req = Request.Builder()
             .url(endpoint)
             .header("Accept", "text/event-stream")
@@ -170,6 +136,50 @@ class OrcaAiClient(
     }.flowOn(Dispatchers.IO)
 
     companion object {
+        internal fun tutorBody(
+            isGemini: Boolean, model: String, stage: TeachingStage, question: String,
+            history: List<Pair<String, String>>, encodedImages: List<String>
+        ): JSONObject {
+            val sysPrompt = stage.systemPrompt
+            return if (isGemini) {
+                val contents = JSONArray()
+                for ((role, text) in history.takeLast(6)) {
+                    val gRole = if (role == "assistant") "model" else "user"
+                    contents.put(
+                        JSONObject()
+                            .put("role", gRole)
+                            .put("parts", JSONArray().put(JSONObject().put("text", text)))
+                    )
+                }
+                val parts = JSONArray().put(JSONObject().put("text", question))
+                for (b64 in encodedImages) {
+                    parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", b64)))
+                }
+                contents.put(JSONObject().put("role", "user").put("parts", parts))
+                JSONObject().put("contents", contents)
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))))
+            } else {
+                val msgs = JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", sysPrompt))
+                for ((role, text) in history.takeLast(6)) {
+                    msgs.put(JSONObject().put("role", role).put("content", text))
+                }
+                if (encodedImages.isEmpty()) {
+                    msgs.put(JSONObject().put("role", "user").put("content", question))
+                } else {
+                    val userContent = JSONArray().put(JSONObject().put("type", "text").put("text", question))
+                    for (b64 in encodedImages) {
+                        userContent.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/png;base64,$b64")))
+                    }
+                    msgs.put(JSONObject().put("role", "user").put("content", userContent))
+                }
+                JSONObject()
+                    .put("model", model)
+                    .put("stream", true)
+                    .put("messages", msgs)
+            }
+        }
+
         internal fun parseDelta(payload: String, gemini: Boolean): Pair<Boolean, String> {
             val json = JSONObject(payload)
             check(json.isNull("error")) { "服务端返回流式错误，请检查模型设置或额度" }

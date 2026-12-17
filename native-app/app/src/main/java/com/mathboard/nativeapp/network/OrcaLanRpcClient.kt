@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp.network
 
 import android.content.Context
+import com.mathboard.nativeapp.model.TeachingStage
 import android.graphics.Bitmap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +87,10 @@ class OrcaLanRpcClient(context: Context) {
     @Volatile
     private var cachedRuntimeFence: Int? = null
 
+    private val revision = androidx.compose.runtime.mutableIntStateOf(0)
+    val configurationRevision get() = revision.intValue
+    private var sessionStage: TeachingStage? = null
+
     fun resetSession() {
         cachedSessionId = null
         cachedRuntimeFence = null
@@ -125,6 +130,23 @@ class OrcaLanRpcClient(context: Context) {
             .putString("preferred_agent", config.preferredAgent.trim())
             .putString("preferred_worktree", config.preferredWorktree.trim())
             .apply()
+        revision.intValue++
+    }
+
+    // Probe only authenticated service availability. Never create a teaching session here.
+    suspend fun checkReady(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val conn = openAuthenticatedConnection(getConfig())
+            try {
+                checkedResult(conn.call("status.get", JSONObject(), timeoutMs = 5000L))
+                true
+            } finally {
+                conn.close()
+            }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            false
+        }
     }
 
     fun isConfigured(): Boolean = getConfig().isConfigured
@@ -161,7 +183,12 @@ class OrcaLanRpcClient(context: Context) {
      * Streams an AI conversation turn directly over encrypted LAN WebSocket RPC to remote Orca.
      * Supports uploading canvas/selection/photo bitmaps via `agentSessionAttachment`.
      */
-    fun streamChat(question: String, attachments: List<Bitmap> = emptyList()): Flow<TutorUpdate> = channelFlow {
+    fun streamChat(input: String, attachments: List<Bitmap>, stage: TeachingStage): Flow<TutorUpdate> = channelFlow {
+        if (sessionStage != stage) {
+            resetSession()
+            sessionStage = stage
+        }
+        val question = stage.lanQuestion(input)
         val cfg = getConfig()
         if (!cfg.isConfigured) {
             throw IllegalStateException("尚未配置局域网 Orca 连接，请在右上角「设置 → 局域网直连 Orca」中粘贴配对码或填写 IP")
@@ -169,7 +196,7 @@ class OrcaLanRpcClient(context: Context) {
 
         val conn = openAuthenticatedConnection(cfg)
         try {
-            send(TutorUpdate(status = "已通过 E2EE v2 直连 `${cfg.host}:${cfg.port}`，正在调度远程 Agent…"))
+            send(TutorUpdate(status = "已连接局域网，正在准备回复…"))
 
             // 1. Resolve target worktree
             val worktreeId = cfg.preferredWorktree.ifBlank {
@@ -590,7 +617,7 @@ class OrcaLanRpcClient(context: Context) {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val err = IllegalStateException("无法连接 ${cfg.wsUrl}：${t.message ?: "网络不可达"}", t)
+                val err = IllegalStateException("无法连接局域网服务，请在设置中检查配对和网络", t)
                 readySignal.completeExceptionally(err)
                 authSignal.completeExceptionally(err)
                 pendingCalls.values.forEach { it.completeExceptionally(err) }
