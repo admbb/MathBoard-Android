@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -439,7 +440,17 @@ fun GeminiWorkspaceOverlay(
 
             // 5. All Material 3 ModalBottomSheets (Unified Android Gemini Interaction)
             val currentSheet = state.activeSheet
-            if (currentSheet != null && !isAiFullscreen) {
+            if (currentSheet == WorkspaceSheet.RUST_CALC && !isAiFullscreen) {
+                androidx.compose.ui.window.Dialog(
+                    onDismissRequest = { state.activeSheet = null },
+                    properties = androidx.compose.ui.window.DialogProperties(
+                        usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                ) {
+                    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
+                        RustCalcSheet(state, actions)
+                    }
+                }
+            } else if (currentSheet != null && !isAiFullscreen) {
                 ModalBottomSheet(
                     onDismissRequest = { state.activeSheet = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -451,7 +462,7 @@ fun GeminiWorkspaceOverlay(
                             WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions)
                             WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                             WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
-                            WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions)
+                            WorkspaceSheet.RUST_CALC -> Unit
                             WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
                             WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)
                             WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)

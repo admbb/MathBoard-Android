@@ -23,7 +23,7 @@ object RustMathCore {
 
     enum class Operation(val code: Int) {
         VALIDATE(0), VALUE(1), EXPAND(2), DERIVATIVE(3), SECOND(4), ROOTS(5), INTEGRAL(6),
-        LATEX(7), PRIMITIVE(8), TANGENT(9)
+        LATEX(7), PRIMITIVE(8), TANGENT(9), DEGREES(10), EXTREMA(11)
     }
 
     @JvmStatic private external fun nativeCalculate(expr: String, op: Int, a: Double, b: Double): String

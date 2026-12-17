@@ -18,4 +18,14 @@ class GraphCalculationTest {
         }
         assertEquals(-2.0, GraphCalculation.bounds(listOf("-2", "2", "-5", "5")).first(), 0.0)
     }
+    @Test fun viewportZoomKeepsFocusAndPanShiftsRange() {
+        val card = com.mathboard.nativeapp.model.GraphCard(x=0f, y=0f, expressions=listOf("x"),
+            xMin=-10.0, xMax=10.0, yMin=-5.0, yMax=5.0)
+        val zoom = GraphCalculation.transform(card, 0.25, 0.5, 0.0, 0.0, 2.0)
+        assertEquals(-7.5, zoom.xMin, 1e-9)
+        assertEquals(2.5, zoom.xMax, 1e-9)
+        val pan = GraphCalculation.transform(card, 0.5, 0.5, 0.1, 0.0, 1.0)
+        assertEquals(-12.0, pan.xMin, 1e-9)
+        assertEquals(card, GraphCalculation.transform(card, 0.5, 0.5, 0.0, 0.0, Double.NaN))
+    }
 }

@@ -8,7 +8,7 @@ import java.math.MathContext
 
 internal enum class GraphAction(val label: String) {
     VALUE("求值"), EXPAND("展开"), DERIVATIVE("求导"), SECOND("二阶导"), TANGENT("切线"),
-    PRIMITIVE("原函数"), INTEGRAL("定积分"), ROOTS("零点"), CROSS("交点")
+    PRIMITIVE("原函数"), INTEGRAL("定积分"), ROOTS("零点"), CROSS("交点"), EXTREMA("极值")
 }
 
 internal data class GraphResult(val text: String, val latex: String? = null, val curve: String? = null,
@@ -46,8 +46,27 @@ internal object GraphCalculation {
         return bounds
     }
 
-    fun evaluate(card: GraphCard, index: Int, action: GraphAction, lower: String, upper: String): GraphResult {
-        val expr = card.expressions[index]
+    fun effective(expr: String, degrees: Boolean) =
+        if (degrees) calculate(expr, Operation.DEGREES) else expr
+
+    fun transform(card: GraphCard, fx: Double, fy: Double, panX: Double, panY: Double, zoom: Double): GraphCard {
+        if (!zoom.isFinite() || zoom <= 0) return card
+        fun range(lo: Double, hi: Double, focus: Double, pan: Double): Pair<Double, Double> {
+            val span = hi - lo
+            val next = span / zoom
+            val start = lo + focus * (span - next) - pan * next
+            return start to start + next
+        }
+        val (x0,x1) = range(card.xMin,card.xMax,fx,panX)
+        val (y0,y1) = range(card.yMin,card.yMax,fy,panY)
+        if (listOf(x0,x1,y0,y1).any { !it.isFinite() || kotlin.math.abs(it)>1e8 } ||
+            x1-x0 < 1e-7 || y1-y0 < 1e-7) return card
+        return card.copy(xMin=x0,xMax=x1,yMin=y0,yMax=y1)
+    }
+
+    fun evaluate(card: GraphCard, index: Int, action: GraphAction, lower: String, upper: String,
+                 other: Int? = null): GraphResult {
+        val expr = effective(card.expressions[index], card.degrees)
         fun tex(s: String) = calculate(s, Operation.LATEX)
         fun limit(s: String): Double {
             val raw = s.trim()
@@ -77,22 +96,25 @@ internal object GraphCalculation {
                 GraphResult("∫ [${number(a)}, ${number(b)}] $f(x) dx ≈ $value",
                     "\\int_{${number(a)}}^{${number(b)}} \\left(${tex(expr)}\\right)\\,dx \\approx $value")
             }
-            GraphAction.ROOTS, GraphAction.CROSS -> {
+            GraphAction.ROOTS, GraphAction.CROSS, GraphAction.EXTREMA -> {
                 val cross = action == GraphAction.CROSS
+                val xy = action != GraphAction.ROOTS
                 val target = if (cross) {
                     require(card.expressions.size > 1) { "求交点需要至少两条曲线" }
-                    "($expr)-(${card.expressions[(index + 1) % card.expressions.size]})"
+                    val j = other ?: (index + 1) % card.expressions.size
+                    require(j != index && j !in card.hidden) { "请选择另一条可见曲线" }
+                    "($expr)-(${effective(card.expressions[j], card.degrees)})"
                 } else expr
-                val csv = calculate(target, Operation.ROOTS, card.xMin, card.xMax)
+                val csv = calculate(target, if (action == GraphAction.EXTREMA) Operation.EXTREMA else Operation.ROOTS, card.xMin, card.xMax)
                 if (csv.isEmpty()) return GraphResult("在当前 x 范围内未检出${action.label}")
                 val points = csv.split(',').map {
                     val x = it.toDouble()
-                    x to if (cross) calculate(expr, Operation.VALUE, x).toDouble() else 0.0
+                    x to if (xy) calculate(expr, Operation.VALUE, x).toDouble() else 0.0
                 }
                 val values = points.joinToString(", ") { (x, y) ->
-                    if (cross) "(${number(x)}, ${number(y)})" else number(x)
+                    if (xy) "(${number(x)}, ${number(y)})" else number(x)
                 }
-                val label = if (cross) "(x, y)" else "x"
+                val label = if (xy) "(x, y)" else "x"
                 GraphResult("$label ≈ $values", "$label \\approx $values", markers = points)
             }
         }

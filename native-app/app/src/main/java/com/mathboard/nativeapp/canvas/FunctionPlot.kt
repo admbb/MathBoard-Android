@@ -6,6 +6,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import com.mathboard.nativeapp.model.GraphCard
+import com.mathboard.nativeapp.math.GraphCalculation
+import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.rust.RustMathCore
 import kotlin.math.abs
 import kotlin.math.floor
@@ -20,7 +22,7 @@ internal object FunctionPlot {
     private val cache = object : LinkedHashMap<String, DoubleArray>(CACHE_LIMIT, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DoubleArray>?) = size > CACHE_LIMIT
     }
-    private val colors = intArrayOf(0xFF2563EB.toInt(), 0xFFDC2626.toInt(), 0xFF059669.toInt(), 0xFFD97706.toInt(), 0xFF9333EA.toInt(), 0xFF0891B2.toInt())
+    val colors = intArrayOf(0xFF2563EB.toInt(), 0xFFDC2626.toInt(), 0xFF059669.toInt(), 0xFFD97706.toInt(), 0xFF9333EA.toInt(), 0xFF0891B2.toInt())
     private fun paint(color: Int, width: Float = 0f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         if (width > 0) {
@@ -42,10 +44,40 @@ internal object FunctionPlot {
     private fun number(v: Double) =
         java.math.BigDecimal.valueOf(v).round(java.math.MathContext(6)).stripTrailingZeros().toPlainString()
 
+    private val formulas = android.util.LruCache<String, String>(96)
+
+    fun formula(expr: String, index: Int): String {
+        val tex = formulas.get(expr) ?: runCatching {
+            RustMathCore.calculate(expr, RustMathCore.Operation.LATEX)
+        }.getOrNull()?.also { formulas.put(expr, it) } ?: expr
+        return "${'f' + index}(x) = $tex"
+    }
+
+    fun drawMath(canvas: Canvas, tex: String, rect: RectF, size: Float, color: Int) {
+        val ink = paint(color)
+        val (w,h) = NativeMathRenderer.measureFormula(tex, size, ink)
+        val scale = min(1f, min(rect.width()/w, rect.height()/h))
+        if (scale <= 0f) return
+        canvas.save()
+        canvas.translate(rect.left, rect.centerY() - (h - .28f * size) * scale / 2)
+        canvas.scale(scale, scale)
+        NativeMathRenderer.drawFormula(canvas, tex, 0f, 0f, size, ink)
+        canvas.restore()
+    }
+
+    private fun unit(g: GraphCard) = min(14f, min(g.width / 28, g.height / 16))
+    private fun visible(g: GraphCard) = g.expressions.indices.filterNot { it in g.hidden }
+    fun plotRect(g: GraphCard): RectF {
+        val u = unit(g)
+        return RectF(3.6f*u, 1.2f*u, g.width-1.5f*u,
+            g.height - (if (visible(g).size > 3) 8.6f else 5.2f)*u)
+    }
+
     fun sample(expr: String, g: GraphCard): DoubleArray? {
-        val key = "$expr|${g.xMin}|${g.xMax}"
+        val key = "${g.degrees}|$expr|${g.xMin}|${g.xMax}"
         synchronized(cache) { cache[key]?.let { return it } }
-        val result = RustMathCore.sampleCurve(expr, g.xMin, g.xMax, SAMPLE_COUNT) ?: return null
+        val input = runCatching { GraphCalculation.effective(expr, g.degrees) }.getOrNull() ?: return null
+        val result = RustMathCore.sampleCurve(input, g.xMin, g.xMax, SAMPLE_COUNT) ?: return null
         synchronized(cache) { cache[key] = result }
         return result
     }
@@ -62,10 +94,10 @@ internal object FunctionPlot {
         val grid = paint(if (dark) 0xFF384458.toInt() else 0xFFE1E7EF.toInt(), 1f)
         canvas.drawRoundRect(rect, 14f, 14f, grid)
         val label = paint(if (dark) 0xFFD8E1F0.toInt() else 0xFF475569.toInt()).apply {
-            textSize = min(14f, min(g.width / 28, g.height / 16))
+            textSize = unit(g)
         }
         val unit = label.textSize
-        val plot = RectF(3.6f * unit, 2.9f * unit, g.width - 1.5f * unit, g.height - 2f * unit)
+        val plot = plotRect(g)
         fun px(x: Double) = plot.left + ((x - g.xMin) / dx).toFloat() * plot.width()
         fun py(y: Double) = plot.bottom - ((y - g.yMin) / dy).toFloat() * plot.height()
         label.textAlign = Paint.Align.CENTER
@@ -88,18 +120,20 @@ internal object FunctionPlot {
             canvas.drawText("y", px(0.0) - .4f * unit, plot.top + unit, label)
         }
         label.textAlign = Paint.Align.LEFT
-        val slot = (g.width - 2 * unit) / g.expressions.size.coerceAtLeast(1)
+        val indices = visible(g)
+        val columns = indices.size.coerceIn(1,3)
+        val slot = (g.width - 2 * unit) / columns
         var visible = false
-        g.expressions.forEachIndexed { index, expr ->
-            val color = colors[index % colors.size]
+        indices.forEachIndexed { position, index ->
+            val expr = g.expressions[index]
+            val color = g.colors.getOrNull(index) ?: colors[index % colors.size]
             val line = paint(color, 2.6f)
-            val start = unit + index * slot
-            canvas.drawLine(start, 1.45f * unit, start + unit, 1.45f * unit, line)
-            val text = "y = $expr"
-            val length = label.breakText(text, true, (slot - 3f * unit).coerceAtLeast(0f), null)
-            val legend = if (length < text.length) text.take(length) + "…" else text
-            canvas.drawText(legend, start + 1.4f * unit, 1.8f * unit, label)
-
+            val start = unit + position % columns * slot
+            val center = plot.bottom + (3.45f + position / columns * 3.4f) * unit
+            canvas.drawLine(start, center, start + unit, center, line)
+            drawMath(canvas, formula(expr,index),
+                RectF(start + 1.45f*unit, center - 1.65f*unit, start + slot - .4f*unit, center + 1.65f*unit),
+                unit * 1.35f, label.color)
             val values = sample(expr, g) ?: return@forEachIndexed
             val path = Path()
             var previous = Float.NaN
@@ -133,7 +167,7 @@ internal object FunctionPlot {
             val sy = py(y)
             canvas.drawCircle(sx, sy, unit * .45f, ring)
             canvas.drawCircle(sx, sy, unit * .31f, dot)
-            if (g.markers.size > 8) continue
+            if (occupied.size >= 12) continue
             val text = "(${number(x)}, ${number(y)})"
             val w = label.measureText(text) + unit
             if (w > plot.width()) continue
@@ -145,7 +179,7 @@ internal object FunctionPlot {
             canvas.drawRoundRect(bounds, 6f, 6f, ring)
             canvas.drawText(text, left + unit * .5f, top + unit * 1.1f, label)
         }
-        if (!visible) canvas.drawText("当前范围未见曲线，请调整坐标范围", plot.left + unit, plot.centerY() - unit, label)
+        if (!visible) canvas.drawText(if (indices.isEmpty()) "所有曲线已隐藏" else "当前范围未见曲线，请调整坐标范围", plot.left + unit, plot.centerY() - unit, label)
         canvas.restore()
     }
 }

@@ -217,6 +217,73 @@ fn render_polynomial(coeff: &[f64]) -> Result<String, String> {
     Ok(if s.is_empty() { "0".to_string() } else { s })
 }
 
+// Lower degree mode once, so sampling, differentiation and roots share the same semantics.
+fn degrees(e: Expr) -> Expr {
+    use Expr::*;
+    let scale = |u: Expr, inverse: bool| {
+        let pi = Var("pi".into());
+        let n = Num(180.);
+        let (l, r) = if inverse { (n, pi) } else { (pi, n) };
+        Bin(
+            '*',
+            Box::new(u),
+            Box::new(Bin('/', Box::new(l), Box::new(r))),
+        )
+    };
+    match e {
+        Call(f, u) => {
+            let u = degrees(*u);
+            match f.as_str() {
+                "sin" | "cos" | "tan" => Call(f, Box::new(scale(u, false))),
+                "asin" | "acos" | "atan" => scale(Call(f, Box::new(u)), true),
+                _ => Call(f, Box::new(u)),
+            }
+        }
+        Neg(u) => Neg(Box::new(degrees(*u))),
+        Bin(op, l, r) => Bin(op, Box::new(degrees(*l)), Box::new(degrees(*r))),
+        other => other,
+    }
+}
+
+fn extrema(ast: &Expr, a: f64, b: f64) -> Result<Vec<f64>, String> {
+    let derivative = simplify_math(&diff_raw(ast, "x"));
+    let mut points = roots_in(&derivative, a, b).unwrap_or_default();
+    // At a cusp the derivative may be undefined. Include roots of the arguments of |u|.
+    fn cusps(e: &Expr, a: f64, b: f64, points: &mut Vec<f64>) {
+        match e {
+            Expr::Call(f, u) => {
+                if f == "abs" {
+                    points.extend(roots_in(u, a, b).unwrap_or_default());
+                }
+                cusps(u, a, b, points);
+            }
+            Expr::Bin(_, l, r) => {
+                cusps(l, a, b, points);
+                cusps(r, a, b, points);
+            }
+            Expr::Neg(u) => cusps(u, a, b, points),
+            _ => {}
+        }
+    }
+    cusps(ast, a, b, &mut points);
+    points.sort_by(f64::total_cmp);
+    points.dedup_by(|x, y| (*x - *y).abs() < (b - a) * 1e-9);
+    points.retain(|&x| {
+        let h = ((b - a) * 1e-5).min((x - a).min(b - x) * 0.5);
+        if h <= 0. {
+            return false;
+        }
+        let y = eval_math(ast, x);
+        let l = eval_math(ast, x - h) - y;
+        let r = eval_math(ast, x + h) - y;
+        y.is_finite()
+            && l.is_finite()
+            && r.is_finite()
+            && ((l > 0. && r > 0.) || (l < 0. && r < 0.))
+    });
+    Ok(points)
+}
+
 fn latex(e: &Expr) -> String {
     use Expr::*;
     let wrapped = |t: &Expr| format!("\\left({}\\right)", latex(t));
@@ -245,6 +312,16 @@ fn latex(e: &Expr) -> String {
                     wrapped(l)
                 };
                 format!("{base}^{{{}}}", latex(r))
+            }
+            '*' if matches!(**l, Num(_))
+                && matches!(**r, Var(_) | Call(_, _) | Bin('+' | '-', _, _)) =>
+            {
+                format!("{}{}", factor(l), factor(r))
+            }
+            '*' if matches!(**l, Num(_))
+                && matches!(&**r, Bin('^',base,_) if matches!(**base,Var(_))) =>
+            {
+                format!("{}{}", factor(l), factor(r))
             }
             '*' => format!("{} \\cdot {}", factor(l), factor(r)),
             '-' => format!("{} - {}", latex(l), factor(r)),
@@ -298,6 +375,12 @@ pub(super) fn calculate(raw: &str, op: i32, a: f64, b: f64) -> Result<String, St
             }
             render_polynomial(&[y - slope * a, slope])
         }
+        10 => Ok(format_expr(&degrees(ast))),
+        11 => Ok(extrema(&ast, a, b)?
+            .into_iter()
+            .map(format_num)
+            .collect::<Vec<_>>()
+            .join(",")),
         _ => Err("未知计算类型".into()),
     }
 }
@@ -344,6 +427,29 @@ mod tests {
         assert!(roots("1/(x-0.12)").is_empty());
         assert!(roots("0.000000001").is_empty());
         assert!((roots("(x-0.12)^2")[0] - 0.12).abs() < 1e-8);
+    }
+    #[test]
+    fn graph_analysis() {
+        let deg = |s| calculate(s, 10, 0., 0.).unwrap();
+        assert_eq!(calculate(&deg("sin(x)"), 1, 90., 0.).unwrap(), "1");
+        assert!(
+            (calculate(&deg("asin(sin(x))"), 1, 30., 0.)
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+                - 30.)
+                .abs()
+                < 1e-9
+        );
+        for (f, expected) in [
+            ("x^3-3x", "-1,1"),
+            ("x^3", ""),
+            ("1/x", ""),
+            ("abs(x)", "0"),
+        ] {
+            assert_eq!(calculate(f, 11, -3., 3.).unwrap(), expected, "{f}");
+        }
+        assert_eq!(calculate("2x^2-3x", 7, 0., 0.).unwrap(), "2x^{2} - 3x");
     }
     #[test]
     fn output() {
