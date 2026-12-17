@@ -43,9 +43,9 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
 
     fun run() {
         val ctx = runner.targetContext
-        val output = ImageReader.newInstance(1280, 2120, PixelFormat.RGBA_8888, 3)
+        val output = ImageReader.newInstance(2120, 1280, PixelFormat.RGBA_8888, 3)
         val display = ctx.getSystemService(DisplayManager::class.java).createVirtualDisplay(
-            "MathBoard UI test", 1280, 2120, 320, output.surface,
+            "MathBoard UI test", 2120, 1280, 320, output.surface,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
         try {
             for (tool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER, ToolType.LASER, ToolType.ARROW, null)) {
