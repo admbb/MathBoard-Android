@@ -43,6 +43,8 @@ enum class WorkspaceSheet {
 }
 
 class GeminiWorkspaceState {
+    var topLeftBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var topRightBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var design by mutableStateOf(com.mathboard.nativeapp.model.NotebookDesign())
     var importingArt by mutableStateOf(false)
     var pagePull by mutableIntStateOf(0)

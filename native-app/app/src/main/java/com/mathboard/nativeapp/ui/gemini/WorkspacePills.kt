@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -40,7 +42,8 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val compact = maxWidth < 460.dp
         val button = Modifier.size(if (compact) 32.dp else 38.dp)
-        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = maxWidth - if (compact) 144.dp else 210.dp)) {
+        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = maxWidth - if (compact) 144.dp else 210.dp)
+            .onGloballyPositioned { state.topLeftBounds = it.boundsInRoot() }) {
             IconButton({ state.showBookshelfDrawer = true }, button) {
                 Icon(Icons.AutoMirrored.Rounded.MenuBook, "书架", Modifier.size(21.dp))
             }
@@ -75,7 +78,7 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 }
             }
         }
-        WorkspacePill(Modifier.align(Alignment.CenterEnd)) {
+        WorkspacePill(Modifier.align(Alignment.CenterEnd).onGloballyPositioned { state.topRightBounds = it.boundsInRoot() }) {
             @Composable
             fun action(title: String, selected: Boolean, click: () -> Unit, icon: @Composable () -> Unit) {
                 IconButton(click, button.clip(CircleShape)

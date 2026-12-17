@@ -68,7 +68,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
 
     BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()
         .then(if (state.hideStatusBar) Modifier else Modifier.statusBarsPadding())
-        .padding(top = 64.dp, start = 10.dp, end = 10.dp, bottom = 10.dp)
+        .padding(top = if (edge == DockEdge.TOP) 10.dp else 64.dp, start = 10.dp, end = 10.dp, bottom = 10.dp)
         .onGloballyPositioned { origin = it.positionInRoot() }) {
         val vertical = edge == DockEdge.LEFT || edge == DockEdge.RIGHT
         val scroll = rememberScrollState()
@@ -84,6 +84,11 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
         val span = maxOf(leftSpace, rightSpace).takeIf { it >= 18 * gap }?.coerceAtMost(screen) ?: screen
         val start = if (rightSpace > leftSpace) screen - span else 0f
         val end = start + span
+        val topStart = maxOf(start, (state.topLeftBounds?.right ?: origin.x) - origin.x + gap).coerceAtMost(end)
+        val topEnd = minOf(end, (state.topRightBounds?.left ?: (origin.x + screen)) - origin.x - gap).coerceAtLeast(topStart)
+        val dockStart = if (edge == DockEdge.TOP) topStart else start
+        val dockEnd = if (edge == DockEdge.TOP) topEnd else end
+        val dockSpan = (dockEnd - dockStart).coerceAtLeast(0f)
         val activeInk = Color(state.activeColor)
         val pagerWidth = maxOf(pagerSize.width.toFloat(), 16 * gap)
         val pagerHeight = maxOf(pagerSize.height.toFloat(), 4 * gap)
@@ -105,7 +110,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
             DockEdge.LEFT -> Offset(start, (railHeight - dh) / 2)
             DockEdge.RIGHT -> Offset(end - w, (railHeight - dh) / 2)
             DockEdge.TOP, DockEdge.BOTTOM ->
-                Offset(minOf(start + (span - w) / 2, end - reserve - w),
+                Offset(minOf(dockStart + (dockSpan - w) / 2, dockEnd - reserve - w),
                     if (edge == DockEdge.TOP) 0f else h - dh)
         }
         val point = drag
@@ -127,7 +132,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
         }
 
         val dockModifier = Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
-            .sizeIn(maxWidth = with(density) { (span - reserve).coerceAtLeast(0f).toDp() },
+            .sizeIn(maxWidth = with(density) { (dockSpan - reserve).coerceAtLeast(0f).toDp() },
                 maxHeight = with(density) { railHeight.toDp() }).onSizeChanged { dockSize = it }
         Surface(modifier = dockModifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
             shadowElevation = if (point != null) 12.dp else 6.dp,
