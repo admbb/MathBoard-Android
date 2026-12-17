@@ -4,13 +4,13 @@ import com.mathboard.nativeapp.model.*
 import kotlin.math.sqrt
 
 /** Clip centerline segments against a circular eraser in document coordinates. */
-internal class InkEraser(val x: Float, val y: Float, val radius: Float) {
+internal class InkEraser(val x: Float, val y: Float, val radius: Float, private val page: PageBoundary? = null) {
     private val r2 = radius.toDouble() * radius
 
     private fun inside(p: StrokePoint): Boolean {
         val dx = (p.x - x).toDouble()
         val dy = (p.y - y).toDouble()
-        return dx * dx + dy * dy < r2
+        return dx * dx + dy * dy < r2 && page?.contains(p.x,p.y) != false
     }
 
     // Return the part of AB inside the circle as parameters on [0,1].
@@ -30,7 +30,8 @@ internal class InkEraser(val x: Float, val y: Float, val radius: Float) {
         val half = sqrt(discriminant) / len2
         val start = (center - half).toFloat().coerceAtLeast(0f)
         val end = (center + half).toFloat().coerceAtMost(1f)
-        return if (start < end) start to end else null
+        if (start >= end) return null
+        return if (page == null) start to end else page.intersect(a, b, start, end)
     }
 
     private fun interpolate(a: StrokePoint, b: StrokePoint, t: Float) = StrokePoint(

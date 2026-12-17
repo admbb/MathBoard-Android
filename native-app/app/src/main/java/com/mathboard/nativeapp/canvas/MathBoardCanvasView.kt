@@ -135,6 +135,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var hasFittedOnce: Boolean = false
 
     // Active stroke / lasso / drag state
+    private val pageBoundary get() = if (doc.mode == CanvasMode.A4_PAGED) a4Boundary else null
+    private fun onPaper(x: Float, y: Float) = pageBoundary?.contains(x, y) != false
+    private var contactPage: NotePage? = null
+    private var outsideDown = false
+    private var strokeEndedAtEdge = false
+    private var eraserChanged = false
     private var activeStroke: InkStroke? = null
     private var activeStrokeSnapped: Boolean = false
     private var holdAnchorX: Float = 0f
@@ -144,6 +150,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (!autoStraightenLine || activeStrokeSnapped) return@Runnable
         if (st.tool != ToolType.PEN && st.tool != ToolType.PENCIL) return@Runnable
         val recognized = SmartShapeRecognizer.recognize(st.points) ?: return@Runnable
+        if (recognized.points.any { !onPaper(it.x,it.y) }) return@Runnable
         st.points.clear()
         st.points.addAll(recognized.points)
         activeStrokeSnapped = true
@@ -209,7 +216,38 @@ class MathBoardCanvasView @JvmOverloads constructor(
         isFocusableInTouchMode = true
     }
 
+    private fun resetContact() {
+        removeCallbacks(holdSnapRunnable)
+        contactPage = null
+        outsideDown = false
+        activeStroke = null
+        activeStrokeSnapped = false
+        predictedPoint = null
+        strokeEndedAtEdge = false
+        isPanning = false
+        isPinching = false
+        isSideButtonErasing = false
+        erasingNow = false
+        eraserChanged = false
+        pendingTapVideo = null
+        laserDown = false
+        laserTrail.clear()
+        if (palmRejection.isStylusDown) {
+            palmRejection.onStylusTouchState(MotionEvent.ACTION_CANCEL, android.os.SystemClock.uptimeMillis())
+        }
+    }
+
+    fun changeMode(mode: CanvasMode) {
+        if (doc.mode == mode) return
+        resetContact()
+        clearSelection()
+        doc.mode = mode
+        if (mode == CanvasMode.A4_PAGED) fitPageToView()
+        invalidate()
+    }
+
     fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
+        resetContact()
         doc = document
         pdfBgBitmap = pdfBitmap
         clearSelection()
@@ -262,9 +300,21 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun scaleSelection(factor: Float) {
-        if (!hasSelection()) return
+        if (!hasSelection() || !factor.isFinite() || factor <= 0f) return
         val page = doc.currentPage()
         val anchor = selectionBounds ?: return
+        // A stroke group scales from the upper left. Reject a resize that would
+        // send any previously visible stroke completely off the page.
+        if (pageBoundary != null && selectedStrokeIds.isNotEmpty()) {
+            for (stroke in page.strokes) {
+                if (stroke.id !in selectedStrokeIds) continue
+                val points = stroke.points.mapTo(mutableListOf()) { p ->
+                    p.copy(x = anchor.left + (p.x - anchor.left) * factor,
+                        y = anchor.top + (p.y - anchor.top) * factor)
+                }
+                if (stroke.isVisibleOnPage() && !stroke.copy(points = points).isVisibleOnPage()) return
+            }
+        }
         if (selectedStrokeIds.isNotEmpty()) {
             if (!isResizingSelection || !transformSaved) pushUndoSnapshot(page)
             transformSaved = true
@@ -346,12 +396,23 @@ class MathBoardCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    private fun InkStroke.isVisibleOnPage(): Boolean =
+        if (tool.isGeometry) outlines().any { visiblePath(it) } else visiblePath(points)
+
+    private fun visibleInk(stroke: InkStroke) = visiblePath(stroke.points)
+
+    private fun visiblePath(points: List<StrokePoint>): Boolean {
+        val bounds = pageBoundary ?: return true
+        if (points.any { bounds.contains(it.x, it.y) }) return true
+        return (1 until points.size).any { bounds.intersect(points[it-1], points[it], 0f, 1f) != null }
+    }
+
     fun getSelectedOrRecentStrokes(): List<InkStroke> {
         val page = doc.currentPage()
         if (selectedStrokeIds.isNotEmpty()) {
             return page.strokes.filter { it.id in selectedStrokeIds }
         }
-        return page.strokes.filter { it.tool == ToolType.PEN || it.tool == ToolType.PENCIL }
+        return page.strokes.filter { (it.tool == ToolType.PEN || it.tool == ToolType.PENCIL) && visibleInk(it) }
     }
 
     private fun computeStrokesBounds(strokes: List<InkStroke>): RectF? {
@@ -374,8 +435,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val page = doc.currentPage()
         val targets = getSelectedOrRecentStrokes()
         val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
-        val targetX = targetBounds?.left ?: 100f
-        val targetY = targetBounds?.top ?: 140f
+        val targetX = insertX(targetBounds?.left ?: 100f)
+        val targetY = insertY(targetBounds?.top ?: 140f)
         if (targets.isNotEmpty()) {
             val targetIds = targets.map { it.id }.toHashSet()
             pushUndoSnapshot(page)
@@ -386,12 +447,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
+    // Leave room for at least the first glyph when placing OCR output near the paper edge.
+    private fun insertX(x: Float) = if (pageBoundary == null) x else x.coerceIn(0f, A4_WIDTH - 80f)
+    private fun insertY(y: Float) = if (pageBoundary == null) y else y.coerceIn(0f, A4_HEIGHT - 80f)
+
     fun insertTextNearStrokes(text: String) {
         val page = doc.currentPage()
         val targets = getSelectedOrRecentStrokes()
         val b = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
-        val targetX = b?.left ?: 100f
-        val targetY = if (b != null) b.bottom + 24f else 140f
+        val targetX = insertX(b?.left ?: 100f)
+        val targetY = insertY(if (b != null) b.bottom + 24f else 140f)
         page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
         notifyHistoryAndSave()
     }
@@ -400,8 +465,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val page = doc.currentPage()
         val targets = getSelectedOrRecentStrokes()
         val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
-        val targetX = targetBounds?.left ?: 120f
-        val targetY = targetBounds?.top ?: 160f
+        val targetX = insertX(targetBounds?.left ?: 120f)
+        val targetY = insertY(targetBounds?.top ?: 160f)
         if (targets.isNotEmpty()) {
             val targetIds = targets.map { it.id }.toHashSet()
             pushUndoSnapshot(page)
@@ -437,8 +502,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (!hasSelection()) return
         val page = doc.currentPage()
         pushUndoSnapshot(page)
-        val dx = 32f
-        val dy = 32f
+        val (dx, dy) = selectionDelta(32f, 32f).let { (x, y) ->
+            if (x != 0f || y != 0f) x to y else selectionDelta(-32f, -32f)
+        }
         val newStrokes = page.strokes.filter { it.id in selectedStrokeIds }.map { s ->
             s.copy(id = UUID.randomUUID().toString(), points = s.points.map { it.copy(x = it.x + dx, y = it.y + dy) }.toMutableList())
         }
@@ -487,9 +553,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun clearPageHandwriting(): Boolean {
         val page = doc.currentPage()
-        if (page.strokes.none { it.tool.isHandwriting }) return false
+        if (page.strokes.none { it.tool.isHandwriting && visibleInk(it) }) return false
         pushUndoSnapshot(page)
-        page.strokes.removeAll { it.tool.isHandwriting }
+        page.strokes.removeAll { it.tool.isHandwriting && visibleInk(it) }
         clearSelection()
         notifyHistoryAndSave()
         return true
@@ -504,8 +570,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun addTextCard(worldX: Float, worldY: Float, text: String) {
+        if (!onPaper(worldX, worldY)) return
         val page = doc.currentPage()
-        page.texts.add(TextCard(x = worldX, y = worldY, text = text, color = activeColor))
+        page.texts.add(TextCard(x = insertX(worldX), y = insertY(worldY), text = text, color = activeColor))
         listener?.onDocumentMutated()
         invalidate()
     }
@@ -515,13 +582,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun saveGraph(card: GraphCard) {
         val graphs = doc.currentPage().graphs
         val index = graphs.indexOfFirst { it.id == card.id }
-        if (index >= 0) graphs[index] = card else graphs.add(card)
+        if (index >= 0) graphs[index] = card
+        else if (onPaper(card.x, card.y)) graphs.add(card) else return
         recomputeSelectionBounds()
         listener?.onDocumentMutated()
         invalidate()
     }
 
     fun addVideoCard(card: VideoCard) {
+        if (!onPaper(card.x, card.y)) return
         doc.currentPage().videos.add(card)
         listener?.onDocumentMutated()
         invalidate()
@@ -589,7 +658,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val strokes: List<InkStroke> = when {
             selectedStrokeIds.isNotEmpty() -> page.strokes.filter { it.id in selectedStrokeIds }
             hasSelection() -> return exportSelectionOrPageBitmap()
-            else -> page.strokes.filter { it.tool == ToolType.PEN || it.tool == ToolType.PENCIL }
+            else -> getSelectedOrRecentStrokes()
         }
         if (strokes.isEmpty()) return exportSelectionOrPageBitmap()
 
@@ -605,6 +674,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 if (pt.x + halfW > maxX) maxX = pt.x + halfW
                 if (pt.y + halfW > maxY) maxY = pt.y + halfW
             }
+        }
+        if (pageBoundary != null) {
+            minX = max(0f, minX)
+            minY = max(0f, minY)
+            maxX = min(A4_WIDTH, maxX)
+            maxY = min(A4_HEIGHT, maxY)
         }
         if (!minX.isFinite() || maxX <= minX || maxY <= minY) return exportSelectionOrPageBitmap()
 
@@ -641,6 +716,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         val offX = padX - minX * scale
         val offY = padY - minY * scale
+        if (pageBoundary != null) c.clipRect(offX, offY, offX + A4_WIDTH * scale, offY + A4_HEIGHT * scale)
         val path = Path()
         for (s in strokes) {
             val pts = s.points
@@ -702,14 +778,28 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
         // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
-        if (action == MotionEvent.ACTION_DOWN) listener?.onCanvasContact()
+        if (action == MotionEvent.ACTION_DOWN) {
+            listener?.onCanvasContact()
+            contactPage = doc.currentPage()
+            outsideDown = false
+            strokeEndedAtEdge = false
+            eraserChanged = false
+        } else if (contactPage !== doc.currentPage()) {
+            resetContact()
+            return true
+        }
         val primaryTool = event.getToolType(0)
 
         // 1. Two-finger pinch-zoom & pan
         if (event.pointerCount >= 2 && primaryTool == MotionEvent.TOOL_TYPE_FINGER) {
+            removeCallbacks(holdSnapRunnable)
             activeStroke = null
             predictedPoint = null
+            isPanning = false
+            invalidate()
             lassoPathPoints.clear()
+            if (eraserChanged) notifyHistoryAndSave()
+            eraserChanged = false
             if (isDraggingSelection || isResizingSelection) notifyHistoryAndSave()
             isDraggingSelection = false
             isResizingSelection = false
@@ -764,11 +854,23 @@ class MathBoardCanvasView @JvmOverloads constructor(
             return true
         }
 
+        // A gesture that started on the desk never becomes ink or an insertion on re-entry.
+        // A selected resize handle can project beyond the page.
+        if (action == MotionEvent.ACTION_DOWN) {
+            val start = screenToWorld(event.x, event.y, 0.5f, 0f)
+            outsideDown = !onPaper(start.x, start.y) && effectiveTool != ToolType.ERASER &&
+                !(effectiveTool == ToolType.LASSO && isNearResizeHandle(start.x, start.y))
+        }
+        if (outsideDown) {
+            if (!isStylus) handleSingleFingerPan(event)
+            return true
+        }
+
         // 3. Text insert tool
         if (effectiveTool == ToolType.TEXT) {
             if (action == MotionEvent.ACTION_UP) {
                 val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
-                listener?.onRequestTextInsert(wp.x, wp.y)
+                if (onPaper(wp.x, wp.y)) listener?.onRequestTextInsert(wp.x, wp.y)
             }
             return true
         }
@@ -786,9 +888,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 hoverVisible = false
                 if (hasSelection()) clearSelection()
                 isSideButtonErasing = sideErase
-                val page = doc.currentPage()
                 if (effectiveTool == ToolType.ERASER) {
-                    pushUndoSnapshot(page)
                     eraseAtScreenPoint(event.x, event.y)
                     invalidate()
                     return true
@@ -830,26 +930,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     return true
                 }
                 val stroke = activeStroke ?: return true
-                if (activeStrokeSnapped) {
-                    return true
-                }
-                if (stroke.tool.isGeometry || (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) {
-                    val endPt = screenToWorld(event.x, event.y, 0.5f, 0f)
-                    if (stroke.points.size == 1) stroke.points.add(endPt) else stroke.points[1] = endPt
+                if (activeStrokeSnapped || strokeEndedAtEdge) return true
+                val cur = recordSamples(stroke, event)
+                if (strokeEndedAtEdge || stroke.tool.isGeometry ||
+                    (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) {
                     invalidate()
                     return true
                 }
-                for (h in 0 until event.historySize) {
-                    val hp = screenToWorld(
-                        event.getHistoricalX(0, h),
-                        event.getHistoricalY(0, h),
-                        event.getHistoricalPressure(0, h),
-                        event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h)
-                    )
-                    appendIfMoved(stroke, hp)
-                }
-                val cur = screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
-                appendIfMoved(stroke, cur)
 
                 // Hold-to-Snap 360ms stationary detection for Circle/Ellipse/Triangle/Rectangle/Line
                 if (stroke.tool != ToolType.HIGHLIGHTER && autoStraightenLine && stroke.points.size >= 8) {
@@ -886,7 +973,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     eraseAtScreenPoint(event.x, event.y)
                     isSideButtonErasing = false
                     erasingNow = false
-                    notifyHistoryAndSave()
+                    if (eraserChanged) notifyHistoryAndSave() else invalidate()
+                    eraserChanged = false
                     return true
                 }
                 var stroke = activeStroke
@@ -895,19 +983,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 activeStrokeSnapped = false
                 predictedPoint = null
                 if (stroke != null && stroke.points.isNotEmpty()) {
-                    if (!wasSnapped && (stroke.tool.isGeometry ||
-                            (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight))) {
-                        val end = screenToWorld(event.x, event.y, 0.5f, 0f)
-                        if (stroke.points.size > 1) stroke.points[1] = end
-                        else if (end.x != stroke.points[0].x || end.y != stroke.points[0].y) stroke.points.add(end)
-                    }
+                    if (!wasSnapped && !strokeEndedAtEdge) recordSamples(stroke, event)
                     // Rust zero-GC stroke smoothing for Pen (keep raw tilt & micro-grain points for Pencil!)
                     if (!wasSnapped && stroke.tool == ToolType.PEN && stroke.points.size >= 3) {
                         val fitted = RustMathCore.smoothStroke(
                             stroke.points,
                             autoStraightenLine
                         )
-                        stroke = stroke.copy(points = fitted.toMutableList())
+                        if (fitted.all { onPaper(it.x, it.y) }) stroke = stroke.copy(points = fitted.toMutableList())
                     }
                     val page = doc.currentPage()
                     pushUndoSnapshot(page)
@@ -924,6 +1007,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 predictedPoint = null
                 isSideButtonErasing = false
                 erasingNow = false
+                if (eraserChanged) notifyHistoryAndSave()
+                eraserChanged = false
                 invalidate()
                 return true
             }
@@ -1006,6 +1091,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                     invalidate()
+                    return
+                }
+                if (!onPaper(wp.x, wp.y)) {
+                    clearSelection()
+                    handleSingleFingerPan(event)
                     return
                 }
                 val b = selectionBounds
@@ -1156,7 +1246,41 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     }
 
-    private fun moveSelectionBy(dx: Float, dy: Float) {
+    private fun selectionDelta(dx: Float, dy: Float): Pair<Float, Float> {
+        val page = pageBoundary ?: return dx to dy
+        val b = selectionBounds ?: return dx to dy
+        // Selection decoration adds 10 world units on every side.
+        val shiftX = page.translation(dx, b.left + 10f, b.right - 10f, page.width)
+        val shiftY = page.translation(dy, b.top + 10f, b.bottom - 10f, page.height)
+        if (b.width() <= page.width + 20f && b.height() <= page.height + 20f) return shiftX to shiftY
+
+        // An oversized group may span both page edges. Keep each member reachable.
+        val content = doc.currentPage()
+        fun misses(x: Float, y: Float, w: Float, h: Float) =
+            x + shiftX >= page.width || y + shiftY >= page.height || x + shiftX + w <= 0 || y + shiftY + h <= 0
+        if (content.images.any { it.id in selectedImageIds && misses(it.x,it.y,it.width,it.height) } ||
+            content.videos.any { it.id in selectedVideoIds && misses(it.x,it.y,it.width,it.height) } ||
+            content.graphs.any { it.id in selectedGraphIds && misses(it.x,it.y,it.width,it.height) }) return 0f to 0f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (item in content.formulas) if (item.id in selectedFormulaIds) {
+            val (w,h) = NativeMathRenderer.measureFormula(item.latex, item.fontSize, paint)
+            if (misses(item.x,item.y,w+44f,h+30f)) return 0f to 0f
+        }
+        for (item in content.texts) if (item.id in selectedTextIds) {
+            paint.textSize = item.fontSize
+            val lines = item.text.lines()
+            if (misses(item.x,item.y,lines.maxOf { paint.measureText(it) },lines.size*item.fontSize*1.35f)) return 0f to 0f
+        }
+        for (stroke in content.strokes) if (stroke.id in selectedStrokeIds) {
+            val shifted = stroke.points.mapTo(mutableListOf()) { it.copy(x=it.x+shiftX,y=it.y+shiftY) }
+            if (!stroke.copy(points=shifted).isVisibleOnPage()) return 0f to 0f
+        }
+        return shiftX to shiftY
+    }
+
+    private fun moveSelectionBy(requestX: Float, requestY: Float) {
+        val (dx, dy) = selectionDelta(requestX, requestY)
+        if (dx == 0f && dy == 0f) return
         val page = doc.currentPage()
         if (!transformSaved && selectedStrokeIds.isNotEmpty()) {
             pushUndoSnapshot(page)
@@ -1176,8 +1300,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectionBounds?.offset(dx, dy)
     }
 
-    private fun addLassoPoint(p: StrokePoint) {
+    private fun addLassoPoint(sample: StrokePoint) {
         val last = lassoPathPoints.lastOrNull() ?: return
+        val p = pageBoundary?.exit(lassoPathPoints.first(), sample) ?: sample
         if (lassoMode == LassoMode.RECTANGLE) {
             if (lassoPathPoints.size == 1) lassoPathPoints.add(p) else lassoPathPoints[1] = p
         } else if (hypot(last.x - p.x, last.y - p.y) * zoom >= 2f) lassoPathPoints.add(p)
@@ -1280,7 +1405,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 listener?.onZoomChanged((zoom * 100f).toInt())
                 invalidate()
             }
-            MotionEvent.ACTION_POINTER_UP -> isPinching = false
+            // Consume the remaining finger through UP, especially with text and eraser selected.
+            MotionEvent.ACTION_POINTER_UP -> isPinching = true
+            MotionEvent.ACTION_CANCEL -> isPinching = false
         }
     }
 
@@ -1288,6 +1415,31 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val p = if (activeTool == ToolType.PEN) 0.5f + (pressure - 0.5f) * penPressureSensitivity else pressure
         return StrokePoint((sx - offsetX) / zoom, (sy - offsetY) / zoom, p.coerceIn(0.08f, 1f),
             if (activeTool == ToolType.PENCIL && !pencilTiltShading) 0f else tilt)
+    }
+
+    // Process batched samples in order, even on UP. After the first exit the visible
+    // segment stays in preview until UP commits it once. CANCEL can still discard it.
+    private fun recordSamples(stroke: InkStroke, event: MotionEvent): StrokePoint {
+        val straight = stroke.tool.isGeometry || (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)
+        val boundary = pageBoundary
+        for (i in 0..event.historySize) {
+            val point = if (i == event.historySize)
+                screenToWorld(event.x, event.y, event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT))
+            else screenToWorld(event.getHistoricalX(i), event.getHistoricalY(i),
+                event.getHistoricalPressure(i), event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i))
+            val end = if (boundary != null && !boundary.contains(point.x, point.y)) {
+                strokeEndedAtEdge = true
+                predictedPoint = null
+                removeCallbacks(holdSnapRunnable)
+                boundary.exit(if (straight) stroke.points.first() else stroke.points.last(), point)
+            } else point
+            if (straight) {
+                if (stroke.points.size > 1) stroke.points[1] = end
+                else if (end.x != stroke.points[0].x || end.y != stroke.points[0].y) stroke.points.add(end)
+            } else appendIfMoved(stroke, end)
+            if (strokeEndedAtEdge) break
+        }
+        return stroke.points.last()
     }
 
     private fun appendIfMoved(stroke: InkStroke, pt: StrokePoint) {
@@ -1386,13 +1538,19 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val page = doc.currentPage()
         for (step in 1..steps) {
             val t = step.toFloat() / steps
-            val eraser = InkEraser((hoverX + t*(sx-hoverX) - offsetX)/zoom,
-                (hoverY + t*(sy-hoverY) - offsetY)/zoom, eraserRadius / zoom)
+            val x = (hoverX + t*(sx-hoverX) - offsetX)/zoom
+            val y = (hoverY + t*(sy-hoverY) - offsetY)/zoom
+            if (!onPaper(x, y)) continue
+            val eraser = InkEraser(x, y, eraserRadius / zoom, pageBoundary)
             val iterator = page.strokes.listIterator()
             while (iterator.hasNext()) {
                 val stroke = iterator.next()
                 if (eraserHighlighterOnly && stroke.tool != ToolType.HIGHLIGHTER) continue
                 val pieces = eraser.erase(stroke, eraserMode) ?: continue
+                if (!eraserChanged) {
+                    pushUndoSnapshot(page)
+                    eraserChanged = true
+                }
                 iterator.remove()
                 pieces.forEach(iterator::add)
             }
@@ -1432,7 +1590,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
             renderAllContent(canvas, page, theme)
         }
 
-        activeStroke?.let { drawSingleStroke(canvas, it, predictedPoint) }
+        activeStroke?.let {
+            val saved = canvas.save()
+            if (pageBoundary != null) canvas.clipRect(pageRect)
+            drawSingleStroke(canvas, it, predictedPoint)
+            canvas.restoreToCount(saved)
+        }
 
         // Draw active lasso loop
         if (lassoPathPoints.size >= 2) {
@@ -1499,6 +1662,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     companion object {
         const val A4_WIDTH = 1240f
         const val A4_HEIGHT = 1754f
+        private val a4Boundary = PageBoundary(A4_WIDTH, A4_HEIGHT)
+        private val pageRect = RectF(0f, 0f, a4Boundary.width, a4Boundary.height)
 
         private val bitmapCache = LruCache<String, Bitmap>(24)
         private fun decodeCachedBitmap(key: String, b64: String): Bitmap? {
@@ -1522,7 +1687,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
             pdfBg: Bitmap?,
             drawA4Bounds: Boolean
         ) {
-            if (drawA4Bounds) {
+            if (!drawA4Bounds) {
+                renderAllContent(canvas, page, theme)
+                return
+            }
+            val saved = canvas.save()
+            try {
+                canvas.clipRect(pageRect)
                 val bgPaint = Paint().apply { color = theme.pageColor }
                 canvas.drawRect(0f, 0f, A4_WIDTH, A4_HEIGHT, bgPaint)
                 if (pdfBg != null && !pdfBg.isRecycled) {
@@ -1530,8 +1701,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 } else {
                     drawPaperTemplate(canvas, page.paperStyle, theme)
                 }
+                renderAllContent(canvas, page, theme)
+            } finally {
+                canvas.restoreToCount(saved)
             }
-            renderAllContent(canvas, page, theme)
         }
 
         private fun drawPaperTemplate(canvas: Canvas, style: PaperStyle, theme: PaperTheme) {

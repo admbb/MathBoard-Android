@@ -56,6 +56,162 @@ class MathSmokeRunner : Instrumentation() {
             }
             bitmap.recycle()
         }
+        // Use the real MotionEvent dispatch and viewport transform, isolated from the user's books.
+        val isolated = NotebookDoc()
+        view.bindDocument(isolated)
+        val sheet = isolated.currentPage()
+        val down = MotionEvent.ACTION_DOWN
+        val move = MotionEvent.ACTION_MOVE
+        val up = MotionEvent.ACTION_UP
+        var textRequests = 0
+        view.listener = object : MathBoardCanvasView.Listener {
+            override fun onDocumentMutated() {}
+            override fun onZoomChanged(zoomPercent: Int) {}
+            override fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean) {}
+            override fun onSelectionChanged(hasSelection: Boolean) {}
+            override fun onVideoCardTapped(video: VideoCard) {}
+            override fun onRequestTextInsert(worldX: Float, worldY: Float) { textRequests++ }
+        }
+        for (tool in ToolType.entries.filter { it.isHandwriting || it.isGeometry || it == ToolType.TEXT }) {
+            view.activeTool = tool
+            send(down,-100f,200f)
+            send(move,80f,250f)
+            send(up,100f,280f)
+            check(sheet.strokes.isEmpty() && textRequests == 0) { "Desk start: $tool" }
+            send(down,1100f,300f)
+            send(move,1380f,500f)
+            send(move,1160f,700f)
+            send(up,900f,820f)
+            if (tool == ToolType.TEXT) {
+                check(textRequests == 1)
+                send(down,900f,500f)
+                send(up,1400f,520f)
+                check(textRequests == 1)
+            } else {
+                val points = sheet.strokes.single().points
+                check(abs(points.last().x - 1240f)<.01f && abs(points.last().y - 400f)<.01f) { "$tool: $points" }
+                view.undo()
+                check(sheet.strokes.isEmpty())
+            }
+        }
+        view.activeTool = ToolType.PENCIL
+        send(down,80f,500f)
+        val pointer = MotionEvent.PointerProperties().apply { id=0; toolType=MotionEvent.TOOL_TYPE_STYLUS }
+        fun coords(x: Float,y: Float) = MotionEvent.PointerCoords().apply {
+            this.x = 500 + zoom*(x-620)
+            this.y = 700 + zoom*(y-877)
+            pressure = .5f
+        }
+        val batched = MotionEvent.obtain(time,time+1,move,1,arrayOf(pointer),arrayOf(coords(-80f,540f)),
+            0,0,1f,1f,0,0,InputDevice.SOURCE_STYLUS,0)
+        batched.addBatch(time+2,arrayOf(coords(90f,600f)),0)
+        try { check(view.onTouchEvent(batched)) } finally { batched.recycle() }
+        send(up,120f,660f)
+        check(abs(sheet.strokes.single().points.last().y-520f)<.02f)
+        view.undo()
+
+        // Start both fingers on the desk. Lifting the last one must not insert text.
+        view.activeTool=ToolType.TEXT
+        view.palmRejection.stylusOnlyWriting=false
+        fun touch(action: Int, vararg xs: Float) {
+            val pointers = Array(xs.size) { MotionEvent.PointerProperties().apply { id=it; toolType=MotionEvent.TOOL_TYPE_FINGER } }
+            val event = MotionEvent.obtain(time+800,time+820,action,xs.size,pointers,Array(xs.size) {coords(xs[it],550f)},
+                0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
+            try { check(view.onTouchEvent(event)) } finally { event.recycle() }
+        }
+        touch(down,-145f)
+        touch(MotionEvent.ACTION_POINTER_DOWN or 256,-145f,-50f)
+        touch(move,-130f,-5f)
+        touch(MotionEvent.ACTION_POINTER_UP or 256,-130f,-5f)
+        touch(up,260f)
+        check(view.currentZoom>zoom && textRequests==1)
+        view.fitPageToView()
+        view.palmRejection.stylusOnlyWriting=true
+        view.addTextCard(-12f,40f,"desk")
+        view.saveGraph(GraphCard(x=1400f,y=0f,expressions=listOf("x")))
+        view.addVideoCard(VideoCard(x=10f,y=-90f,title="desk",sourceUrl=""))
+        check(sheet.texts.isEmpty() && sheet.graphs.isEmpty() && sheet.videos.isEmpty())
+        view.activeTool = ToolType.PEN
+        send(down,100f,200f)
+        send(up,-100f,260f)
+        check(abs(sheet.strokes.single().points.last().y-230f)<.02f)
+        view.activeTool = ToolType.ERASER
+        view.eraserMode = EraserMode.STROKE
+        send(down,-120f,230f)
+        send(move,-8f,230f)
+        check(sheet.strokes.size==1)
+        send(up,80f,230f)
+        check(sheet.strokes.isEmpty())
+        view.undo()
+        check(sheet.strokes.size==1)
+        view.changeMode(CanvasMode.INFINITE)
+        view.activeTool = ToolType.PENCIL
+        send(down,-150f,350f)
+        send(move,-100f,360f)
+        send(up,-80f,380f)
+        val hidden = sheet.strokes.last()
+        check(hidden.points.all { it.x<0f })
+        view.changeMode(CanvasMode.A4_PAGED)
+        check(hidden in sheet.strokes && hidden !in view.getSelectedOrRecentStrokes())
+        check(view.clearPageHandwriting() && sheet.strokes.single() == hidden)
+        view.changeMode(CanvasMode.INFINITE)
+        check(view.getSelectedOrRecentStrokes().single() == hidden)
+        view.changeMode(CanvasMode.A4_PAGED)
+
+        val graph = GraphCard(x=200f,y=550f,width=300f,height=200f,expressions=listOf("x"))
+        view.saveGraph(graph)
+        view.activeTool = ToolType.POINTER
+        send(down,260f,580f)
+        send(move,1450f,1000f)
+        send(up,1450f,1000f)
+        check(graph.x+graph.width<=1240.01f && graph.x>900f)
+        // The resize handle is outside the paper, but must still receive the gesture.
+        send(down,graph.x+graph.width+10f,graph.y+graph.height+10f)
+        send(move,1170f,graph.y+graph.height)
+        send(up,1170f,graph.y+graph.height)
+        check(graph.width < 300f)
+        view.clearSelection()
+        view.activeTool = ToolType.LASSO
+        view.lassoMode = LassoMode.RECTANGLE
+        send(down,880f,900f)
+        send(move,1230f,1230f)
+        send(up,1230f,1230f)
+        check(view.selectedGraph()!=null)
+        send(down,1000f,1000f)
+        send(move,-180f,-140f)
+        send(up,-180f,-140f)
+        check(abs(graph.x)<.01f && abs(graph.y)<.01f)
+        view.clearSelection()
+        view.activeTool = ToolType.PEN
+        send(down,300f,600f)
+        isolated.pages.add(NotePage())
+        isolated.activePageIndex=1
+        view.bindDocument(isolated)
+        send(up,700f,610f)
+        check(isolated.currentPage().strokes.isEmpty() && sheet.strokes.single()==hidden)
+
+        // Check every margin pixel, including legacy objects placed on the infinite canvas.
+        sheet.strokes.add(ink.copy(points=mutableListOf(StrokePoint(-110f,220f),StrokePoint(1370f,600f))))
+        sheet.texts.add(TextCard(x=1210f,y=500f,text="Outside",color=android.graphics.Color.BLACK))
+        sheet.formulas.add(FormulaCard(x=-80f,y=900f,latex="x^2",bgColor=android.graphics.Color.RED))
+        sheet.images.add(ImageCard(x=1160f,y=1600f,imageBase64=""))
+        sheet.videos.add(VideoCard(x=50f,y=1660f,title="clip",sourceUrl=""))
+        graph.x=-100f
+        val bmp = Bitmap.createBitmap(1440,1954,Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.translate(100f,100f)
+        val oldClip=c.clipBounds
+        MathBoardCanvasView.renderPageToCanvas(c,sheet,isolated.paperTheme,null,true)
+        check(c.clipBounds==oldClip)
+        val pixels=IntArray(bmp.width*bmp.height)
+        bmp.getPixels(pixels,0,bmp.width,0,0,bmp.width,bmp.height)
+        for (i in pixels.indices) {
+            if (i%1440 !in 100..1339 || i/1440 !in 100..1853) check(pixels[i]==0) { "Leaked pixel $i" }
+        }
+        check(bmp.getPixel(300,300)!=0)
+        bmp.recycle()
+        view.listener=null
+        view.bindDocument(doc)
         view.activeTool = ToolType.LASSO
         for (mode in LassoMode.entries) {
             view.clearSelection()
@@ -122,6 +278,8 @@ class MathSmokeRunner : Instrumentation() {
                 expressions = GraphCalculation.expressions("y=x^2-1, g(x)=x+1"), yMax = 7.0)
             fun compute(op: GraphAction) = GraphCalculation.evaluate(card, 0, op, "2", "3")
             check(compute(GraphAction.CROSS).text == "(x, y) ≈ (-1, 0), (2, 3)") { compute(GraphAction.CROSS).text }
+            check(compute(GraphAction.EXTREMA).markers == listOf(0.0 to -1.0))
+            check(abs(FunctionPlot.sample("sin(x)",card.copy(degrees=true,xMin=0.0,xMax=180.0))!![500]-1.0)<1e-9)
             check(compute(GraphAction.DERIVATIVE).curve == "2*x")
             check(compute(GraphAction.TANGENT).curve == "4*x - 5")
             check(compute(GraphAction.SECOND).curve == "2")
@@ -144,7 +302,7 @@ class MathSmokeRunner : Instrumentation() {
             runOnMainSync { canvasError = runCatching { checkCanvas() }.exceptionOrNull() }
             canvasError?.let { throw it }
             SheetRenderCheck(this).run()
-            RustMathCore.engineInfo() + " tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
+            RustMathCore.engineInfo() + " A4 boundary / eraser entry / drag / clip / mode / pages OK · tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
         }
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("stream", result.getOrElse { it.stackTraceToString() }) })

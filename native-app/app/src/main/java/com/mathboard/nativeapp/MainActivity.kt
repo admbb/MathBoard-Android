@@ -282,10 +282,12 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private fun loadActivePageIntoCanvas(resetView: Boolean) {
         val page = currentDoc.currentPage()
         if (page.pdfFileName != null) {
+            canvasView.bindDocument(currentDoc, null, resetView)
             lifecycleScope.launch(Dispatchers.IO) {
                 val bmp = pdfEngine.renderPdfPageBitmap(page.pdfFileName!!, page.pdfPageIndex, 1600, 2260)
                 withContext(Dispatchers.Main) {
-                    canvasView.bindDocument(currentDoc, bmp, resetView)
+                    if (currentDoc.currentPage() !== page) return@withContext
+                    canvasView.updatePdfBackground(bmp)
                     syncUiStateFromDoc()
                 }
             }
@@ -443,7 +445,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onSelectCanvasMode(mode: CanvasMode) {
-        currentDoc.mode = mode
+        canvasView.changeMode(mode)
         repository.save(currentDoc)
         canvasView.invalidate()
         syncUiStateFromDoc()
