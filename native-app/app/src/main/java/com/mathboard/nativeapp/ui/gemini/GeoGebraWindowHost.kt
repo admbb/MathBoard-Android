@@ -58,6 +58,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -142,7 +144,7 @@ fun GeoGebraWindowHost(
     }
 
     DisposableEffect(Unit) {
-        onDispose { persistBounds() }
+        onDispose { state.geoBounds = null; persistBounds() }
     }
 
     var showTemplatesDialog by remember { mutableStateOf(false) }
@@ -183,6 +185,7 @@ fun GeoGebraWindowHost(
                         shadowElevation = 16.dp,
                         modifier = Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { state.geoBounds = it.boundsInRoot() }
                             .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
                             .clip(RoundedCornerShape(24.dp))
                     ) {
@@ -263,6 +266,7 @@ fun GeoGebraWindowHost(
                         shadowElevation = 22.dp,
                         modifier = Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { state.geoBounds = it.boundsInRoot() }
                             .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
                             .clip(RoundedCornerShape(24.dp))
                     ) {

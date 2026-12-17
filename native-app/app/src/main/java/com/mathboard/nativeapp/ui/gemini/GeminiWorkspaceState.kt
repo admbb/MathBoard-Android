@@ -28,6 +28,7 @@ enum class AiWindowMode {
 enum class WorkspaceSheet {
     INSERT_HUB,
     BRUSH_PAPER,
+    NOTEBOOK,
     FORMULA_EDITOR,
     RUST_CALC,
     VIDEO_INSERT,
@@ -42,12 +43,17 @@ enum class WorkspaceSheet {
 }
 
 class GeminiWorkspaceState {
+    var design by mutableStateOf(com.mathboard.nativeapp.model.NotebookDesign())
+    var importingArt by mutableStateOf(false)
+    var pagePull by mutableIntStateOf(0)
     var docTitle by mutableStateOf("数学笔记本")
     var docSubject by mutableStateOf("数学")
     var pageIndex by mutableIntStateOf(0)
     var pageCount by mutableIntStateOf(1)
     var isBookmarked by mutableStateOf(false)
     var canvasMode by mutableStateOf(CanvasMode.INFINITE)
+    var pageHasArt by mutableStateOf(false)
+    var pageIsPdf by mutableStateOf(false)
     var paperStyle by mutableStateOf(PaperStyle.GRID)
     var paperTheme by mutableStateOf(PaperTheme.WARM_IVORY)
 
@@ -74,6 +80,7 @@ class GeminiWorkspaceState {
     var shapeFilled by mutableStateOf(false)
     var doubleArrow by mutableStateOf(false)
     var lastShape by mutableStateOf(ToolType.ARROW)
+    var geoBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var aiBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var activeToolSettingsTarget by mutableStateOf<ToolType?>(null)
     var autoStraighten by mutableStateOf(true)

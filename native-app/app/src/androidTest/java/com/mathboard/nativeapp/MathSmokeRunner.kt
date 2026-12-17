@@ -64,7 +64,11 @@ class MathSmokeRunner : Instrumentation() {
         val move = MotionEvent.ACTION_MOVE
         val up = MotionEvent.ACTION_UP
         var textRequests = 0
+        var pulled = 0
+        var progress = 0
         view.listener = object : MathBoardCanvasView.Listener {
+            override fun onPullReleased() { pulled++ }
+            override fun onPagePull(percent: Int) { progress = percent }
             override fun onDocumentMutated() {}
             override fun onZoomChanged(zoomPercent: Int) {}
             override fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean) {}
@@ -72,6 +76,41 @@ class MathSmokeRunner : Instrumentation() {
             override fun onVideoCardTapped(video: VideoCard) {}
             override fun onRequestTextInsert(worldX: Float, worldY: Float) { textRequests++ }
         }
+        view.activeTool = ToolType.HAND
+        fun pull(distance: Float, end: Int = up, dx: Float = 0f) {
+            view.bindDocument(isolated)
+            fun finger(action: Int, t: Float) {
+                val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+                val coords = MotionEvent.PointerCoords().apply {
+                    x = 300f + t * dx
+                    y = 1200f - t * distance * targetContext.resources.displayMetrics.density
+                }
+                val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, 1, arrayOf(props),
+                    arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+                try { check(view.onTouchEvent(event)) } finally { event.recycle() }
+            }
+            finger(down, 0f)
+            finger(move, .55f)
+            finger(move, 1f)
+            check(pulled == 0)
+            finger(end, 1f)
+            check(progress == 0)
+        }
+        pull(40f)
+        pull(145f, MotionEvent.ACTION_CANCEL)
+        pull(105f, dx = 680f)
+        isolated.design = isolated.design.copy(pullToAdd = false)
+        pull(130f)
+        isolated.design = isolated.design.copy(pullToAdd = true)
+        isolated.mode = CanvasMode.INFINITE
+        pull(130f)
+        isolated.mode = CanvasMode.A4_PAGED
+        isolated.pages.add(NotePage())
+        pull(130f)
+        isolated.pages.removeAt(1)
+        pull(450f)
+        check(pulled == 1)
+        view.bindDocument(isolated)
         for (tool in ToolType.entries.filter { it.isHandwriting || it.isGeometry || it == ToolType.TEXT }) {
             view.activeTool = tool
             send(down,-100f,200f)
@@ -301,8 +340,9 @@ class MathSmokeRunner : Instrumentation() {
             var canvasError: Throwable? = null
             runOnMainSync { canvasError = runCatching { checkCanvas() }.exceptionOrNull() }
             canvasError?.let { throw it }
+            NotebookArtworkCheck.run(targetContext)
             SheetRenderCheck(this).run()
-            RustMathCore.engineInfo() + " A4 boundary / eraser entry / drag / clip / mode / pages OK · tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
+            RustMathCore.engineInfo() + " Artwork PDF / backup / overscroll / four dock drags OK · A4 boundary / eraser entry / drag / clip / mode / pages OK · tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
         }
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("stream", result.getOrElse { it.stackTraceToString() }) })

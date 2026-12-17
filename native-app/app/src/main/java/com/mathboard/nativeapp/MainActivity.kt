@@ -39,7 +39,7 @@ import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.model.LaserMode
-import com.mathboard.nativeapp.model.NotePage
+import com.mathboard.nativeapp.model.NotebookDesign
 import com.mathboard.nativeapp.model.NotebookDoc
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
@@ -101,6 +101,51 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private val micPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Toast.makeText(this, if (granted) "麦克风已授权，实时波形已启用" else "未授予麦克风权限，当前显示波形预览", Toast.LENGTH_SHORT).show()
     }
+    private var pendingArtDoc: String? = null
+    private var pendingCover = false
+    private val importArtwork = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = pendingArtDoc
+        pendingArtDoc = null
+        val cover = pendingCover
+        if (uri != null && id == currentDoc.id) lifecycleScope.launch {
+            uiState.importingArt = true
+            try {
+                val key = withContext(Dispatchers.IO) { repository.artwork.importFile(uri) }
+                if (currentDoc.id != id) return@launch
+                val d = currentDoc.design
+                val imports = (d.imports + key).distinct()
+                onDesignChange(if (cover) d.copy(cover = key, imports = imports)
+                    else d.copy(template = key, useTemplate = true, imports = imports))
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "导入失败，${e.message ?: "请使用图片或单页 PDF"}", Toast.LENGTH_LONG).show()
+            } finally { uiState.importingArt = false }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("artDoc", pendingArtDoc)
+        outState.putBoolean("coverImport", pendingCover)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onImportArtwork(cover: Boolean) {
+        pendingArtDoc = currentDoc.id
+        pendingCover = cover
+        importArtwork.launch(arrayOf("image/*", "application/pdf"))
+    }
+
+    override fun onDesignChange(design: NotebookDesign) {
+        val page = currentDoc.currentPage()
+        val before = page.artwork
+        currentDoc.applyDesign(design)
+        repository.save(currentDoc)
+        if (page !== currentDoc.currentPage()) loadActivePageIntoCanvas(true)
+        else {
+            if (before != page.artwork) loadBackground()
+            syncUiStateFromDoc()
+        }
+    }
+
     private val importPdfLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importPdfFromUri(uri) }
     private val exportPdfLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> if (uri != null) exportPdfToUri(uri) }
     private val exportPngLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> if (uri != null) exportCurrentPagePng(uri) }
@@ -151,7 +196,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         orcaLanClient = OrcaLanRpcClient(this)
         orcaClient = OrcaAiClient(ocrClient, orcaLanClient)
         lanSyncClient = LanSyncClient(this)
-        currentDoc = repository.listNotebooks().first()
+        pendingArtDoc = savedInstanceState?.getString("artDoc")
+        pendingCover = savedInstanceState?.getBoolean("coverImport") ?: false
+        val books = repository.listNotebooks()
+        currentDoc = books.find { it.id == pendingArtDoc } ?: books.first()
+        if (pendingArtDoc != null) uiState.activeSheet = WorkspaceSheet.NOTEBOOK
 
         rootFrame = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -262,12 +311,15 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     private fun syncUiStateFromDoc() {
         val page = currentDoc.currentPage()
+        uiState.design = currentDoc.design
         uiState.docTitle = currentDoc.title
         uiState.docSubject = currentDoc.subject
         uiState.pageIndex = currentDoc.activePageIndex
         uiState.pageCount = currentDoc.pages.size
         uiState.isBookmarked = page.bookmarked
         uiState.canvasMode = currentDoc.mode
+        uiState.pageHasArt = page.artwork != null
+        uiState.pageIsPdf = page.pdfFileName != null
         uiState.paperStyle = page.paperStyle
         uiState.paperTheme = currentDoc.paperTheme
         uiState.geoGebraMode = geoGebraSidebar.currentMode
@@ -279,21 +331,22 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
     }
 
+    private var backgroundJob: kotlinx.coroutines.Job? = null
+
     private fun loadActivePageIntoCanvas(resetView: Boolean) {
+        canvasView.bindDocument(currentDoc, null, resetView)
+        syncUiStateFromDoc()
+        loadBackground()
+    }
+
+    private fun loadBackground() {
+        backgroundJob?.cancel()
         val page = currentDoc.currentPage()
-        if (page.pdfFileName != null) {
-            canvasView.bindDocument(currentDoc, null, resetView)
-            lifecycleScope.launch(Dispatchers.IO) {
-                val bmp = pdfEngine.renderPdfPageBitmap(page.pdfFileName!!, page.pdfPageIndex, 1600, 2260)
-                withContext(Dispatchers.Main) {
-                    if (currentDoc.currentPage() !== page) return@withContext
-                    canvasView.updatePdfBackground(bmp)
-                    syncUiStateFromDoc()
-                }
-            }
-        } else {
-            canvasView.bindDocument(currentDoc, null, resetView)
-            syncUiStateFromDoc()
+        canvasView.updatePdfBackground(null)
+        if (page.pdfFileName == null && page.artwork == null) return
+        backgroundJob = lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) { pdfEngine.background(page, 1600, 2260) }
+            if (currentDoc.currentPage() === page) canvasView.updatePdfBackground(bmp)
         }
     }
 
@@ -451,8 +504,16 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         syncUiStateFromDoc()
     }
 
-    override fun onSelectPaperStyle(style: PaperStyle) {
-        currentDoc.currentPage().paperStyle = style
+    override fun onSelectPaperStyle(style: PaperStyle) = changeBackground(style, null)
+
+    override fun onApplyTemplate() = changeBackground(currentDoc.design.style, currentDoc.design.template)
+
+    private fun changeBackground(style: PaperStyle, artwork: String?) {
+        val page = currentDoc.currentPage()
+        if (page.pdfFileName != null || (currentDoc.design.coverPage && currentDoc.activePageIndex == 0)) return
+        page.paperStyle = style
+        page.artwork = artwork
+        loadBackground()
         repository.save(currentDoc)
         canvasView.invalidate()
         syncUiStateFromDoc()
@@ -491,16 +552,22 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onAddPage() {
-        val style = currentDoc.currentPage().paperStyle
-        currentDoc.pages.add(currentDoc.activePageIndex + 1, NotePage(paperStyle = style))
-        currentDoc.activePageIndex += 1
+        currentDoc.insertPage()
         repository.save(currentDoc)
-        loadActivePageIntoCanvas(resetView = false)
+        loadActivePageIntoCanvas(resetView = currentDoc.mode == CanvasMode.A4_PAGED)
+    }
+
+    override fun onPagePull(percent: Int) { uiState.pagePull = percent }
+    override fun onPullReleased() {
+        if (currentDoc.mode == CanvasMode.A4_PAGED && currentDoc.design.pullToAdd &&
+            currentDoc.activePageIndex == currentDoc.pages.lastIndex) onAddPage()
     }
 
     override fun onDeletePage(idx: Int) {
         if (currentDoc.pages.size <= 1 || idx !in currentDoc.pages.indices) return
+        if (currentDoc.design.coverPage && (idx == 0 || currentDoc.pages.size <= 2)) return
         currentDoc.pages.removeAt(idx)
+        if (currentDoc.activePageIndex > idx) currentDoc.activePageIndex--
         currentDoc.activePageIndex = currentDoc.activePageIndex.coerceIn(0, currentDoc.pages.lastIndex)
         repository.save(currentDoc)
         loadActivePageIntoCanvas(resetView = false)
@@ -860,10 +927,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onDuplicateNotebook(docId: String) {
         val src = repository.listNotebooks().firstOrNull { it.id == docId } ?: return
         runCatching {
-            val json = repository.serializeDocToJsonString(src)
-            val cloned = repository.importDocFromJsonString(json).apply {
-                title = "${src.title} 副本"
-            }
+            val cloned = src.copy(id = java.util.UUID.randomUUID().toString(), title = "${src.title} 副本")
             repository.save(cloned)
             Toast.makeText(this, "已复制笔记本：${cloned.title}", Toast.LENGTH_SHORT).show()
         }.onFailure {
@@ -1050,10 +1114,17 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     private fun exportCurrentPagePng(uri: Uri) {
-        val bmp = canvasView.exportCurrentPageBitmap()
-        lifecycleScope.launch(Dispatchers.IO) {
+        val page = currentDoc.currentPage()
+        lifecycleScope.launch {
+            backgroundJob?.join()
+            if (page !== currentDoc.currentPage()) return@launch
+            val bmp = canvasView.exportCurrentPageBitmap()
             try {
-                contentResolver.openOutputStream(uri)?.use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 96, out); out.flush() }
+                withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openOutputStream(uri)).use { out ->
+                        check(bmp.compress(Bitmap.CompressFormat.PNG, 96, out))
+                    }
+                }
                 withContext(Dispatchers.Main) { Toast.makeText(this@MainActivity, "已导出当前页高清 PNG", Toast.LENGTH_SHORT).show() }
             } catch (e: Throwable) {
                 withContext(Dispatchers.Main) { Toast.makeText(this@MainActivity, "PNG 导出失败：${e.message}", Toast.LENGTH_LONG).show() }

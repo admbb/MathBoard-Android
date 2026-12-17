@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 35
-        versionCode = 830
-        versionName = "7.13.0-graphs-smx620"
+        versionCode = 831
+        versionName = "7.14.0-notebook-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

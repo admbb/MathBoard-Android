@@ -1,7 +1,6 @@
 package com.mathboard.nativeapp.ui.gemini
 
 import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -11,7 +10,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,21 +45,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.BorderColor
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChangeHistory
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Create
@@ -79,7 +72,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -130,11 +122,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import com.mathboard.nativeapp.model.isHandwriting
@@ -209,6 +199,9 @@ interface GeminiWorkspaceActions {
     fun onNavigatePage(delta: Int)
     fun onJumpToPage(idx: Int)
     fun onAddPage()
+    fun onApplyTemplate()
+    fun onDesignChange(design: com.mathboard.nativeapp.model.NotebookDesign)
+    fun onImportArtwork(cover: Boolean)
     fun onDeletePage(idx: Int)
     fun onToggleGeoGebra()
     fun onOpenDynamicGeo()
@@ -459,6 +452,7 @@ fun GeminiWorkspaceOverlay(
                 ) {
                     Box(modifier = Modifier.imePadding()) {
                         when (currentSheet) {
+                            WorkspaceSheet.NOTEBOOK -> NotebookSettings(state, actions)
                             WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions)
                             WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                             WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
@@ -875,213 +869,6 @@ private fun GeminiWindowHost(
 }
 
 @Composable
-private fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Left Gemini Pill: Bookshelf + Notebook Title + Subject
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
-            modifier = Modifier.border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = { state.showBookshelfDrawer = !state.showBookshelfDrawer },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = "书架", modifier = Modifier.size(19.dp))
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { state.activeSheet = WorkspaceSheet.RENAME_DOC }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = state.docTitle,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 180.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = state.docSubject,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Center Gemini Pill: Infinite / A4 + Page Indicator + Zoom
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
-            modifier = Modifier.border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                ModePillTab("无限", state.canvasMode == CanvasMode.INFINITE) {
-                    actions.onSelectCanvasMode(CanvasMode.INFINITE)
-                }
-                ModePillTab("A4", state.canvasMode == CanvasMode.A4_PAGED) {
-                    actions.onSelectCanvasMode(CanvasMode.A4_PAGED)
-                }
-                Spacer(Modifier.width(4.dp))
-                IconButton(onClick = { actions.onNavigatePage(-1) }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一页", modifier = Modifier.size(18.dp))
-                }
-                Text(
-                    text = "${state.pageIndex + 1}/${state.pageCount}",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { state.activeSheet = WorkspaceSheet.PAGE_NAV }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                )
-                IconButton(onClick = { actions.onNavigatePage(1) }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "下一页", modifier = Modifier.size(18.dp))
-                }
-                Text(
-                    text = "${state.zoomPercent}%",
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { actions.onResetZoom() }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                )
-            }
-        }
-
-        // Right Gemini Pill: AGSL Orca AI + Offline GeoGebra + Bookmark + More
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
-            modifier = Modifier.border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Signature Android Gemini Sparkle AI Pill (icon-forward "AI")
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .geminiAuroraBorder(active = true, cornerRadius = 20.dp, strokeWidth = 1.4.dp)
-                        .clickable {
-                            if (state.showGeminiAi) {
-                                if (state.aiWindowMode == AiWindowMode.MINIMIZED) {
-                                    state.aiWindowMode = AiWindowMode.FLOATING
-                                } else {
-                                    state.showGeminiAi = false
-                                }
-                            } else {
-                                state.aiInitialIncludeCanvas = false
-                                if (state.aiWindowMode == AiWindowMode.MINIMIZED) {
-                                    state.aiWindowMode = AiWindowMode.DOCKED_RIGHT
-                                }
-                                state.showGeminiAi = true
-                            }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GeminiSparkleIcon(size = 18.dp)
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "AI",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-
-                // Offline GeoGebra Toggle Pill
-                Surface(
-                    shape = CircleShape,
-                    color = if (state.geoGebraOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.clip(CircleShape).clickable { actions.onToggleGeoGebra() }
-                ) {
-                    Text(
-                        text = "GeoGebra",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (state.geoGebraOpen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-
-                IconButton(onClick = { actions.onToggleBookmark() }, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = if (state.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        contentDescription = "书签",
-                        tint = if (state.isBookmarked) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(onClick = { state.activeSheet = WorkspaceSheet.MORE_HUB }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "更多", modifier = Modifier.size(19.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModePillTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        )
-    }
-}
-
-// =========================================================================
-// Unified Android Gemini Material 3 ModalBottomSheets
-// =========================================================================
-
-@Composable
 private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     Column(
         modifier = Modifier
@@ -1151,6 +938,9 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (state.canvasMode == CanvasMode.A4_PAGED) {
+            TextButton(onClick = { state.activeSheet = WorkspaceSheet.NOTEBOOK }) { Text("A4 笔记本设置") }
+        }
         Text("纸张与常用色", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
         // Curated swatches with Notability-style white checkmark + quick-slot management
@@ -1221,7 +1011,8 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaperStyle.values().forEach { ps ->
                 FilterChip(
-                    selected = state.paperStyle == ps,
+                    selected = !state.pageHasArt && !state.pageIsPdf && state.paperStyle == ps,
+                    enabled = !state.pageIsPdf && !(state.design.coverPage && state.pageIndex == 0),
                     onClick = { actions.onSelectPaperStyle(ps) },
                     label = { Text(ps.label, fontSize = 12.sp) }
                 )
@@ -1491,27 +1282,29 @@ private fun BookshelfSheet(
                         closeShelf()
                     }
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(width = 6.dp, height = 18.dp).clip(CircleShape).background(accent))
-                        Spacer(Modifier.width(8.dp))
-                        Text(doc.subject, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.weight(1f))
-                        if (active) Text("当前", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(doc.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${doc.pages.size} 页", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(
-                            onClick = { actions.onDuplicateNotebook(doc.id); refreshTick++ },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) { Text("复制", fontSize = 12.sp) }
-                        if (docs.size > 1 && !active) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ArtworkPreview(doc.design.cover, "笔记本封面", Modifier.size(58.dp, 82.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(doc.subject, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.weight(1f))
+                            if (active) Text("当前", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(doc.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${doc.pages.size} 页", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                             TextButton(
-                                onClick = { actions.onDeleteNotebook(doc.id); refreshTick++ },
+                                onClick = { actions.onDuplicateNotebook(doc.id); refreshTick++ },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                            ) { Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                            ) { Text("复制", fontSize = 12.sp) }
+                            if (docs.size > 1 && !active) {
+                                TextButton(
+                                    onClick = { actions.onDeleteNotebook(doc.id); refreshTick++ },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) { Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                            }
                         }
                     }
                 }
@@ -1545,13 +1338,6 @@ private fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(doc.pages) { idx, page ->
                 val isCur = idx == state.pageIndex
-                val thumb = remember(page.id, page.strokes.size, page.formulas.size, page.images.size, state.paperTheme) {
-                    val bmp = Bitmap.createBitmap(160, 226, Bitmap.Config.ARGB_8888)
-                    val c = AndroidCanvas(bmp)
-                    c.scale(160f / MathBoardCanvasView.A4_WIDTH, 226f / MathBoardCanvasView.A4_HEIGHT)
-                    MathBoardCanvasView.renderPageToCanvas(c, page, state.paperTheme, null, drawA4Bounds = true)
-                    bmp
-                }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = if (isCur) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -1561,16 +1347,11 @@ private fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                         .clickable { actions.onJumpToPage(idx); state.activeSheet = null }
                 ) {
                     Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(
-                            bitmap = thumb.asImageBitmap(),
-                            contentDescription = "第 ${idx + 1} 页",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.height(150.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        )
+                        PagePreview(page, state.paperTheme, idx)
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("第 ${idx + 1} 页", fontSize = 12.sp, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                            if (doc.pages.size > 1) {
+                            if (doc.pages.size > 1 && (!doc.design.coverPage || (idx > 0 && doc.pages.size > 2))) {
                                 IconButton(onClick = { actions.onDeletePage(idx) }, modifier = Modifier.size(26.dp)) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "删页", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                 }
@@ -1611,6 +1392,11 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (state.canvasMode == CanvasMode.A4_PAGED) {
+            GeminiActionCard(Icons.Rounded.AutoStories, "A4 笔记本设置", "翻页手势、默认模板和封面", Modifier.fillMaxWidth()) {
+                state.activeSheet = WorkspaceSheet.NOTEBOOK
+            }
+        }
         Text("导出、同步与偏好", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GeminiActionCard(Icons.Rounded.PictureAsPdf, "导出批注 PDF", "矢量高清讲义", Modifier.weight(1f)) {

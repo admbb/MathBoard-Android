@@ -19,6 +19,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -166,7 +167,8 @@ fun GeminiSparkleIcon(
             close()
         }
 
-        val brush: Brush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
+        val brush: Brush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null &&
+            drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
             shader.setFloatUniform("uResolution", w.coerceAtLeast(1f), h.coerceAtLeast(1f))
             shader.setFloatUniform("uTime", time)
             shader.setFloatUniform("uIntensity", 1f)
