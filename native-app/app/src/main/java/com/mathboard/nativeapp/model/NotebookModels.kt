@@ -7,6 +7,7 @@ enum class ToolType(val label: String) {
     PEN("钢笔"),
     PENCIL("铅笔"),
     HIGHLIGHTER("荧光笔"),
+    LASER("激光笔"),
     LINE("直线"),
     ARROW("箭头"),
     RECT("矩形"),
@@ -18,6 +19,29 @@ enum class ToolType(val label: String) {
     TEXT("文本"),
     POINTER("选择"),
     HAND("抓手")
+}
+
+enum class PenNibStyle(val label: String, val desc: String) {
+    FOUNTAIN("钢笔尖", "自然压感笔锋，板书顺滑"),
+    BALLPOINT("圆珠笔", "均匀流畅，线条稳定"),
+    CALLIGRAPHY("平头书法", "随运笔角度呈现粗细变化")
+}
+
+enum class PencilGrade(val label: String, val alpha: Int, val widthScale: Float) {
+    H2("2H", 130, 0.82f),
+    HB("HB", 185, 1.0f),
+    B2("2B", 225, 1.22f),
+    B4("4B", 248, 1.48f)
+}
+
+enum class EraserMode(val label: String, val desc: String) {
+    STROKE("整笔擦除", "触碰即整条笔迹清除"),
+    PRECISION("像素局部", "按橡皮大小精细拆分擦除")
+}
+
+enum class LaserMode(val label: String) {
+    TRAIL("渐隐拖尾"),
+    DOT("高亮光点")
 }
 
 enum class CanvasMode(val label: String) {
@@ -90,7 +114,8 @@ data class InkStroke(
     val color: Int,
     val width: Float,
     val alpha: Int = 255,
-    val points: MutableList<StrokePoint> = mutableListOf()
+    val points: MutableList<StrokePoint> = mutableListOf(),
+    val nibStyle: PenNibStyle = PenNibStyle.FOUNTAIN
 )
 
 data class FormulaCard(

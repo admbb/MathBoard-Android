@@ -149,9 +149,13 @@ import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.EraserMode
+import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.NotebookDoc
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.PenNibStyle
+import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.network.LanSyncClient
 import com.mathboard.nativeapp.network.OnlineOcrClient
@@ -168,6 +172,19 @@ interface GeminiWorkspaceActions {
     fun onSelectTool(tool: ToolType)
     fun onSelectColor(color: Int)
     fun onChangeWidth(width: Float)
+    fun onChangePenNibStyle(style: PenNibStyle)
+    fun onChangePenPressure(sensitivity: Float)
+    fun onChangePencilGrade(grade: PencilGrade)
+    fun onTogglePencilTilt(enabled: Boolean)
+    fun onChangeHighlighterWidth(width: Float)
+    fun onChangeHighlighterAlpha(alpha: Int)
+    fun onChangeEraserMode(mode: EraserMode)
+    fun onChangeEraserRadius(radius: Float)
+    fun onToggleEraserHighlighterOnly(enabled: Boolean)
+    fun onClearCurrentPage()
+    fun onChangeLaserMode(mode: LaserMode)
+    fun onChangeLaserColor(color: Int)
+    fun onChangeLaserDuration(durationMs: Int)
     fun onToggleAutoStraighten(enabled: Boolean)
     fun onToggleStylusOnly(enabled: Boolean)
     fun onSelectCanvasMode(mode: CanvasMode)
@@ -408,6 +425,24 @@ fun GeminiWorkspaceOverlay(
                             WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
                         }
                     }
+                }
+            }
+
+            // 5.5. Tool-Specific Nib / Eraser / Laser Settings ModalBottomSheet (Tap selected pen again!)
+            val settingsTool = state.activeToolSettingsTarget
+            if (settingsTool != null && !isAiFullscreen) {
+                ModalBottomSheet(
+                    onDismissRequest = { state.activeToolSettingsTarget = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                ) {
+                    ToolSettingsSheet(
+                        tool = settingsTool,
+                        state = state,
+                        actions = actions,
+                        onDismiss = { state.activeToolSettingsTarget = null }
+                    )
                 }
             }
 
@@ -1027,11 +1062,52 @@ private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWor
 
             DockSeparator()
 
-            // Writing Tools
-            DockToolPill(Icons.Rounded.Create, "钢笔", state.activeTool == ToolType.PEN) { actions.onSelectTool(ToolType.PEN) }
-            DockToolPill(Icons.Rounded.Edit, "铅笔", state.activeTool == ToolType.PENCIL) { actions.onSelectTool(ToolType.PENCIL) }
-            DockToolPill(Icons.Rounded.BorderColor, "荧光笔", state.activeTool == ToolType.HIGHLIGHTER) { actions.onSelectTool(ToolType.HIGHLIGHTER) }
-            DockToolPill(Icons.Rounded.AutoFixHigh, "橡皮", state.activeTool == ToolType.ERASER) { actions.onSelectTool(ToolType.ERASER) }
+            // Custom Vector Pen / Pencil / Highlighter / Eraser / Laser Tools
+            // Tap once to select; tap again when selected to open Nib / Eraser / Laser settings!
+            val activeInk = Color(state.activeColor)
+            val onPrimaryTint = MaterialTheme.colorScheme.onPrimaryContainer
+            val normalTint = MaterialTheme.colorScheme.onSurfaceVariant
+
+            CustomDockToolPill(
+                label = "钢笔",
+                selected = state.activeTool == ToolType.PEN,
+                icon = { sel -> FountainPenIcon(inkColor = activeInk, tint = if (sel) onPrimaryTint else normalTint) }
+            ) {
+                if (state.activeTool == ToolType.PEN) state.activeToolSettingsTarget = ToolType.PEN
+                else actions.onSelectTool(ToolType.PEN)
+            }
+            CustomDockToolPill(
+                label = "铅笔",
+                selected = state.activeTool == ToolType.PENCIL,
+                icon = { sel -> WoodPencilIcon(inkColor = activeInk, tint = if (sel) onPrimaryTint else normalTint) }
+            ) {
+                if (state.activeTool == ToolType.PENCIL) state.activeToolSettingsTarget = ToolType.PENCIL
+                else actions.onSelectTool(ToolType.PENCIL)
+            }
+            CustomDockToolPill(
+                label = "荧光笔",
+                selected = state.activeTool == ToolType.HIGHLIGHTER,
+                icon = { sel -> HighlighterPenIcon(inkColor = activeInk, tint = if (sel) onPrimaryTint else normalTint) }
+            ) {
+                if (state.activeTool == ToolType.HIGHLIGHTER) state.activeToolSettingsTarget = ToolType.HIGHLIGHTER
+                else actions.onSelectTool(ToolType.HIGHLIGHTER)
+            }
+            CustomDockToolPill(
+                label = "橡皮",
+                selected = state.activeTool == ToolType.ERASER,
+                icon = { sel -> EraserToolIcon(tint = if (sel) onPrimaryTint else normalTint) }
+            ) {
+                if (state.activeTool == ToolType.ERASER) state.activeToolSettingsTarget = ToolType.ERASER
+                else actions.onSelectTool(ToolType.ERASER)
+            }
+            CustomDockToolPill(
+                label = "激光笔",
+                selected = state.activeTool == ToolType.LASER,
+                icon = { sel -> LaserPointerIcon(laserColor = Color(state.laserColor), tint = if (sel) onPrimaryTint else normalTint) }
+            ) {
+                if (state.activeTool == ToolType.LASER) state.activeToolSettingsTarget = ToolType.LASER
+                else actions.onSelectTool(ToolType.LASER)
+            }
 
             // Direct Arrow tool + Shapes drawer!
             DockToolPill(Icons.AutoMirrored.Rounded.ArrowForward, "箭头", state.activeTool == ToolType.ARROW) {
@@ -1144,6 +1220,54 @@ private fun DockIconBtn(icon: ImageVector, desc: String, enabled: Boolean = true
             .alpha(if (enabled) 1f else 0.35f)
     ) {
         Icon(icon, contentDescription = desc, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun CustomDockToolPill(
+    label: String,
+    selected: Boolean,
+    icon: @Composable (Boolean) -> Unit,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (selected) 10.dp else 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(contentAlignment = Alignment.BottomEnd) {
+                icon(selected)
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "已选中",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(9.dp)
+                        )
+                    }
+                }
+            }
+            AnimatedVisibility(visible = selected) {
+                Text(
+                    text = "$label ▾",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(start = 5.dp)
+                )
+            }
+        }
     }
 }
 

@@ -8,8 +8,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.EraserMode
+import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.PenNibStyle
+import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.model.VideoCard
 
@@ -50,6 +54,19 @@ class GeminiWorkspaceState {
     var activeTool by mutableStateOf(ToolType.PEN)
     var activeColor by mutableIntStateOf(AndroidColor.parseColor("#1C1C1E"))
     var activeWidth by mutableFloatStateOf(3.2f)
+    var penNibStyle by mutableStateOf(PenNibStyle.FOUNTAIN)
+    var penPressureSensitivity by mutableFloatStateOf(0.85f)
+    var pencilGrade by mutableStateOf(PencilGrade.HB)
+    var pencilTiltShading by mutableStateOf(true)
+    var highlighterAlpha by mutableIntStateOf(92)
+    var highlighterWidth by mutableFloatStateOf(18f)
+    var eraserMode by mutableStateOf(EraserMode.STROKE)
+    var eraserRadius by mutableFloatStateOf(26f)
+    var eraserHighlighterOnly by mutableStateOf(false)
+    var laserMode by mutableStateOf(LaserMode.TRAIL)
+    var laserColor by mutableIntStateOf(AndroidColor.parseColor("#EF4444"))
+    var laserDurationMs by mutableIntStateOf(1300)
+    var activeToolSettingsTarget by mutableStateOf<ToolType?>(null)
     var autoStraighten by mutableStateOf(true)
     var stylusOnly by mutableStateOf(true)
 

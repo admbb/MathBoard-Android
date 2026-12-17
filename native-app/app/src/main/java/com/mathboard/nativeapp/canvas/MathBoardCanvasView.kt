@@ -20,14 +20,18 @@ import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.rust.RustMathCore
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.model.ImageCard
 import com.mathboard.nativeapp.model.InkStroke
+import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.NotebookDoc
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.PenNibStyle
+import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.StrokePoint
 import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
@@ -67,7 +71,29 @@ class MathBoardCanvasView @JvmOverloads constructor(
     var activeTool: ToolType = ToolType.PEN
     var activeColor: Int = Color.parseColor("#111827")
     var activeWidth: Float = 3.2f
+    var penNibStyle: PenNibStyle = PenNibStyle.FOUNTAIN
+    var penPressureSensitivity: Float = 0.85f
+    var pencilGrade: PencilGrade = PencilGrade.HB
+    var pencilTiltShading: Boolean = true
+    var highlighterAlpha: Int = 92
+    var highlighterWidth: Float = 18f
+    var eraserMode: EraserMode = EraserMode.STROKE
+    var eraserRadius: Float = 26f
+    var eraserHighlighterOnly: Boolean = false
+    var laserMode: LaserMode = LaserMode.TRAIL
+    var laserColor: Int = Color.parseColor("#EF4444")
+    var laserDurationMs: Int = 1300
     var autoStraightenLine: Boolean = true
+
+    private data class LaserSample(val x: Float, val y: Float, val timeMs: Long, val breakBefore: Boolean)
+    private val laserTrail = ArrayDeque<LaserSample>()
+    private val laserHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val laserCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val laserDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     private var doc: NotebookDoc = NotebookDoc()
     private var pdfBgBitmap: Bitmap? = null
@@ -488,6 +514,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
             return true
         }
 
+        // 2.5. 90Hz Fade-Out Laser Pointer (never mutates page strokes or undo history)
+        if (effectiveTool == ToolType.LASER) {
+            handleLaserTouch(event)
+            return true
+        }
+
         // 3. Text insert tool
         if (effectiveTool == ToolType.TEXT) {
             if (action == MotionEvent.ACTION_UP) {
@@ -519,13 +551,18 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 val wp = screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
                 val alpha = when (effectiveTool) {
-                    ToolType.HIGHLIGHTER -> 92
-                    ToolType.PENCIL -> 185
+                    ToolType.HIGHLIGHTER -> highlighterAlpha.coerceIn(40, 180)
+                    ToolType.PENCIL -> pencilGrade.alpha
                     else -> 255
                 }
                 val strokeWidth = when (effectiveTool) {
-                    ToolType.HIGHLIGHTER -> max(18f, activeWidth * 5.2f)
-                    ToolType.PENCIL -> max(1.6f, activeWidth * 0.8f)
+                    ToolType.HIGHLIGHTER -> highlighterWidth.coerceIn(8f, 44f)
+                    ToolType.PENCIL -> max(1.4f, activeWidth * 0.85f * pencilGrade.widthScale)
+                    ToolType.PEN -> when (penNibStyle) {
+                        PenNibStyle.BALLPOINT -> activeWidth * 0.92f
+                        PenNibStyle.CALLIGRAPHY -> activeWidth * 1.25f
+                        PenNibStyle.FOUNTAIN -> activeWidth
+                    }
                     else -> activeWidth
                 }
                 activeStroke = InkStroke(
@@ -533,6 +570,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     color = activeColor,
                     width = strokeWidth,
                     alpha = alpha,
+                    nibStyle = penNibStyle,
                     points = mutableListOf(wp)
                 )
                 predictedPoint = null
@@ -990,15 +1028,133 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     }
 
+    private fun handleLaserTouch(event: MotionEvent) {
+        val now = android.os.SystemClock.uptimeMillis()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                hoverVisible = false
+                val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                laserTrail.addLast(LaserSample(wp.x, wp.y, now, breakBefore = true))
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (h in 0 until event.historySize) {
+                    val hp = screenToWorld(event.getHistoricalX(0, h), event.getHistoricalY(0, h), 0.5f, 0f)
+                    laserTrail.addLast(LaserSample(hp.x, hp.y, now, breakBefore = false))
+                }
+                val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                laserTrail.addLast(LaserSample(wp.x, wp.y, now, breakBefore = false))
+                while (laserTrail.size > 360) laserTrail.removeFirst()
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                invalidate()
+            }
+        }
+    }
+
+    private fun renderLaserTrail(canvas: Canvas) {
+        if (laserTrail.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val maxAge = laserDurationMs.coerceIn(400, 3500).toFloat()
+        while (laserTrail.isNotEmpty() && now - laserTrail.first().timeMs > maxAge) {
+            laserTrail.removeFirst()
+        }
+        if (laserTrail.isEmpty()) return
+
+        val baseR = Color.red(laserColor)
+        val baseG = Color.green(laserColor)
+        val baseB = Color.blue(laserColor)
+        val beamW = max(3.5f, 6.5f / zoom)
+
+        if (laserMode == LaserMode.TRAIL && laserTrail.size >= 2) {
+            val list = laserTrail.toList()
+            for (i in 1 until list.size) {
+                val p0 = list[i - 1]
+                val p1 = list[i]
+                if (p1.breakBefore) continue
+                val life = (1f - (now - p1.timeMs) / maxAge).coerceIn(0f, 1f)
+                if (life <= 0.02f) continue
+
+                laserHaloPaint.color = Color.argb((life * 92).toInt(), baseR, baseG, baseB)
+                laserHaloPaint.strokeWidth = beamW * (2.6f * life + 0.6f)
+                canvas.drawLine(p0.x, p0.y, p1.x, p1.y, laserHaloPaint)
+
+                laserCorePaint.color = Color.argb((life * 225).toInt(), baseR, baseG, baseB)
+                laserCorePaint.strokeWidth = beamW * (1.1f * life + 0.35f)
+                canvas.drawLine(p0.x, p0.y, p1.x, p1.y, laserCorePaint)
+
+                laserCorePaint.color = Color.argb((life * 245).toInt(), 255, 255, 255)
+                laserCorePaint.strokeWidth = beamW * (0.42f * life + 0.15f)
+                canvas.drawLine(p0.x, p0.y, p1.x, p1.y, laserCorePaint)
+            }
+        }
+
+        // Bright glowing laser tip dot at the newest point
+        val tip = laserTrail.last()
+        val tipLife = (1f - (now - tip.timeMs) / maxAge).coerceIn(0f, 1f)
+        if (tipLife > 0.02f) {
+            val dotR = (if (laserMode == LaserMode.DOT) 15f else 10f) / zoom
+            laserDotPaint.color = Color.argb((tipLife * 75).toInt(), baseR, baseG, baseB)
+            canvas.drawCircle(tip.x, tip.y, dotR * 1.9f, laserDotPaint)
+            laserDotPaint.color = Color.argb((tipLife * 215).toInt(), baseR, baseG, baseB)
+            canvas.drawCircle(tip.x, tip.y, dotR, laserDotPaint)
+            laserDotPaint.color = Color.argb((tipLife * 255).toInt(), 255, 255, 255)
+            canvas.drawCircle(tip.x, tip.y, dotR * 0.45f, laserDotPaint)
+        }
+        postInvalidateOnAnimation()
+    }
+
     private fun eraseAtScreenPoint(sx: Float, sy: Float) {
         val wx = (sx - offsetX) / zoom
         val wy = (sy - offsetY) / zoom
-        val hitRadius = max(18f, 22f / zoom)
+        val hitRadius = max(10f, eraserRadius / zoom)
         val page = doc.currentPage()
-        page.strokes.removeAll { stroke ->
-            stroke.points.any { pt ->
-                abs(pt.x - wx) <= hitRadius && abs(pt.y - wy) <= hitRadius &&
-                    hypot((pt.x - wx).toDouble(), (pt.y - wy).toDouble()) <= hitRadius
+
+        if (eraserMode == EraserMode.STROKE) {
+            page.strokes.removeAll { stroke ->
+                if (eraserHighlighterOnly && stroke.tool != ToolType.HIGHLIGHTER) return@removeAll false
+                stroke.points.any { pt ->
+                    abs(pt.x - wx) <= hitRadius && abs(pt.y - wy) <= hitRadius &&
+                        hypot((pt.x - wx).toDouble(), (pt.y - wy).toDouble()) <= hitRadius
+                }
+            }
+        } else {
+            // Precision eraser: split strokes around hit radius instead of deleting whole stroke
+            val updated = mutableListOf<InkStroke>()
+            var changed = false
+            for (stroke in page.strokes) {
+                if (eraserHighlighterOnly && stroke.tool != ToolType.HIGHLIGHTER) {
+                    updated.add(stroke)
+                    continue
+                }
+                val segments = mutableListOf<MutableList<StrokePoint>>()
+                var current = mutableListOf<StrokePoint>()
+                var hitAny = false
+                for (pt in stroke.points) {
+                    val hit = abs(pt.x - wx) <= hitRadius && abs(pt.y - wy) <= hitRadius &&
+                        hypot((pt.x - wx).toDouble(), (pt.y - wy).toDouble()) <= hitRadius
+                    if (hit) {
+                        hitAny = true
+                        if (current.size >= 2) segments.add(current)
+                        current = mutableListOf()
+                    } else {
+                        current.add(pt)
+                    }
+                }
+                if (current.size >= 2) segments.add(current)
+                if (!hitAny) {
+                    updated.add(stroke)
+                } else {
+                    changed = true
+                    segments.forEach { seg ->
+                        updated.add(stroke.copy(id = UUID.randomUUID().toString(), points = seg))
+                    }
+                }
+            }
+            if (changed) {
+                page.strokes.clear()
+                page.strokes.addAll(updated)
             }
         }
     }
@@ -1053,12 +1209,22 @@ class MathBoardCanvasView @JvmOverloads constructor(
             canvas.drawCircle(b.right, b.bottom, handleR, hStroke)
         }
 
+        renderLaserTrail(canvas)
+
         canvas.restore()
 
         // S Pen hover tip preview ring
         if (hoverVisible) {
-            val r = (if (hoverEraser) 18f else max(5f, activeWidth * zoom * 0.7f)).coerceIn(5f, 44f)
-            val c = if (hoverEraser) Color.parseColor("#EF4444") else activeColor
+            val r = when {
+                hoverEraser -> (eraserRadius * 0.7f).coerceIn(8f, 44f)
+                activeTool == ToolType.LASER -> 12f
+                else -> max(5f, activeWidth * zoom * 0.7f).coerceIn(5f, 44f)
+            }
+            val c = when {
+                hoverEraser -> Color.parseColor("#EF4444")
+                activeTool == ToolType.LASER -> laserColor
+                else -> activeColor
+            }
             hoverRingPaint.color = c
             hoverFillPaint.color = Color.argb(38, Color.red(c), Color.green(c), Color.blue(c))
             canvas.drawCircle(hoverX, hoverY, r, hoverFillPaint)

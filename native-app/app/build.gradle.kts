@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 730
-        versionName = "7.3.0-pencil-bili-drawer-smx620"
+        versionCode = 740
+        versionName = "7.4.0-laser-nibs-icons-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

@@ -30,12 +30,16 @@ import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
+import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.NotebookDoc
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.PenNibStyle
+import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.model.VideoCard
@@ -270,6 +274,71 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onChangeWidth(width: Float) {
         uiState.activeWidth = width
         canvasView.activeWidth = width
+    }
+
+    override fun onChangePenNibStyle(style: PenNibStyle) {
+        uiState.penNibStyle = style
+        canvasView.penNibStyle = style
+    }
+
+    override fun onChangePenPressure(sensitivity: Float) {
+        uiState.penPressureSensitivity = sensitivity
+        canvasView.penPressureSensitivity = sensitivity
+    }
+
+    override fun onChangePencilGrade(grade: PencilGrade) {
+        uiState.pencilGrade = grade
+        canvasView.pencilGrade = grade
+    }
+
+    override fun onTogglePencilTilt(enabled: Boolean) {
+        uiState.pencilTiltShading = enabled
+        canvasView.pencilTiltShading = enabled
+    }
+
+    override fun onChangeHighlighterWidth(width: Float) {
+        uiState.highlighterWidth = width
+        canvasView.highlighterWidth = width
+    }
+
+    override fun onChangeHighlighterAlpha(alpha: Int) {
+        uiState.highlighterAlpha = alpha
+        canvasView.highlighterAlpha = alpha
+    }
+
+    override fun onChangeEraserMode(mode: EraserMode) {
+        uiState.eraserMode = mode
+        canvasView.eraserMode = mode
+    }
+
+    override fun onChangeEraserRadius(radius: Float) {
+        uiState.eraserRadius = radius
+        canvasView.eraserRadius = radius
+    }
+
+    override fun onToggleEraserHighlighterOnly(enabled: Boolean) {
+        uiState.eraserHighlighterOnly = enabled
+        canvasView.eraserHighlighterOnly = enabled
+    }
+
+    override fun onClearCurrentPage() {
+        canvasView.clearCurrentPage()
+        Toast.makeText(this, "已清空当前页", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onChangeLaserMode(mode: LaserMode) {
+        uiState.laserMode = mode
+        canvasView.laserMode = mode
+    }
+
+    override fun onChangeLaserColor(color: Int) {
+        uiState.laserColor = color
+        canvasView.laserColor = color
+    }
+
+    override fun onChangeLaserDuration(durationMs: Int) {
+        uiState.laserDurationMs = durationMs
+        canvasView.laserDurationMs = durationMs
     }
 
     override fun onToggleAutoStraighten(enabled: Boolean) {
