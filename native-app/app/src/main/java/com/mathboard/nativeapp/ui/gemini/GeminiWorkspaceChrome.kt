@@ -1120,18 +1120,6 @@ private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWor
 
             DockSeparator()
 
-            // Pencil Mode Toggle (S Pen writes, Finger pans/scrolls!)
-            DockToolPill(
-                icon = Icons.Rounded.Draw,
-                label = if (state.stylusOnly) "Pencil 开" else "Pencil",
-                selected = state.stylusOnly,
-                showCheck = state.stylusOnly
-            ) {
-                actions.onToggleStylusOnly(!state.stylusOnly)
-            }
-
-            DockSeparator()
-
             // Pointer (Select / Move / Resize Cards!) + Hand (Pure Canvas Pan!) + Lasso + Text
             DockToolPill(Icons.Rounded.NearMe, "选择", state.activeTool == ToolType.POINTER, showCheck = true) {
                 actions.onSelectTool(ToolType.POINTER)
@@ -1988,6 +1976,22 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Text("Pencil 模式（S Pen 专用书写）", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                Text("开启后 S Pen 书写，手指滑动平移画布不误画", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = state.stylusOnly,
+                onCheckedChange = { actions.onToggleStylusOnly(it) }
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("隐藏顶部系统状态栏", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                 Text("隐藏时间、电量与通知图标（下滑顶部边缘可临时查看）", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -2058,7 +2062,21 @@ private fun SettingsSheet(
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("显示与沉浸设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("显示与书写偏好", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Pencil 模式（S Pen 专用书写）", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                Text("开启后 S Pen 书写，手指滑动平移画布不误画", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = state.stylusOnly,
+                onCheckedChange = { actions.onToggleStylusOnly(it) }
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 750
-        versionName = "7.5.0-fullscreen-navfix-smx620"
+        versionCode = 751
+        versionName = "7.5.1-clean-dock-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

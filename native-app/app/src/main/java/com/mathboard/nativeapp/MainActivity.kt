@@ -179,8 +179,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         )
 
         loadQuickColors()
-        uiState.hideStatusBar = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
-            .getBoolean("hide_status_bar", false)
+        val prefs = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+        uiState.stylusOnly = prefs.getBoolean("stylus_only", true)
+        canvasView.palmRejection.stylusOnlyWriting = uiState.stylusOnly
+        uiState.hideStatusBar = prefs.getBoolean("hide_status_bar", false)
         applySystemBarsVisibility(uiState.hideStatusBar)
 
         // 3. 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome, GeoGebra & Video Popups
@@ -366,6 +368,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onToggleStylusOnly(enabled: Boolean) {
         uiState.stylusOnly = enabled
         canvasView.palmRejection.stylusOnlyWriting = enabled
+        getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("stylus_only", enabled)
+            .apply()
         Toast.makeText(
             this,
             if (enabled) "Pencil 模式已开启：S Pen 书写，手指滑动平移画布" else "Pencil 模式已关闭：手指与 S Pen 均可书写",
