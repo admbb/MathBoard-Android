@@ -99,8 +99,15 @@ internal fun InkStroke.outlines(): List<List<StrokePoint>> {
         ToolType.ARROW -> {
             val angle = atan2(b.y-a.y,b.x-a.x)
             val len = max(16f,width*4.5f)
-            fun wing(d: Float) = p(b.x-len*cos(angle+d),b.y-len*sin(angle+d))
-            listOf(listOf(a,b),listOf(wing(-.45f),b,wing(.45f)))
+            fun head(tip: StrokePoint, sign: Float): List<StrokePoint> {
+                fun wing(d: Float) = p(tip.x-sign*len*cos(angle+d), tip.y-sign*len*sin(angle+d))
+                return listOf(wing(-.45f), tip, wing(.45f))
+            }
+            buildList {
+                add(listOf(a,b))
+                add(head(b, 1f))
+                if (doubleArrow) add(head(a, -1f))
+            }
         }
         else -> listOf(points)
     }

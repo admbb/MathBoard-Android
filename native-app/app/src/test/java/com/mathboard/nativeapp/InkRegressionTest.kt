@@ -18,17 +18,24 @@ class InkRegressionTest {
     @Test fun roundTripAndLegacyInk() {
         val doc = NotebookDoc()
         val strokes = doc.pages.first().strokes
-        for (tool in listOf(ToolType.PEN, ToolType.PENCIL)) {
+        for (tool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.LINE, ToolType.RECT, ToolType.ARROW)) {
             strokes.add(InkStroke(tool = tool, color = -1, width = 3f, nibStyle = PenNibStyle.CALLIGRAPHY,
+                dashed = tool == ToolType.LINE, filled = tool == ToolType.RECT, doubleArrow = tool == ToolType.ARROW,
                 points = mutableListOf(StrokePoint(2f, 3f, .7f, .85f))))
         }
         val json = JSONObject(NotebookJson.toJson(doc).toString())
         assertEquals(strokes, NotebookJson.fromJson(json).pages.first().strokes)
         val old = json.getJSONArray("pages").getJSONObject(0).getJSONArray("strokes").getJSONObject(0)
         old.remove("nibStyle")
+        old.remove("dashed")
+        old.remove("filled")
+        old.remove("doubleArrow")
         old.getJSONArray("pts").getJSONArray(0).remove(3)
         val restored = NotebookJson.fromJson(json).pages.first().strokes.first()
         assertEquals(PenNibStyle.FOUNTAIN, restored.nibStyle)
+        assertFalse(restored.dashed)
+        assertFalse(restored.filled)
+        assertFalse(restored.doubleArrow)
         assertEquals(StrokePoint(2f, 3f, .7f), restored.points.first())
     }
 }

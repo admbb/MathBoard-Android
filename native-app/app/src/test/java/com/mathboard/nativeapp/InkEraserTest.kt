@@ -21,11 +21,13 @@ class InkEraserTest {
     }
 
     @Test fun rectangleEdgesOnly() {
-        val rect = line.copy(tool = ToolType.RECT, points = mutableListOf(StrokePoint(0f,0f),StrokePoint(100f,100f)))
+        val rect = line.copy(tool = ToolType.RECT, filled = true, dashed = true, points = mutableListOf(StrokePoint(0f,0f),StrokePoint(100f,100f)))
         assertNull(InkEraser(50f,50f,10f).erase(rect, EraserMode.STROKE))
         val pieces = circle.erase(rect, EraserMode.PRECISION)!!
         assertEquals(5, pieces.size)
         assertTrue(pieces.all { it.tool == ToolType.LINE })
+        assertTrue(pieces.all { it.dashed })
+        assertTrue(pieces.all { !it.filled && !it.doubleArrow })
     }
 
     @Test fun sizeInScreenPixels() {

@@ -59,7 +59,8 @@ internal class InkEraser(val x: Float, val y: Float, val radius: Float) {
                         // Remaining shape edges must not regenerate the original closed geometry.
                         for (i in 1 until piece.size) result.add(stroke.copy(
                             id = java.util.UUID.randomUUID().toString(), tool = ToolType.LINE,
-                            points = mutableListOf(piece[i-1], piece[i])))
+                            points = mutableListOf(piece[i-1], piece[i]), filled = false,
+                            doubleArrow = false))
                     } else result.add(stroke.copy(id = java.util.UUID.randomUUID().toString(), points = piece))
                 }
                 piece = mutableListOf()

@@ -21,6 +21,13 @@ enum class ToolType(val label: String) {
     HAND("抓手")
 }
 
+val ToolType.isHandwriting: Boolean
+    get() = this == ToolType.PEN || this == ToolType.PENCIL || this == ToolType.HIGHLIGHTER
+val ToolType.canFill: Boolean
+    get() = this == ToolType.RECT || this == ToolType.OVAL || this == ToolType.TRIANGLE
+val ToolType.isGeometry: Boolean
+    get() = canFill || this == ToolType.ARROW || this == ToolType.LINE || this == ToolType.AXES
+
 enum class PenNibStyle(val label: String, val desc: String) {
     FOUNTAIN("钢笔尖", "自然压感笔锋，板书顺滑"),
     BALLPOINT("圆珠笔", "均匀流畅，线条稳定"),
@@ -117,7 +124,10 @@ data class InkStroke(
     val width: Float,
     val alpha: Int = 255,
     val points: MutableList<StrokePoint> = mutableListOf(),
-    val nibStyle: PenNibStyle = PenNibStyle.FOUNTAIN
+    val nibStyle: PenNibStyle = PenNibStyle.FOUNTAIN,
+    val dashed: Boolean = false,
+    val filled: Boolean = false,
+    val doubleArrow: Boolean = false
 )
 
 data class FormulaCard(

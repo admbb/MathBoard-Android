@@ -105,6 +105,9 @@ internal object NotebookJson {
                         .put("width", s.width.toDouble())
                         .put("alpha", s.alpha)
                         .put("nibStyle", s.nibStyle.name)
+                        .put("dashed", s.dashed)
+                        .put("filled", s.filled)
+                        .put("doubleArrow", s.doubleArrow)
                         .put("pts", ptsArr)
                 )
             }
@@ -206,7 +209,8 @@ internal object NotebookJson {
                 val tool = runCatching { ToolType.valueOf(so.optString("tool", "PEN")) }.getOrDefault(ToolType.PEN)
                 val nib = PenNibStyle.entries.firstOrNull { it.name == so.optString("nibStyle") }
                     ?: PenNibStyle.FOUNTAIN
-                strokes.add(InkStroke(so.optString("id"), tool, so.optInt("color"), so.optDouble("width", 3.0).toFloat(), so.optInt("alpha", 255), pts, nib))
+                strokes.add(InkStroke(so.optString("id"), tool, so.optInt("color"), so.optDouble("width", 3.0).toFloat(), so.optInt("alpha", 255), pts, nib,
+                    so.optBoolean("dashed", false), so.optBoolean("filled", false), so.optBoolean("doubleArrow", false)))
             }
             val formulas = mutableListOf<FormulaCard>()
             val fArr = po.optJSONArray("formulas") ?: JSONArray()
