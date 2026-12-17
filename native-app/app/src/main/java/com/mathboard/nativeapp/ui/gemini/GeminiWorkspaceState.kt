@@ -1,0 +1,80 @@
+package com.mathboard.nativeapp.ui.gemini
+
+import android.graphics.Color as AndroidColor
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.PaperStyle
+import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.ToolType
+
+enum class AiWindowMode {
+    DOCKED_RIGHT,
+    FLOATING,
+    FULLSCREEN,
+    MINIMIZED
+}
+
+enum class WorkspaceSheet {
+    INSERT_HUB,
+    SHAPES,
+    BRUSH_PAPER,
+    FORMULA_EDITOR,
+    RUST_CALC,
+    VIDEO_INSERT,
+    BOOKSHELF,
+    PAGE_NAV,
+    MORE_HUB,
+    RENAME_DOC,
+    LAN_SYNC,
+    SETTINGS,
+    TEXT_INSERT,
+    OCR_RESULT
+}
+
+class GeminiWorkspaceState {
+    var docTitle by mutableStateOf("数学笔记本")
+    var docSubject by mutableStateOf("数学")
+    var pageIndex by mutableIntStateOf(0)
+    var pageCount by mutableIntStateOf(1)
+    var isBookmarked by mutableStateOf(false)
+    var canvasMode by mutableStateOf(CanvasMode.INFINITE)
+    var paperStyle by mutableStateOf(PaperStyle.GRID)
+    var paperTheme by mutableStateOf(PaperTheme.WARM_IVORY)
+
+    var activeTool by mutableStateOf(ToolType.PEN)
+    var activeColor by mutableIntStateOf(AndroidColor.parseColor("#1C1C1E"))
+    var activeWidth by mutableFloatStateOf(3.2f)
+    var autoStraighten by mutableStateOf(true)
+    var stylusOnly by mutableStateOf(true)
+
+    var canUndo by mutableStateOf(false)
+    var canRedo by mutableStateOf(false)
+    var zoomPercent by mutableIntStateOf(100)
+    var hasSelection by mutableStateOf(false)
+    var focusMode by mutableStateOf(false)
+    var geoGebraOpen by mutableStateOf(false)
+
+    var activeSheet by mutableStateOf<WorkspaceSheet?>(null)
+    var formulaInitialLatex by mutableStateOf("")
+    var textInsertWorldPoint by mutableStateOf<Pair<Float, Float>?>(null)
+    var ocrResultLatex by mutableStateOf("")
+
+    var showGeminiAi by mutableStateOf(false)
+    var aiInitialIncludeCanvas by mutableStateOf(false)
+    var aiWindowMode by mutableStateOf(AiWindowMode.DOCKED_RIGHT)
+
+    val quickColors = mutableStateListOf(
+        AndroidColor.parseColor("#1C1C1E"),
+        AndroidColor.parseColor("#0B57D0"),
+        AndroidColor.parseColor("#C81E1E"),
+        AndroidColor.parseColor("#146C43"),
+        AndroidColor.parseColor("#7C3AED")
+    )
+
+    val isDarkUi: Boolean get() = paperTheme.isDark
+}

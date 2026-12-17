@@ -1,0 +1,1321 @@
+package com.mathboard.nativeapp.canvas
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.util.AttributeSet
+import android.util.Base64
+import android.util.LruCache
+import android.view.MotionEvent
+import android.view.View
+import androidx.input.motionprediction.MotionEventPredictor
+import com.mathboard.nativeapp.ink.PalmRejectionController
+import com.mathboard.nativeapp.math.MathExpressionEngine
+import com.mathboard.nativeapp.math.NativeMathRenderer
+import com.mathboard.nativeapp.rust.RustMathCore
+import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.FormulaCard
+import com.mathboard.nativeapp.model.GraphCard
+import com.mathboard.nativeapp.model.ImageCard
+import com.mathboard.nativeapp.model.InkStroke
+import com.mathboard.nativeapp.model.NotePage
+import com.mathboard.nativeapp.model.NotebookDoc
+import com.mathboard.nativeapp.model.PaperStyle
+import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.StrokePoint
+import com.mathboard.nativeapp.model.TextCard
+import com.mathboard.nativeapp.model.ToolType
+import com.mathboard.nativeapp.model.VideoCard
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Full-Featured 100% Pure Native Hardware-Accelerated MathBoard Canvas View (SM-X620).
+ * Zero WebView, zero SurfaceView black-screen issues.
+ */
+class MathBoardCanvasView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+
+    interface Listener {
+        fun onDocumentMutated()
+        fun onZoomChanged(zoomPercent: Int)
+        fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean)
+        fun onSelectionChanged(hasSelection: Boolean)
+        fun onRequestTextInsert(worldX: Float, worldY: Float)
+        fun onVideoCardTapped(video: VideoCard)
+    }
+
+    var listener: Listener? = null
+    val palmRejection = PalmRejectionController()
+
+    var activeTool: ToolType = ToolType.PEN
+    var activeColor: Int = Color.parseColor("#111827")
+    var activeWidth: Float = 3.2f
+    var autoStraightenLine: Boolean = true
+
+    private var doc: NotebookDoc = NotebookDoc()
+    private var pdfBgBitmap: Bitmap? = null
+
+    private val predictor: MotionEventPredictor? = try {
+        MotionEventPredictor.newInstance(this)
+    } catch (_: Throwable) {
+        null
+    }
+
+    // Viewport transform: screen = world * zoom + offset
+    private var zoom: Float = 1.0f
+    private var offsetX: Float = 0f
+    private var offsetY: Float = 0f
+    private var hasFittedOnce: Boolean = false
+
+    // Active stroke / lasso / drag state
+    private var activeStroke: InkStroke? = null
+    private var predictedPoint: StrokePoint? = null
+    private var isSideButtonErasing: Boolean = false
+    private var isPanning: Boolean = false
+    private var isPinching: Boolean = false
+    private var lastTouchX: Float = 0f
+    private var lastTouchY: Float = 0f
+    private var lastPinchDist: Float = 0f
+    private var lastPinchMidX: Float = 0f
+    private var lastPinchMidY: Float = 0f
+
+    // Lasso selection state
+    private val lassoPathPoints = mutableListOf<StrokePoint>()
+    private val selectedStrokeIds = mutableSetOf<String>()
+    private val selectedFormulaIds = mutableSetOf<String>()
+    private val selectedTextIds = mutableSetOf<String>()
+    private val selectedGraphIds = mutableSetOf<String>()
+    private val selectedVideoIds = mutableSetOf<String>()
+    private val selectedImageIds = mutableSetOf<String>()
+    private var selectionBounds: RectF? = null
+    private var isDraggingSelection: Boolean = false
+    private var isResizingSelection: Boolean = false
+    private var dragDownScreenX = 0f
+    private var dragDownScreenY = 0f
+    private var pendingTapVideo: VideoCard? = null
+    private var lastDragWorldX: Float = 0f
+    private var lastDragWorldY: Float = 0f
+
+    // Hover cursor preview
+    private var hoverVisible: Boolean = false
+    private var hoverX: Float = 0f
+    private var hoverY: Float = 0f
+    private var hoverEraser: Boolean = false
+
+    // Undo / Redo snapshots
+    private val undoStack = ArrayDeque<List<InkStroke>>()
+    private val redoStack = ArrayDeque<List<InkStroke>>()
+
+    private val hoverRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f }
+    private val hoverFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 15, 23, 42) }
+    private val lassoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#2563EB")
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+    }
+    private val selBoxFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(24, 37, 99, 235) }
+
+    init {
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
+        doc = document
+        pdfBgBitmap = pdfBitmap
+        clearSelection()
+        undoStack.clear()
+        redoStack.clear()
+        listener?.onHistoryChanged(false, false)
+        if (resetView) {
+            hasFittedOnce = false
+            fitPageToView()
+        }
+        invalidate()
+    }
+
+    fun updatePdfBackground(pdfBitmap: Bitmap?) {
+        pdfBgBitmap = pdfBitmap
+        invalidate()
+    }
+
+    fun fitPageToView() {
+        if (width <= 0 || height <= 0) return
+        val marginX = width * 0.06f
+        val marginY = height * 0.13f
+        val availW = (width - marginX * 2f).coerceAtLeast(200f)
+        val availH = (height - marginY * 2f).coerceAtLeast(200f)
+        zoom = min(availW / A4_WIDTH, availH / A4_HEIGHT).coerceIn(0.35f, 2.5f)
+        offsetX = (width - A4_WIDTH * zoom) / 2f
+        offsetY = (height - A4_HEIGHT * zoom) / 2f
+        hasFittedOnce = true
+        listener?.onZoomChanged((zoom * 100f).toInt())
+        invalidate()
+    }
+
+    fun resetZoom() = fitPageToView()
+
+    fun hasSelection(): Boolean = selectionBounds != null
+
+    fun clearSelection() {
+        lassoPathPoints.clear()
+        selectedStrokeIds.clear()
+        selectedFormulaIds.clear()
+        selectedTextIds.clear()
+        selectedGraphIds.clear()
+        selectedVideoIds.clear()
+        selectedImageIds.clear()
+        selectionBounds = null
+        isDraggingSelection = false
+        listener?.onSelectionChanged(false)
+        invalidate()
+    }
+
+    fun scaleSelection(factor: Float) {
+        if (!hasSelection()) return
+        val page = doc.currentPage()
+        page.images.filter { it.id in selectedImageIds }.forEach { im ->
+            im.width = (im.width * factor).coerceIn(100f, 1600f)
+            im.height = (im.height * factor).coerceIn(80f, 1600f)
+        }
+        page.graphs.filter { it.id in selectedGraphIds }.forEach { g ->
+            g.width = (g.width * factor).coerceIn(220f, 1200f)
+            g.height = (g.height * factor).coerceIn(180f, 1000f)
+        }
+        page.videos.filter { it.id in selectedVideoIds }.forEach { v ->
+            v.width = (v.width * factor).coerceIn(200f, 1000f)
+            v.height = (v.height * factor).coerceIn(130f, 700f)
+        }
+        page.formulas.filter { it.id in selectedFormulaIds }.forEach { f ->
+            f.fontSize = (f.fontSize * factor).coerceIn(18f, 96f)
+        }
+        page.texts.filter { it.id in selectedTextIds }.forEach { t ->
+            t.fontSize = (t.fontSize * factor).coerceIn(16f, 96f)
+        }
+        recomputeSelectionBounds()
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun getSelectedFormulaLatex(): String? {
+        val id = selectedFormulaIds.firstOrNull() ?: return null
+        return doc.currentPage().formulas.firstOrNull { it.id == id }?.latex
+    }
+
+    fun deleteSelection() {
+        if (!hasSelection()) return
+        val page = doc.currentPage()
+        pushUndoSnapshot(page)
+        page.strokes.removeAll { it.id in selectedStrokeIds }
+        page.formulas.removeAll { it.id in selectedFormulaIds }
+        page.texts.removeAll { it.id in selectedTextIds }
+        page.graphs.removeAll { it.id in selectedGraphIds }
+        page.videos.removeAll { it.id in selectedVideoIds }
+        page.images.removeAll { it.id in selectedImageIds }
+        clearSelection()
+        notifyHistoryAndSave()
+    }
+
+    fun duplicateSelection() {
+        if (!hasSelection()) return
+        val page = doc.currentPage()
+        pushUndoSnapshot(page)
+        val dx = 32f
+        val dy = 32f
+        val newStrokes = page.strokes.filter { it.id in selectedStrokeIds }.map { s ->
+            s.copy(id = UUID.randomUUID().toString(), points = s.points.map { it.copy(x = it.x + dx, y = it.y + dy) }.toMutableList())
+        }
+        val newFormulas = page.formulas.filter { it.id in selectedFormulaIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
+        val newTexts = page.texts.filter { it.id in selectedTextIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
+        val newGraphs = page.graphs.filter { it.id in selectedGraphIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
+        val newImages = page.images.filter { it.id in selectedImageIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
+
+        page.strokes.addAll(newStrokes)
+        page.formulas.addAll(newFormulas)
+        page.texts.addAll(newTexts)
+        page.graphs.addAll(newGraphs)
+        page.images.addAll(newImages)
+
+        selectedStrokeIds.clear(); selectedStrokeIds.addAll(newStrokes.map { it.id })
+        selectedFormulaIds.clear(); selectedFormulaIds.addAll(newFormulas.map { it.id })
+        selectedTextIds.clear(); selectedTextIds.addAll(newTexts.map { it.id })
+        selectedGraphIds.clear(); selectedGraphIds.addAll(newGraphs.map { it.id })
+        selectedImageIds.clear(); selectedImageIds.addAll(newImages.map { it.id })
+        recomputeSelectionBounds()
+        notifyHistoryAndSave()
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        val page = doc.currentPage()
+        redoStack.addLast(cloneStrokes(page.strokes))
+        page.strokes.clear()
+        page.strokes.addAll(undoStack.removeLast())
+        notifyHistoryAndSave()
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        val page = doc.currentPage()
+        undoStack.addLast(cloneStrokes(page.strokes))
+        page.strokes.clear()
+        page.strokes.addAll(redoStack.removeLast())
+        notifyHistoryAndSave()
+    }
+
+    fun clearCurrentPage() {
+        val page = doc.currentPage()
+        pushUndoSnapshot(page)
+        page.strokes.clear()
+        page.formulas.clear()
+        page.texts.clear()
+        page.graphs.clear()
+        page.videos.clear()
+        page.images.clear()
+        clearSelection()
+        notifyHistoryAndSave()
+    }
+
+    fun addFormulaCard(latex: String) {
+        val page = doc.currentPage()
+        val y = 130f + (page.formulas.size % 7) * 120f
+        page.formulas.add(FormulaCard(x = 90f, y = y, latex = latex))
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun addTextCard(worldX: Float, worldY: Float, text: String) {
+        val page = doc.currentPage()
+        page.texts.add(TextCard(x = worldX, y = worldY, text = text, color = activeColor))
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun addGraphCard(card: GraphCard) {
+        doc.currentPage().graphs.add(card)
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun addVideoCard(card: VideoCard) {
+        doc.currentPage().videos.add(card)
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun addImageCard(base64Png: String, width: Float = 460f, height: Float = 320f) {
+        val page = doc.currentPage()
+        val y = 150f + (page.images.size % 4) * 60f
+        page.images.add(ImageCard(x = 120f, y = y, width = width, height = height, imageBase64 = base64Png))
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun exportCurrentPageBitmap(): Bitmap {
+        val w = A4_WIDTH.toInt()
+        val h = A4_HEIGHT.toInt()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        renderPageToCanvas(c, doc.currentPage(), doc.paperTheme, pdfBgBitmap, drawA4Bounds = true)
+        return bmp
+    }
+
+    /** Export selected region (if Lasso active) or full page for targeted OCR */
+    fun exportSelectionOrPageBitmap(): Bitmap {
+        val full = exportCurrentPageBitmap()
+        val b = selectionBounds ?: return full
+        val pad = 24
+        val left = (b.left.toInt() - pad).coerceIn(0, full.width - 2)
+        val top = (b.top.toInt() - pad).coerceIn(0, full.height - 2)
+        val w = (b.width().toInt() + pad * 2).coerceIn(2, full.width - left)
+        val h = (b.height().toInt() + pad * 2).coerceIn(2, full.height - top)
+        val cropped = Bitmap.createBitmap(full, left, top, w, h)
+        full.recycle()
+        return cropped
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (!hasFittedOnce && w > 0 && h > 0) fitPageToView()
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (event.pointerCount <= 0) return super.onHoverEvent(event)
+        val toolType = event.getToolType(0)
+        if (!PalmRejectionController.isStylusTool(toolType)) return super.onHoverEvent(event)
+
+        palmRejection.onHoverEvent(event.actionMasked, toolType, event.eventTime)
+        hoverEraser = PalmRejectionController.isSideButtonErase(event.buttonState, toolType) || activeTool == ToolType.ERASER
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                hoverVisible = true
+                hoverX = event.x
+                hoverY = event.y
+                invalidate()
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                hoverVisible = false
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.pointerCount <= 0) return false
+        val action = event.actionMasked
+        val primaryTool = event.getToolType(0)
+
+        // 1. Two-finger pinch-zoom & pan
+        if (event.pointerCount >= 2 && primaryTool == MotionEvent.TOOL_TYPE_FINGER) {
+            activeStroke = null
+            predictedPoint = null
+            handleTwoFingerGesture(event)
+            return true
+        }
+        if (isPinching && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            isPinching = false
+            return true
+        }
+        if (isPinching) return true
+
+        // 2. Direct Card Select / Move / Resize in HAND mode (Finger & S Pen both supported!)
+        val isStylus = PalmRejectionController.isStylusTool(primaryTool)
+        if (!isStylus) {
+            if (activeTool == ToolType.HAND) {
+                handleHandOrCardTouch(event)
+                return true
+            }
+            val rejectPalm = palmRejection.shouldRejectFingerDraw(primaryTool, event.pointerCount, event.eventTime, event.getTouchMajor(0))
+            if (rejectPalm) {
+                if (!palmRejection.isStylusHovering && !palmRejection.isStylusDown && event.getTouchMajor(0) <= 38f) {
+                    handleSingleFingerPan(event)
+                }
+                return true
+            }
+        } else {
+            palmRejection.onStylusTouchState(action, event.eventTime)
+        }
+
+        val sideErase = isStylus && PalmRejectionController.isSideButtonErase(event.buttonState, primaryTool)
+        val effectiveTool = if (sideErase) ToolType.ERASER else activeTool
+
+        if (effectiveTool == ToolType.HAND) {
+            handleHandOrCardTouch(event)
+            return true
+        }
+
+        // 3. Text insert tool
+        if (effectiveTool == ToolType.TEXT) {
+            if (action == MotionEvent.ACTION_UP) {
+                val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                listener?.onRequestTextInsert(wp.x, wp.y)
+            }
+            return true
+        }
+
+        // 4. Lasso selection & drag tool
+        if (effectiveTool == ToolType.LASSO) {
+            handleLassoTouch(event)
+            return true
+        }
+
+        predictor?.record(event)
+
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                hoverVisible = false
+                if (hasSelection()) clearSelection()
+                isSideButtonErasing = sideErase
+                val page = doc.currentPage()
+                if (effectiveTool == ToolType.ERASER) {
+                    pushUndoSnapshot(page)
+                    eraseAtScreenPoint(event.x, event.y)
+                    invalidate()
+                    return true
+                }
+                val wp = screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
+                val alpha = when (effectiveTool) {
+                    ToolType.HIGHLIGHTER -> 92
+                    ToolType.PENCIL -> 185
+                    else -> 255
+                }
+                val strokeWidth = when (effectiveTool) {
+                    ToolType.HIGHLIGHTER -> max(18f, activeWidth * 5.2f)
+                    ToolType.PENCIL -> max(1.6f, activeWidth * 0.8f)
+                    else -> activeWidth
+                }
+                activeStroke = InkStroke(
+                    tool = effectiveTool,
+                    color = activeColor,
+                    width = strokeWidth,
+                    alpha = alpha,
+                    points = mutableListOf(wp)
+                )
+                predictedPoint = null
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (effectiveTool == ToolType.ERASER || isSideButtonErasing) {
+                    for (h in 0 until event.historySize) {
+                        eraseAtScreenPoint(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
+                    }
+                    eraseAtScreenPoint(event.x, event.y)
+                    invalidate()
+                    return true
+                }
+                val stroke = activeStroke ?: return true
+                if (isShapeTool(stroke.tool)) {
+                    val endPt = screenToWorld(event.x, event.y, 0.5f, 0f)
+                    if (stroke.points.size == 1) stroke.points.add(endPt) else stroke.points[1] = endPt
+                    invalidate()
+                    return true
+                }
+                for (h in 0 until event.historySize) {
+                    val hp = screenToWorld(
+                        event.getHistoricalX(0, h),
+                        event.getHistoricalY(0, h),
+                        event.getHistoricalPressure(0, h),
+                        event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h)
+                    )
+                    appendIfMoved(stroke, hp)
+                }
+                val cur = screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
+                appendIfMoved(stroke, cur)
+
+                predictedPoint = null
+                val predEvent = runCatching { predictor?.predict() }.getOrNull()
+                if (predEvent != null) {
+                    try {
+                        if (predEvent.pointerCount > 0) {
+                            val px = predEvent.getX(0)
+                            val py = predEvent.getY(0)
+                            if (hypot((px - event.x).toDouble(), (py - event.y).toDouble()) < 110.0) {
+                                predictedPoint = screenToWorld(px, py, cur.pressure, cur.tilt)
+                            }
+                        }
+                    } finally {
+                        predEvent.recycle()
+                    }
+                }
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (effectiveTool == ToolType.ERASER || isSideButtonErasing) {
+                    isSideButtonErasing = false
+                    notifyHistoryAndSave()
+                    return true
+                }
+                var stroke = activeStroke
+                activeStroke = null
+                predictedPoint = null
+                if (stroke != null && stroke.points.isNotEmpty()) {
+                    // Rust zero-GC stroke smoothing & auto-straighten (arm64-v8a)
+                    if ((stroke.tool == ToolType.PEN || stroke.tool == ToolType.PENCIL) && stroke.points.size >= 3) {
+                        val fitted = RustMathCore.smoothStroke(
+                            stroke.points,
+                            autoStraightenLine && stroke.tool == ToolType.PEN
+                        )
+                        stroke = stroke.copy(points = fitted.toMutableList())
+                    }
+                    val page = doc.currentPage()
+                    pushUndoSnapshot(page)
+                    page.strokes.add(stroke)
+                    notifyHistoryAndSave()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                activeStroke = null
+                predictedPoint = null
+                isSideButtonErasing = false
+                invalidate()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun isNearResizeHandle(wx: Float, wy: Float): Boolean {
+        val b = selectionBounds ?: return false
+        val hitR = max(28f, 34f / zoom)
+        return hypot((wx - b.right).toDouble(), (wy - b.bottom).toDouble()) <= hitR
+    }
+
+    private fun hitTestAndSelectCard(wx: Float, wy: Float): VideoCard? {
+        val page = doc.currentPage()
+        val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        page.formulas.lastOrNull { f ->
+            mathPaint.textSize = f.fontSize
+            val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mathPaint)
+            wx in f.x..(f.x + mw + 44f) && wy in f.y..(f.y + mh + 30f)
+        }?.let { f ->
+            clearSelection()
+            selectedFormulaIds.add(f.id)
+            recomputeSelectionBounds()
+            listener?.onSelectionChanged(true)
+            return null
+        }
+        page.texts.lastOrNull { t ->
+            val lines = t.text.split("\n")
+            val tw = max(120f, (lines.maxOfOrNull { it.length } ?: 6) * t.fontSize * 0.65f)
+            val th = max(44f, lines.size * t.fontSize * 1.35f)
+            wx in (t.x - 10f)..(t.x + tw + 16f) && wy in (t.y - 8f)..(t.y + th + 12f)
+        }?.let { t ->
+            clearSelection()
+            selectedTextIds.add(t.id)
+            recomputeSelectionBounds()
+            listener?.onSelectionChanged(true)
+            return null
+        }
+        page.videos.lastOrNull { v ->
+            wx in v.x..(v.x + v.width) && wy in v.y..(v.y + v.height)
+        }?.let { v ->
+            clearSelection()
+            selectedVideoIds.add(v.id)
+            recomputeSelectionBounds()
+            listener?.onSelectionChanged(true)
+            return v
+        }
+        page.graphs.lastOrNull { g ->
+            wx in g.x..(g.x + g.width) && wy in g.y..(g.y + g.height)
+        }?.let { g ->
+            clearSelection()
+            selectedGraphIds.add(g.id)
+            recomputeSelectionBounds()
+            listener?.onSelectionChanged(true)
+            return null
+        }
+        page.images.lastOrNull { im ->
+            wx in im.x..(im.x + im.width) && wy in im.y..(im.y + im.height)
+        }?.let { im ->
+            clearSelection()
+            selectedImageIds.add(im.id)
+            recomputeSelectionBounds()
+            listener?.onSelectionChanged(true)
+            return null
+        }
+        return null
+    }
+
+    private fun handleHandOrCardTouch(event: MotionEvent) {
+        val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragDownScreenX = event.x
+                dragDownScreenY = event.y
+                pendingTapVideo = null
+                if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
+                    isResizingSelection = true
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                    invalidate()
+                    return
+                }
+                val b = selectionBounds
+                if (b != null && b.contains(wp.x, wp.y)) {
+                    isDraggingSelection = true
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                    pendingTapVideo = doc.currentPage().videos.firstOrNull { it.id in selectedVideoIds }
+                    invalidate()
+                    return
+                }
+                val tappedVideo = hitTestAndSelectCard(wp.x, wp.y)
+                if (hasSelection()) {
+                    isDraggingSelection = true
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                    pendingTapVideo = tappedVideo
+                    invalidate()
+                    return
+                }
+                clearSelection()
+                handleSingleFingerPan(event)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (isResizingSelection) {
+                    val b = selectionBounds ?: return
+                    val oldW = max(40f, b.width())
+                    val newW = max(40f, wp.x - b.left)
+                    val factor = (newW / oldW).coerceIn(0.85f, 1.18f)
+                    scaleSelection(factor)
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                    return
+                }
+                if (isDraggingSelection) {
+                    val dx = wp.x - lastDragWorldX
+                    val dy = wp.y - lastDragWorldY
+                    moveSelectionBy(dx, dy)
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                    invalidate()
+                    return
+                }
+                handleSingleFingerPan(event)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (isResizingSelection) {
+                    isResizingSelection = false
+                    listener?.onDocumentMutated()
+                    invalidate()
+                    return
+                }
+                if (isDraggingSelection) {
+                    isDraggingSelection = false
+                    val moved = hypot((event.x - dragDownScreenX).toDouble(), (event.y - dragDownScreenY).toDouble())
+                    val vid = pendingTapVideo
+                    pendingTapVideo = null
+                    if (vid != null && moved < 14.0) {
+                        listener?.onVideoCardTapped(vid)
+                    } else {
+                        listener?.onDocumentMutated()
+                    }
+                    invalidate()
+                    return
+                }
+                handleSingleFingerPan(event)
+            }
+        }
+    }
+
+    private fun handleLassoTouch(event: MotionEvent) {
+        val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
+                    isResizingSelection = true
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                    invalidate()
+                    return
+                }
+                val b = selectionBounds
+                if (b != null && b.contains(wp.x, wp.y)) {
+                    isDraggingSelection = true
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                } else {
+                    clearSelection()
+                    hitTestAndSelectCard(wp.x, wp.y)
+                    if (hasSelection()) {
+                        isDraggingSelection = true
+                        lastDragWorldX = wp.x
+                        lastDragWorldY = wp.y
+                    } else {
+                        lassoPathPoints.add(wp)
+                    }
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (isResizingSelection) {
+                    val b = selectionBounds ?: return
+                    val oldW = max(40f, b.width())
+                    val newW = max(40f, wp.x - b.left)
+                    scaleSelection((newW / oldW).coerceIn(0.85f, 1.18f))
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                } else if (isDraggingSelection) {
+                    val dx = wp.x - lastDragWorldX
+                    val dy = wp.y - lastDragWorldY
+                    moveSelectionBy(dx, dy)
+                    lastDragWorldX = wp.x
+                    lastDragWorldY = wp.y
+                } else {
+                    lassoPathPoints.add(wp)
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (isResizingSelection) {
+                    isResizingSelection = false
+                    listener?.onDocumentMutated()
+                } else if (isDraggingSelection) {
+                    isDraggingSelection = false
+                    listener?.onDocumentMutated()
+                } else {
+                    finalizeLassoSelection()
+                }
+                invalidate()
+            }
+        }
+    }
+
+    private fun moveSelectionBy(dx: Float, dy: Float) {
+        val page = doc.currentPage()
+        page.strokes.filter { it.id in selectedStrokeIds }.forEach { s ->
+            for (i in s.points.indices) {
+                val p = s.points[i]
+                s.points[i] = p.copy(x = p.x + dx, y = p.y + dy)
+            }
+        }
+        page.formulas.filter { it.id in selectedFormulaIds }.forEach { it.x += dx; it.y += dy }
+        page.texts.filter { it.id in selectedTextIds }.forEach { it.x += dx; it.y += dy }
+        page.graphs.filter { it.id in selectedGraphIds }.forEach { it.x += dx; it.y += dy }
+        page.videos.filter { it.id in selectedVideoIds }.forEach { it.x += dx; it.y += dy }
+        page.images.filter { it.id in selectedImageIds }.forEach { it.x += dx; it.y += dy }
+        selectionBounds?.offset(dx, dy)
+    }
+
+    private fun finalizeLassoSelection() {
+        if (lassoPathPoints.size < 3) {
+            lassoPathPoints.clear()
+            return
+        }
+        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+        for (p in lassoPathPoints) {
+            minX = min(minX, p.x); minY = min(minY, p.y)
+            maxX = max(maxX, p.x); maxY = max(maxY, p.y)
+        }
+        val box = RectF(minX, minY, maxX, maxY)
+        val page = doc.currentPage()
+
+        page.strokes.forEach { s ->
+            if (s.points.any { box.contains(it.x, it.y) }) selectedStrokeIds.add(s.id)
+        }
+        page.formulas.forEach { f ->
+            if (box.contains(f.x + 60f, f.y + 30f)) selectedFormulaIds.add(f.id)
+        }
+        page.texts.forEach { t ->
+            if (box.contains(t.x + 40f, t.y + 15f)) selectedTextIds.add(t.id)
+        }
+        page.graphs.forEach { g ->
+            if (RectF.intersects(box, RectF(g.x, g.y, g.x + g.width, g.y + g.height))) selectedGraphIds.add(g.id)
+        }
+        page.videos.forEach { v ->
+            if (RectF.intersects(box, RectF(v.x, v.y, v.x + v.width, v.y + v.height))) selectedVideoIds.add(v.id)
+        }
+        page.images.forEach { im ->
+            if (RectF.intersects(box, RectF(im.x, im.y, im.x + im.width, im.y + im.height))) selectedImageIds.add(im.id)
+        }
+
+        lassoPathPoints.clear()
+        recomputeSelectionBounds()
+        listener?.onSelectionChanged(selectionBounds != null)
+    }
+
+    private fun recomputeSelectionBounds() {
+        val page = doc.currentPage()
+        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+        fun include(x0: Float, y0: Float, x1: Float, y1: Float) {
+            minX = min(minX, x0); minY = min(minY, y0); maxX = max(maxX, x1); maxY = max(maxY, y1)
+        }
+        page.strokes.filter { it.id in selectedStrokeIds }.forEach { s ->
+            s.points.forEach { include(it.x, it.y, it.x, it.y) }
+        }
+        val mp = Paint(Paint.ANTI_ALIAS_FLAG)
+        page.formulas.filter { it.id in selectedFormulaIds }.forEach { f ->
+            mp.textSize = f.fontSize
+            val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mp)
+            include(f.x, f.y, f.x + mw + 44f, f.y + mh + 30f)
+        }
+        page.texts.filter { it.id in selectedTextIds }.forEach { include(it.x, it.y, it.x + 220f, it.y + 52f) }
+        page.graphs.filter { it.id in selectedGraphIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
+        page.videos.filter { it.id in selectedVideoIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
+        page.images.filter { it.id in selectedImageIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
+
+        selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
+    }
+
+    private fun maybeStraightenLine(s: InkStroke): InkStroke {
+        val first = s.points.first()
+        val last = s.points.last()
+        val dx = last.x - first.x
+        val dy = last.y - first.y
+        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (len < 70f) return s
+        var maxDev = 0f
+        for (p in s.points) {
+            val dev = abs(dy * (p.x - first.x) - dx * (p.y - first.y)) / len
+            if (dev > maxDev) maxDev = dev
+        }
+        return if (maxDev <= max(3.5f, len * 0.028f)) {
+            s.copy(tool = ToolType.LINE, points = mutableListOf(first, last))
+        } else s
+    }
+
+    private fun handleSingleFingerPan(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { isPanning = true; lastTouchX = event.x; lastTouchY = event.y }
+            MotionEvent.ACTION_MOVE -> if (isPanning) {
+                offsetX += event.x - lastTouchX; offsetY += event.y - lastTouchY
+                lastTouchX = event.x; lastTouchY = event.y
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isPanning = false
+        }
+    }
+
+    private fun handleTwoFingerGesture(event: MotionEvent) {
+        val x0 = event.getX(0); val y0 = event.getY(0)
+        val x1 = event.getX(1); val y1 = event.getY(1)
+        val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(10f)
+        val midX = (x0 + x1) / 2f; val midY = (y0 + y1) / 2f
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                isPinching = true; lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!isPinching) {
+                    isPinching = true; lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY; return
+                }
+                val factor = (dist / lastPinchDist).coerceIn(0.85f, 1.18f)
+                val newZoom = (zoom * factor).coerceIn(0.25f, 5.0f)
+                val actualFactor = newZoom / zoom
+                offsetX = midX - (midX - offsetX) * actualFactor + (midX - lastPinchMidX)
+                offsetY = midY - (midY - offsetY) * actualFactor + (midY - lastPinchMidY)
+                zoom = newZoom
+                lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY
+                listener?.onZoomChanged((zoom * 100f).toInt())
+                invalidate()
+            }
+            MotionEvent.ACTION_POINTER_UP -> isPinching = false
+        }
+    }
+
+    private fun screenToWorld(sx: Float, sy: Float, pressure: Float, tilt: Float): StrokePoint {
+        return StrokePoint((sx - offsetX) / zoom, (sy - offsetY) / zoom, pressure.coerceIn(0.08f, 1.0f), tilt)
+    }
+
+    private fun appendIfMoved(stroke: InkStroke, pt: StrokePoint) {
+        val prev = stroke.points.lastOrNull()
+        if (prev == null || hypot((pt.x - prev.x).toDouble(), (pt.y - prev.y).toDouble()) >= 0.7) {
+            stroke.points.add(pt)
+        }
+    }
+
+    private fun eraseAtScreenPoint(sx: Float, sy: Float) {
+        val wx = (sx - offsetX) / zoom
+        val wy = (sy - offsetY) / zoom
+        val hitRadius = max(18f, 22f / zoom)
+        val page = doc.currentPage()
+        page.strokes.removeAll { stroke ->
+            stroke.points.any { pt ->
+                abs(pt.x - wx) <= hitRadius && abs(pt.y - wy) <= hitRadius &&
+                    hypot((pt.x - wx).toDouble(), (pt.y - wy).toDouble()) <= hitRadius
+            }
+        }
+    }
+
+    private fun pushUndoSnapshot(page: NotePage) {
+        undoStack.addLast(cloneStrokes(page.strokes))
+        if (undoStack.size > 60) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    private fun notifyHistoryAndSave() {
+        listener?.onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val theme = doc.paperTheme
+        canvas.drawColor(theme.deskColor)
+
+        canvas.save()
+        canvas.translate(offsetX, offsetY)
+        canvas.scale(zoom, zoom)
+
+        val page = doc.currentPage()
+        if (doc.mode == CanvasMode.A4_PAGED) {
+            canvas.drawRoundRect(RectF(10f, 14f, A4_WIDTH + 10f, A4_HEIGHT + 14f), 8f, 8f, shadowPaint)
+            renderPageToCanvas(canvas, page, theme, pdfBgBitmap, drawA4Bounds = true)
+        } else {
+            renderInfiniteGrid(canvas, theme)
+            renderAllContent(canvas, page, theme)
+        }
+
+        activeStroke?.let { drawSingleStroke(canvas, it, predictedPoint) }
+
+        // Draw active lasso loop
+        if (lassoPathPoints.size >= 2) {
+            val lp = Path().apply { moveTo(lassoPathPoints[0].x, lassoPathPoints[0].y) }
+            for (i in 1 until lassoPathPoints.size) lp.lineTo(lassoPathPoints[i].x, lassoPathPoints[i].y)
+            canvas.drawPath(lp, lassoPaint)
+        }
+
+        // Draw active selection bounding box
+        selectionBounds?.let { b ->
+            canvas.drawRoundRect(b, 12f, 12f, selBoxFill)
+            canvas.drawRoundRect(b, 12f, 12f, lassoPaint)
+            val handleR = max(11f, 13f / zoom)
+            val hFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B57D0"); style = Paint.Style.FILL }
+            val hStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = max(2.5f, 3f / zoom) }
+            canvas.drawCircle(b.right, b.bottom, handleR, hFill)
+            canvas.drawCircle(b.right, b.bottom, handleR, hStroke)
+        }
+
+        canvas.restore()
+
+        // S Pen hover tip preview ring
+        if (hoverVisible) {
+            val r = (if (hoverEraser) 18f else max(5f, activeWidth * zoom * 0.7f)).coerceIn(5f, 44f)
+            val c = if (hoverEraser) Color.parseColor("#EF4444") else activeColor
+            hoverRingPaint.color = c
+            hoverFillPaint.color = Color.argb(38, Color.red(c), Color.green(c), Color.blue(c))
+            canvas.drawCircle(hoverX, hoverY, r, hoverFillPaint)
+            canvas.drawCircle(hoverX, hoverY, r, hoverRingPaint)
+        }
+    }
+
+    private fun renderInfiniteGrid(canvas: Canvas, theme: PaperTheme) {
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.ruleColor; strokeWidth = 1f / zoom }
+        val step = 64f
+        val left = ((-offsetX) / zoom / step).toInt() * step - step
+        val top = ((-offsetY) / zoom / step).toInt() * step - step
+        val right = ((width - offsetX) / zoom) + step
+        val bottom = ((height - offsetY) / zoom) + step
+        var x = left; while (x <= right) { canvas.drawLine(x, top, x, bottom, gridPaint); x += step }
+        var y = top; while (y <= bottom) { canvas.drawLine(left, y, right, y, gridPaint); y += step }
+    }
+
+    companion object {
+        const val A4_WIDTH = 1240f
+        const val A4_HEIGHT = 1754f
+
+        private val bitmapCache = LruCache<String, Bitmap>(24)
+        private val graphColors = listOf(
+            Color.parseColor("#2563EB"),
+            Color.parseColor("#DC2626"),
+            Color.parseColor("#059669"),
+            Color.parseColor("#9333EA")
+        )
+
+        private fun decodeCachedBitmap(key: String, b64: String): Bitmap? {
+            if (b64.isBlank()) return null
+            bitmapCache.get(key)?.let { if (!it.isRecycled) return it }
+            return runCatching {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null) bitmapCache.put(key, bmp)
+                bmp
+            }.getOrNull()
+        }
+
+        private fun isShapeTool(t: ToolType): Boolean {
+            return t == ToolType.LINE || t == ToolType.ARROW || t == ToolType.RECT ||
+                t == ToolType.OVAL || t == ToolType.TRIANGLE || t == ToolType.AXES
+        }
+
+        private fun cloneStrokes(src: List<InkStroke>): List<InkStroke> =
+            src.map { s -> s.copy(points = s.points.toMutableList()) }
+
+        fun renderPageToCanvas(
+            canvas: Canvas,
+            page: NotePage,
+            theme: PaperTheme,
+            pdfBg: Bitmap?,
+            drawA4Bounds: Boolean
+        ) {
+            if (drawA4Bounds) {
+                val bgPaint = Paint().apply { color = theme.pageColor }
+                canvas.drawRect(0f, 0f, A4_WIDTH, A4_HEIGHT, bgPaint)
+                if (pdfBg != null && !pdfBg.isRecycled) {
+                    canvas.drawBitmap(pdfBg, null, RectF(0f, 0f, A4_WIDTH, A4_HEIGHT), null)
+                } else {
+                    drawPaperTemplate(canvas, page.paperStyle, theme)
+                }
+            }
+            renderAllContent(canvas, page, theme)
+        }
+
+        private fun drawPaperTemplate(canvas: Canvas, style: PaperStyle, theme: PaperTheme) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.ruleColor; strokeWidth = 1.4f }
+            when (style) {
+                PaperStyle.BLANK -> Unit
+                PaperStyle.LINED -> {
+                    var y = 120f; while (y < A4_HEIGHT - 80f) { canvas.drawLine(72f, y, A4_WIDTH - 72f, y, paint); y += 56f }
+                }
+                PaperStyle.GRID -> {
+                    val step = 48f
+                    var x = 64f; while (x <= A4_WIDTH - 64f) { canvas.drawLine(x, 64f, x, A4_HEIGHT - 64f, paint); x += step }
+                    var y = 64f; while (y <= A4_HEIGHT - 64f) { canvas.drawLine(64f, y, A4_WIDTH - 64f, y, paint); y += step }
+                }
+                PaperStyle.DOT -> {
+                    val step = 48f
+                    var x = 72f
+                    while (x <= A4_WIDTH - 72f) {
+                        var y = 72f; while (y <= A4_HEIGHT - 72f) { canvas.drawCircle(x, y, 2.2f, paint); y += step }
+                        x += step
+                    }
+                }
+                PaperStyle.CORNELL -> {
+                    canvas.drawLine(0f, 160f, A4_WIDTH, 160f, paint)
+                    canvas.drawLine(340f, 160f, 340f, A4_HEIGHT - 220f, paint)
+                    canvas.drawLine(0f, A4_HEIGHT - 220f, A4_WIDTH, A4_HEIGHT - 220f, paint)
+                    var y = 216f; while (y < A4_HEIGHT - 230f) { canvas.drawLine(356f, y, A4_WIDTH - 56f, y, paint); y += 52f }
+                }
+            }
+        }
+
+        private fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme) {
+            // 1. Imported Images & Dynamic Geometry Snapshots
+            val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.parseColor("#94A3B8")
+            }
+            for (im in page.images) {
+                val bmp = decodeCachedBitmap("img_${im.id}", im.imageBase64)
+                val rect = RectF(im.x, im.y, im.x + im.width, im.y + im.height)
+                if (bmp != null) canvas.drawBitmap(bmp, null, rect, null)
+                canvas.drawRect(rect, cardBorder)
+            }
+
+            // 2. Native Vector Function Graph Cards
+            for (g in page.graphs) {
+                drawGraphCard(canvas, g, theme)
+            }
+
+            // 3. Native Video Note Cards (Bilibili / YouTube)
+            for (v in page.videos) {
+                drawVideoCard(canvas, v, theme)
+            }
+
+            // 4. Native LaTeX Formula Cards (NativeMathRenderer)
+            if (page.formulas.isNotEmpty()) {
+                val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (theme.isDark) Color.parseColor("#232935") else Color.parseColor("#FFFFFF")
+                }
+                val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.parseColor("#3B82F6")
+                }
+                val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (theme.isDark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")
+                    textSize = 34f
+                }
+                for (f in page.formulas) {
+                    mathPaint.textSize = f.fontSize
+                    val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mathPaint)
+                    val rect = RectF(f.x, f.y, f.x + mw + 44f, f.y + mh + 30f)
+                    canvas.drawRoundRect(rect, 14f, 14f, bg)
+                    canvas.drawRoundRect(rect, 14f, 14f, border)
+                    NativeMathRenderer.drawFormula(canvas, f.latex, f.x + 22f, f.y + 16f, f.fontSize, mathPaint)
+                }
+            }
+
+            // 5. Native Text Cards
+            for (t in page.texts) {
+                val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (theme.isDark && t.color == Color.parseColor("#111827")) Color.WHITE else t.color
+                    textSize = t.fontSize
+                }
+                var y = t.y + t.fontSize
+                for (line in t.text.split("\n")) {
+                    canvas.drawText(line, t.x, y, tp)
+                    y += t.fontSize * 1.35f
+                }
+            }
+
+            // 6. All S Pen Ink Strokes & Shapes (rendered on top so you can annotate over graphs/videos/images!)
+            for (s in page.strokes) {
+                drawSingleStroke(canvas, s, null)
+            }
+        }
+
+        private fun drawGraphCard(canvas: Canvas, g: GraphCard, theme: PaperTheme) {
+            val rect = RectF(g.x, g.y, g.x + g.width, g.y + g.height)
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDark) Color.parseColor("#1F2430") else Color.WHITE
+            }
+            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.parseColor("#3B82F6")
+            }
+            canvas.drawRoundRect(rect, 12f, 12f, bg)
+            canvas.drawRoundRect(rect, 12f, 12f, border)
+
+            val pad = 30f
+            val px0 = g.x + pad; val py0 = g.y + pad + 18f
+            val px1 = g.x + g.width - pad; val py1 = g.y + g.height - pad
+            val pw = (px1 - px0).coerceAtLeast(10f); val ph = (py1 - py0).coerceAtLeast(10f)
+
+            val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDark) Color.parseColor("#94A3B8") else Color.parseColor("#334155")
+                strokeWidth = 2f
+            }
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDark) Color.parseColor("#E2E8F0") else Color.parseColor("#0F172A")
+                textSize = 20f
+            }
+            canvas.drawText("${g.title}: ${g.expressions.joinToString(" , ")}", g.x + 16f, g.y + 28f, titlePaint)
+
+            // Draw X & Y axes
+            val zeroX = px0 + ((0.0 - g.xMin) / (g.xMax - g.xMin)).toFloat() * pw
+            val zeroY = py1 - ((0.0 - g.yMin) / (g.yMax - g.yMin)).toFloat() * ph
+            if (zeroY in py0..py1) canvas.drawLine(px0, zeroY, px1, zeroY, axisPaint)
+            if (zeroX in px0..px1) canvas.drawLine(zeroX, py0, zeroX, py1, axisPaint)
+
+            canvas.save()
+            canvas.clipRect(px0, py0, px1, py1)
+            g.expressions.forEachIndexed { idx, exprStr ->
+                val parsed = runCatching { MathExpressionEngine.parse(exprStr) }.getOrNull() ?: return@forEachIndexed
+                val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = graphColors[idx % graphColors.size]
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3.2f
+                }
+                val path = Path()
+                var started = false
+                val samples = 180
+                for (i in 0..samples) {
+                    val x = g.xMin + (g.xMax - g.xMin) * i / samples
+                    val y = runCatching { MathExpressionEngine.evaluate(parsed, x) }.getOrDefault(Double.NaN)
+                    if (!y.isFinite() || abs(y) > 1e5) {
+                        started = false; continue
+                    }
+                    val sx = px0 + ((x - g.xMin) / (g.xMax - g.xMin)).toFloat() * pw
+                    val sy = py1 - ((y - g.yMin) / (g.yMax - g.yMin)).toFloat() * ph
+                    if (!started) { path.moveTo(sx, sy); started = true } else path.lineTo(sx, sy)
+                }
+                canvas.drawPath(path, curvePaint)
+            }
+            canvas.restore()
+        }
+
+        private fun drawVideoCard(canvas: Canvas, v: VideoCard, theme: PaperTheme) {
+            val rect = RectF(v.x, v.y, v.x + v.width, v.y + v.height)
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDark) Color.parseColor("#232935") else Color.WHITE
+            }
+            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 2.4f; color = Color.parseColor("#EC4899")
+            }
+            canvas.drawRoundRect(rect, 14f, 14f, bg)
+            canvas.drawRoundRect(rect, 14f, 14f, border)
+
+            val thumbRect = RectF(v.x + 12f, v.y + 12f, v.x + v.width - 12f, v.y + v.height - 76f)
+            val bmp = decodeCachedBitmap("vid_${v.id}", v.coverBase64)
+            if (bmp != null) {
+                canvas.drawBitmap(bmp, null, thumbRect, null)
+            } else {
+                val ph = Paint().apply { color = Color.parseColor("#1E293B") }
+                canvas.drawRect(thumbRect, ph)
+            }
+
+            // Timestamp pill
+            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(210, 15, 23, 42) }
+            canvas.drawRoundRect(RectF(thumbRect.left + 8f, thumbRect.bottom - 34f, thumbRect.left + 120f, thumbRect.bottom - 6f), 8f, 8f, badgePaint)
+            val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 18f }
+            canvas.drawText("▶ ${v.timestampNote}", thumbRect.left + 16f, thumbRect.bottom - 14f, badgeText)
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDark) Color.WHITE else Color.parseColor("#0F172A")
+                textSize = 22f
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#64748B"); textSize = 18f }
+            val shortTitle = if (v.title.length > 22) v.title.take(22) + "…" else v.title
+            canvas.drawText(shortTitle, v.x + 14f, v.y + v.height - 44f, titlePaint)
+            canvas.drawText("${v.author.ifBlank { "视频笔记" }} · 抓手模式点击播放", v.x + 14f, v.y + v.height - 16f, subPaint)
+        }
+
+        private fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?) {
+            val pts = stroke.points
+            if (pts.isEmpty()) return
+
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = stroke.color
+                alpha = stroke.alpha
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                strokeWidth = stroke.width
+            }
+
+            if (isShapeTool(stroke.tool) && pts.size >= 2) {
+                val p0 = pts.first(); val p1 = pts.last()
+                when (stroke.tool) {
+                    ToolType.LINE -> canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
+                    ToolType.ARROW -> {
+                        canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
+                        val ang = atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble())
+                        val len = max(16f, stroke.width * 4.5f)
+                        canvas.drawLine(p1.x, p1.y, p1.x - (len * cos(ang - 0.45)).toFloat(), p1.y - (len * sin(ang - 0.45)).toFloat(), paint)
+                        canvas.drawLine(p1.x, p1.y, p1.x - (len * cos(ang + 0.45)).toFloat(), p1.y - (len * sin(ang + 0.45)).toFloat(), paint)
+                    }
+                    ToolType.RECT -> canvas.drawRect(min(p0.x, p1.x), min(p0.y, p1.y), max(p0.x, p1.x), max(p0.y, p1.y), paint)
+                    ToolType.OVAL -> canvas.drawOval(RectF(min(p0.x, p1.x), min(p0.y, p1.y), max(p0.x, p1.x), max(p0.y, p1.y)), paint)
+                    ToolType.TRIANGLE -> {
+                        val x0 = min(p0.x, p1.x); val x1 = max(p0.x, p1.x)
+                        val y0 = min(p0.y, p1.y); val y1 = max(p0.y, p1.y)
+                        val path = Path().apply { moveTo((x0 + x1) / 2f, y0); lineTo(x0, y1); lineTo(x1, y1); close() }
+                        canvas.drawPath(path, paint)
+                    }
+                    ToolType.AXES -> {
+                        val x0 = min(p0.x, p1.x); val x1 = max(p0.x, p1.x)
+                        val y0 = min(p0.y, p1.y); val y1 = max(p0.y, p1.y)
+                        val cx = (x0 + x1) / 2f; val cy = (y0 + y1) / 2f
+                        canvas.drawLine(x0, cy, x1, cy, paint)
+                        canvas.drawLine(cx, y1, cx, y0, paint)
+                        val ah = 14f
+                        canvas.drawLine(x1, cy, x1 - ah, cy - ah * 0.5f, paint)
+                        canvas.drawLine(x1, cy, x1 - ah, cy + ah * 0.5f, paint)
+                        canvas.drawLine(cx, y0, cx - ah * 0.5f, y0 + ah, paint)
+                        canvas.drawLine(cx, y0, cx + ah * 0.5f, y0 + ah, paint)
+                    }
+                    else -> Unit
+                }
+                return
+            }
+
+            if (pts.size == 1) {
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(pts[0].x, pts[0].y, stroke.width * 0.55f, paint)
+                return
+            }
+
+            if (stroke.tool == ToolType.HIGHLIGHTER) {
+                paint.strokeCap = Paint.Cap.SQUARE
+                val path = Path().apply { moveTo(pts[0].x, pts[0].y) }
+                for (i in 1 until pts.size) {
+                    val prev = pts[i - 1]; val cur = pts[i]
+                    path.quadTo(prev.x, prev.y, (prev.x + cur.x) / 2f, (prev.y + cur.y) / 2f)
+                }
+                val tail = predicted ?: pts.last()
+                path.lineTo(tail.x, tail.y)
+                canvas.drawPath(path, paint)
+                return
+            }
+
+            for (i in 1 until pts.size) {
+                val p0 = pts[i - 1]; val p1 = pts[i]
+                val avgP = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.18f, 1.0f)
+                paint.strokeWidth = stroke.width * (0.45f + 0.85f * avgP)
+                canvas.drawLine(p0.x, p0.y, p1.x, p1.y, paint)
+            }
+            if (predicted != null) {
+                val last = pts.last()
+                paint.strokeWidth = stroke.width * (0.45f + 0.85f * last.pressure)
+                canvas.drawLine(last.x, last.y, predicted.x, predicted.y, paint)
+            }
+        }
+    }
+}

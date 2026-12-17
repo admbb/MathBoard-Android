@@ -1,0 +1,291 @@
+package com.mathboard.nativeapp.storage
+
+import android.content.Context
+import android.net.Uri
+import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.FormulaCard
+import com.mathboard.nativeapp.model.GraphCard
+import com.mathboard.nativeapp.model.ImageCard
+import com.mathboard.nativeapp.model.InkStroke
+import com.mathboard.nativeapp.model.NotePage
+import com.mathboard.nativeapp.model.NotebookDoc
+import com.mathboard.nativeapp.model.PaperStyle
+import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.StrokePoint
+import com.mathboard.nativeapp.model.TextCard
+import com.mathboard.nativeapp.model.ToolType
+import com.mathboard.nativeapp.model.VideoCard
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/**
+ * Pure Native Local Bookshelf, Atomic JSON Persistence & .mathnote SAF Backup/Restore.
+ */
+class NotebookRepository(private val context: Context) {
+
+    private val dir: File = File(context.filesDir, "mathboard_notebooks").apply { mkdirs() }
+    private val pdfDir: File = File(context.filesDir, "mathboard_pdfs").apply { mkdirs() }
+
+    fun getPdfFile(name: String): File = File(pdfDir, name)
+
+    fun listNotebooks(): List<NotebookDoc> {
+        val files = dir.listFiles { f -> f.extension == "json" } ?: emptyArray()
+        val docs = files.mapNotNull { runCatching { fromJson(JSONObject(it.readText())) }.getOrNull() }
+            .sortedByDescending { it.updatedAt }
+        return if (docs.isEmpty()) {
+            val initial = NotebookDoc()
+            save(initial)
+            listOf(initial)
+        } else {
+            docs
+        }
+    }
+
+    fun save(doc: NotebookDoc) {
+        doc.updatedAt = System.currentTimeMillis()
+        val target = File(dir, "${doc.id}.json")
+        val tmp = File(dir, "${doc.id}.json.tmp")
+        tmp.writeText(toJson(doc).toString())
+        if (!tmp.renameTo(target)) {
+            target.writeText(tmp.readText())
+            tmp.delete()
+        }
+    }
+
+    fun delete(docId: String) {
+        File(dir, "$docId.json").delete()
+    }
+
+    fun serializeDocToJsonString(doc: NotebookDoc): String = toJson(doc).toString(2)
+
+    fun importDocFromJsonString(jsonText: String): NotebookDoc {
+        val imported = fromJson(JSONObject(jsonText))
+        save(imported)
+        return imported
+    }
+
+    fun exportMathNoteToUri(doc: NotebookDoc, uri: Uri) {
+        val payload = toJson(doc).toString(2)
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(payload.toByteArray(Charsets.UTF_8))
+            out.flush()
+        }
+    }
+
+    fun importMathNoteFromUri(uri: Uri): NotebookDoc {
+        val text = context.contentResolver.openInputStream(uri)?.use {
+            it.readBytes().toString(Charsets.UTF_8)
+        } ?: throw IllegalStateException("无法读取 .mathnote 文件")
+        val imported = fromJson(JSONObject(text))
+        val cloned = imported.copy(id = UUID.randomUUID().toString())
+        save(cloned)
+        return cloned
+    }
+
+    private fun toJson(doc: NotebookDoc): JSONObject {
+        val pagesArr = JSONArray()
+        for (p in doc.pages) {
+            val strokesArr = JSONArray()
+            for (s in p.strokes) {
+                val ptsArr = JSONArray()
+                for (pt in s.points) {
+                    ptsArr.put(JSONArray().put(pt.x.toDouble()).put(pt.y.toDouble()).put(pt.pressure.toDouble()))
+                }
+                strokesArr.put(
+                    JSONObject()
+                        .put("id", s.id)
+                        .put("tool", s.tool.name)
+                        .put("color", s.color)
+                        .put("width", s.width.toDouble())
+                        .put("alpha", s.alpha)
+                        .put("pts", ptsArr)
+                )
+            }
+            val formulasArr = JSONArray().apply {
+                p.formulas.forEach { f ->
+                    put(JSONObject().put("id", f.id).put("x", f.x.toDouble()).put("y", f.y.toDouble()).put("latex", f.latex).put("fontSize", f.fontSize.toDouble()))
+                }
+            }
+            val textsArr = JSONArray().apply {
+                p.texts.forEach { t ->
+                    put(JSONObject().put("id", t.id).put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("text", t.text).put("color", t.color).put("fontSize", t.fontSize.toDouble()))
+                }
+            }
+            val graphsArr = JSONArray().apply {
+                p.graphs.forEach { g ->
+                    put(
+                        JSONObject()
+                            .put("id", g.id).put("x", g.x.toDouble()).put("y", g.y.toDouble())
+                            .put("width", g.width.toDouble()).put("height", g.height.toDouble())
+                            .put("expressions", JSONArray(g.expressions))
+                            .put("xMin", g.xMin).put("xMax", g.xMax).put("yMin", g.yMin).put("yMax", g.yMax)
+                            .put("title", g.title)
+                    )
+                }
+            }
+            val videosArr = JSONArray().apply {
+                p.videos.forEach { v ->
+                    put(
+                        JSONObject()
+                            .put("id", v.id).put("x", v.x.toDouble()).put("y", v.y.toDouble())
+                            .put("width", v.width.toDouble()).put("height", v.height.toDouble())
+                            .put("title", v.title).put("author", v.author).put("sourceUrl", v.sourceUrl)
+                            .put("timestampNote", v.timestampNote).put("coverBase64", v.coverBase64)
+                    )
+                }
+            }
+            val imagesArr = JSONArray().apply {
+                p.images.forEach { im ->
+                    put(
+                        JSONObject()
+                            .put("id", im.id).put("x", im.x.toDouble()).put("y", im.y.toDouble())
+                            .put("width", im.width.toDouble()).put("height", im.height.toDouble())
+                            .put("imageBase64", im.imageBase64)
+                    )
+                }
+            }
+            pagesArr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("paperStyle", p.paperStyle.name)
+                    .put("bookmarked", p.bookmarked)
+                    .put("pdfFileName", p.pdfFileName ?: JSONObject.NULL)
+                    .put("pdfPageIndex", p.pdfPageIndex)
+                    .put("strokes", strokesArr)
+                    .put("formulas", formulasArr)
+                    .put("texts", textsArr)
+                    .put("graphs", graphsArr)
+                    .put("videos", videosArr)
+                    .put("images", imagesArr)
+            )
+        }
+        return JSONObject()
+            .put("id", doc.id)
+            .put("title", doc.title)
+            .put("subject", doc.subject)
+            .put("mode", doc.mode.name)
+            .put("paperTheme", doc.paperTheme.name)
+            .put("activePageIndex", doc.activePageIndex)
+            .put("updatedAt", doc.updatedAt)
+            .put("pages", pagesArr)
+    }
+
+    private fun fromJson(obj: JSONObject): NotebookDoc {
+        val pages = mutableListOf<NotePage>()
+        val pagesArr = obj.optJSONArray("pages") ?: JSONArray()
+        for (i in 0 until pagesArr.length()) {
+            val po = pagesArr.getJSONObject(i)
+            val strokes = mutableListOf<InkStroke>()
+            val sArr = po.optJSONArray("strokes") ?: JSONArray()
+            for (j in 0 until sArr.length()) {
+                val so = sArr.getJSONObject(j)
+                val pts = mutableListOf<StrokePoint>()
+                val pArr = so.optJSONArray("pts") ?: JSONArray()
+                for (k in 0 until pArr.length()) {
+                    val pa = pArr.getJSONArray(k)
+                    pts.add(StrokePoint(pa.optDouble(0).toFloat(), pa.optDouble(1).toFloat(), pa.optDouble(2, 0.5).toFloat()))
+                }
+                val tool = runCatching { ToolType.valueOf(so.optString("tool", "PEN")) }.getOrDefault(ToolType.PEN)
+                strokes.add(InkStroke(so.optString("id"), tool, so.optInt("color"), so.optDouble("width", 3.0).toFloat(), so.optInt("alpha", 255), pts))
+            }
+            val formulas = mutableListOf<FormulaCard>()
+            val fArr = po.optJSONArray("formulas") ?: JSONArray()
+            for (j in 0 until fArr.length()) {
+                val fo = fArr.getJSONObject(j)
+                formulas.add(FormulaCard(fo.optString("id"), fo.optDouble("x", 100.0).toFloat(), fo.optDouble("y", 140.0).toFloat(), fo.optString("latex"), fo.optDouble("fontSize", 34.0).toFloat()))
+            }
+            val texts = mutableListOf<TextCard>()
+            val tArr = po.optJSONArray("texts") ?: JSONArray()
+            for (j in 0 until tArr.length()) {
+                val to = tArr.getJSONObject(j)
+                texts.add(TextCard(to.optString("id"), to.optDouble("x", 100.0).toFloat(), to.optDouble("y", 140.0).toFloat(), to.optString("text"), to.optInt("color"), to.optDouble("fontSize", 30.0).toFloat()))
+            }
+            val graphs = mutableListOf<GraphCard>()
+            val gArr = po.optJSONArray("graphs") ?: JSONArray()
+            for (j in 0 until gArr.length()) {
+                val go = gArr.getJSONObject(j)
+                val exprArr = go.optJSONArray("expressions") ?: JSONArray()
+                val exprs = List(exprArr.length()) { idx -> exprArr.optString(idx) }
+                graphs.add(
+                    GraphCard(
+                        id = go.optString("id"),
+                        x = go.optDouble("x", 100.0).toFloat(),
+                        y = go.optDouble("y", 140.0).toFloat(),
+                        width = go.optDouble("width", 520.0).toFloat(),
+                        height = go.optDouble("height", 360.0).toFloat(),
+                        expressions = exprs,
+                        xMin = go.optDouble("xMin", -6.0),
+                        xMax = go.optDouble("xMax", 6.0),
+                        yMin = go.optDouble("yMin", -4.0),
+                        yMax = go.optDouble("yMax", 4.0),
+                        title = go.optString("title", "函数图像")
+                    )
+                )
+            }
+            val videos = mutableListOf<VideoCard>()
+            val vArr = po.optJSONArray("videos") ?: JSONArray()
+            for (j in 0 until vArr.length()) {
+                val vo = vArr.getJSONObject(j)
+                videos.add(
+                    VideoCard(
+                        id = vo.optString("id"),
+                        x = vo.optDouble("x", 120.0).toFloat(),
+                        y = vo.optDouble("y", 160.0).toFloat(),
+                        width = vo.optDouble("width", 440.0).toFloat(),
+                        height = vo.optDouble("height", 270.0).toFloat(),
+                        title = vo.optString("title"),
+                        author = vo.optString("author"),
+                        sourceUrl = vo.optString("sourceUrl"),
+                        timestampNote = vo.optString("timestampNote", "00:00"),
+                        coverBase64 = vo.optString("coverBase64")
+                    )
+                )
+            }
+            val images = mutableListOf<ImageCard>()
+            val iArr = po.optJSONArray("images") ?: JSONArray()
+            for (j in 0 until iArr.length()) {
+                val io = iArr.getJSONObject(j)
+                images.add(
+                    ImageCard(
+                        id = io.optString("id"),
+                        x = io.optDouble("x", 120.0).toFloat(),
+                        y = io.optDouble("y", 160.0).toFloat(),
+                        width = io.optDouble("width", 420.0).toFloat(),
+                        height = io.optDouble("height", 300.0).toFloat(),
+                        imageBase64 = io.optString("imageBase64")
+                    )
+                )
+            }
+            val style = runCatching { PaperStyle.valueOf(po.optString("paperStyle", "GRID")) }.getOrDefault(PaperStyle.GRID)
+            val pdfName = po.optString("pdfFileName", "").takeIf { it.isNotBlank() && it != "null" }
+            pages.add(
+                NotePage(
+                    id = po.optString("id"),
+                    paperStyle = style,
+                    bookmarked = po.optBoolean("bookmarked", false),
+                    pdfFileName = pdfName,
+                    pdfPageIndex = po.optInt("pdfPageIndex", -1),
+                    strokes = strokes,
+                    formulas = formulas,
+                    texts = texts,
+                    graphs = graphs,
+                    videos = videos,
+                    images = images
+                )
+            )
+        }
+        if (pages.isEmpty()) pages.add(NotePage())
+        return NotebookDoc(
+            id = obj.optString("id"),
+            title = obj.optString("title", "数学讲义笔记"),
+            subject = obj.optString("subject", "数学"),
+            mode = runCatching { CanvasMode.valueOf(obj.optString("mode", "A4_PAGED")) }.getOrDefault(CanvasMode.A4_PAGED),
+            paperTheme = runCatching { PaperTheme.valueOf(obj.optString("paperTheme", "WARM_IVORY")) }.getOrDefault(PaperTheme.WARM_IVORY),
+            activePageIndex = obj.optInt("activePageIndex", 0).coerceIn(0, pages.lastIndex),
+            pages = pages,
+            updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+        )
+    }
+}

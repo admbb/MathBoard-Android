@@ -1,0 +1,101 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.mathboard.nativeapp"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.mathboard.nativeapp"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 710
+        versionName = "7.1.0-gemini-popup-smx620"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    androidResources {
+        // Mmap-friendly uncompressed storage for instant offline font & GeoGebra JS loading
+        noCompress += listOf("ttf", "js", "wasm")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.kotlin_module"
+            )
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    // Jetpack Compose + Material 3 (Stage 1-4: Gemini-grade UI, Dynamic Color, ModalBottomSheet, AGSL)
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+
+    // 240Hz S Pen motion prediction (Zero WebView on main handwriting canvas)
+    implementation("androidx.input:input-motionprediction:1.0.0")
+
+    // WebViewAssetLoader for 100% offline bundled GeoGebra 2D/3D/Graphing/Classic engine
+    implementation("androidx.webkit:webkit:1.12.1")
+
+    // Encrypted Keystore storage for Doubao / Gemini API keys
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
+    // Native OkHttp + Coroutines/Flow for SSE Streaming, Online OCR & Video Card Resolver
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
+}
