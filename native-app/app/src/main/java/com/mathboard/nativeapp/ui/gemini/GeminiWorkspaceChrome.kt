@@ -6,7 +6,9 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -72,9 +74,12 @@ import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayCircleOutline
@@ -105,6 +110,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -113,6 +120,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -432,6 +440,56 @@ fun GeminiWorkspaceOverlay(
                     onClose = { state.activeVideoCard = null }
                 )
             }
+
+            // 9. Left-Sliding Bookshelf Drawer (opens from left edge)
+            if (state.showBookshelfDrawer && !isAiFullscreen) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .clickable { state.showBookshelfDrawer = false }
+                )
+            }
+            AnimatedVisibility(
+                visible = state.showBookshelfDrawer && !isAiFullscreen,
+                enter = slideInHorizontally { -it } + fadeIn(),
+                exit = slideOutHorizontally { -it } + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 20.dp,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(360.dp)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("我的书架", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            IconButton(onClick = { state.showBookshelfDrawer = false }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "关闭书架")
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            BookshelfSheet(
+                                state = state,
+                                actions = actions,
+                                onDismissDrawer = { state.showBookshelfDrawer = false }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -447,21 +505,60 @@ private fun GeminiWindowHost(
     orcaClient: OrcaAiClient,
     actions: GeminiWorkspaceActions
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
-    var dockedWidthDp by remember { mutableFloatStateOf(430f) }
-    var floatingWidthDp by remember { mutableFloatStateOf(430f) }
-    var floatingHeightDp by remember { mutableFloatStateOf(600f) }
-    var floatingOffsetX by remember { mutableFloatStateOf(-1f) }
-    var floatingOffsetY by remember { mutableFloatStateOf(-1f) }
-    var bubbleOffsetX by remember { mutableFloatStateOf(-1f) }
-    var bubbleOffsetY by remember { mutableFloatStateOf(-1f) }
-    var lastExpandedMode by remember { mutableStateOf(AiWindowMode.DOCKED_RIGHT) }
+    val saved = remember {
+        WindowLayoutStore.load(
+            context = context,
+            key = "ai",
+            defaultMode = AiWindowMode.DOCKED_RIGHT,
+            defaultDockedW = 430f,
+            defaultFloatW = 430f,
+            defaultFloatH = 600f
+        )
+    }
+    var dockedWidthDp by remember { mutableFloatStateOf(saved.dockedWidthDp) }
+    var floatingWidthDp by remember { mutableFloatStateOf(saved.floatingWidthDp) }
+    var floatingHeightDp by remember { mutableFloatStateOf(saved.floatingHeightDp) }
+    var floatingOffsetX by remember { mutableFloatStateOf(saved.floatingOffsetX) }
+    var floatingOffsetY by remember { mutableFloatStateOf(saved.floatingOffsetY) }
+    var bubbleOffsetX by remember { mutableFloatStateOf(saved.bubbleOffsetX) }
+    var bubbleOffsetY by remember { mutableFloatStateOf(saved.bubbleOffsetY) }
+    var lastExpandedMode by remember {
+        mutableStateOf(if (saved.mode == AiWindowMode.MINIMIZED) AiWindowMode.DOCKED_RIGHT else saved.mode)
+    }
+
+    LaunchedEffect(Unit) {
+        if (saved.mode != AiWindowMode.MINIMIZED) {
+            state.aiWindowMode = saved.mode
+        }
+    }
+
+    fun persistBounds() {
+        WindowLayoutStore.save(
+            context = context,
+            key = "ai",
+            mode = state.aiWindowMode,
+            dockedWidthDp = dockedWidthDp,
+            floatingWidthDp = floatingWidthDp,
+            floatingHeightDp = floatingHeightDp,
+            floatingOffsetX = floatingOffsetX,
+            floatingOffsetY = floatingOffsetY,
+            bubbleOffsetX = bubbleOffsetX,
+            bubbleOffsetY = bubbleOffsetY
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { persistBounds() }
+    }
 
     val handleModeChange: (AiWindowMode) -> Unit = { newMode ->
         if (state.aiWindowMode != AiWindowMode.MINIMIZED) {
             lastExpandedMode = state.aiWindowMode
         }
         state.aiWindowMode = newMode
+        persistBounds()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -517,7 +614,7 @@ private fun GeminiWindowHost(
                             .width(16.dp)
                             .height(72.dp)
                             .pointerInput(maxAllowedDockDp) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                     change.consume()
                                     val deltaDp = dragAmount.x / density.density
                                     dockedWidthDp = (dockedWidthDp - deltaDp).coerceIn(330f, maxAllowedDockDp)
@@ -554,7 +651,7 @@ private fun GeminiWindowHost(
                 val clampedY = floatingOffsetY.coerceIn(28f, (maxHpx - curHpx - 16f).coerceAtLeast(28f))
 
                 val dragModifier = Modifier.pointerInput(maxWpx, maxHpx, curWpx, curHpx) {
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                         change.consume()
                         floatingOffsetX = (floatingOffsetX + dragAmount.x)
                             .coerceIn(8f, (maxWpx - curWpx - 8f).coerceAtLeast(8f))
@@ -603,7 +700,7 @@ private fun GeminiWindowHost(
                             .align(Alignment.BottomEnd)
                             .size(32.dp)
                             .pointerInput(maxWinW, maxWinH) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                     change.consume()
                                     floatingWidthDp = (floatingWidthDp + dragAmount.x / density.density)
                                         .coerceIn(330f, maxWinW)
@@ -656,7 +753,7 @@ private fun GeminiWindowHost(
                         .size(bubbleSizeDp)
                         .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
                         .pointerInput(maxWpx, maxHpx) {
-                            detectDragGestures { change, dragAmount ->
+                            detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                 change.consume()
                                 bubbleOffsetX = (bubbleOffsetX + dragAmount.x)
                                     .coerceIn(10f, (maxWpx - bubblePx - 10f).coerceAtLeast(10f))
@@ -670,6 +767,7 @@ private fun GeminiWindowHost(
                             } else {
                                 lastExpandedMode
                             }
+                            persistBounds()
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -724,7 +822,7 @@ private fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = { state.activeSheet = WorkspaceSheet.BOOKSHELF },
+                    onClick = { state.showBookshelfDrawer = !state.showBookshelfDrawer },
                     modifier = Modifier.size(34.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = "书架", modifier = Modifier.size(19.dp))
@@ -945,20 +1043,35 @@ private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWor
 
             DockSeparator()
 
-            // Hand (Select / Move / Resize Cards!) + Lasso + Text
-            DockToolPill(Icons.Rounded.PanTool, "移动", state.activeTool == ToolType.HAND) {
+            // Pencil Mode Toggle (S Pen writes, Finger pans/scrolls!)
+            DockToolPill(
+                icon = Icons.Rounded.Draw,
+                label = if (state.stylusOnly) "Pencil 开" else "Pencil",
+                selected = state.stylusOnly,
+                showCheck = state.stylusOnly
+            ) {
+                actions.onToggleStylusOnly(!state.stylusOnly)
+            }
+
+            DockSeparator()
+
+            // Pointer (Select / Move / Resize Cards!) + Hand (Pure Canvas Pan!) + Lasso + Text
+            DockToolPill(Icons.Rounded.NearMe, "选择", state.activeTool == ToolType.POINTER, showCheck = true) {
+                actions.onSelectTool(ToolType.POINTER)
+            }
+            DockToolPill(Icons.Rounded.PanTool, "抓手", state.activeTool == ToolType.HAND, showCheck = true) {
                 actions.onSelectTool(ToolType.HAND)
             }
-            DockToolPill(Icons.Rounded.Gesture, "套索", state.activeTool == ToolType.LASSO) {
+            DockToolPill(Icons.Rounded.Gesture, "套索", state.activeTool == ToolType.LASSO, showCheck = true) {
                 actions.onSelectTool(ToolType.LASSO)
             }
-            DockToolPill(Icons.Rounded.TextFields, "文本", state.activeTool == ToolType.TEXT) {
+            DockToolPill(Icons.Rounded.TextFields, "文本", state.activeTool == ToolType.TEXT, showCheck = true) {
                 actions.onSelectTool(ToolType.TEXT)
             }
 
             DockSeparator()
 
-            // Quick Color Dots + Brush/Paper Sheet
+            // Quick Color Dots with Notability-style white checkmark + Brush/Paper Sheet
             state.quickColors.forEach { c ->
                 val selected = c == state.activeColor
                 Box(
@@ -980,6 +1093,14 @@ private fun GeminiBottomToolDock(state: GeminiWorkspaceState, actions: GeminiWor
                             .clip(CircleShape)
                             .background(Color(c))
                     )
+                    if (selected) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "已选中颜色",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 
@@ -1027,7 +1148,13 @@ private fun DockIconBtn(icon: ImageVector, desc: String, enabled: Boolean = true
 }
 
 @Composable
-private fun DockToolPill(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun DockToolPill(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    showCheck: Boolean = true,
+    onClick: () -> Unit
+) {
     Surface(
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -1044,13 +1171,25 @@ private fun DockToolPill(icon: ImageVector, label: String, selected: Boolean, on
                 modifier = Modifier.size(19.dp)
             )
             AnimatedVisibility(visible = selected) {
-                Text(
-                    text = label,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    if (showCheck) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "已选中",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(start = 3.dp)
+                                .size(14.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1522,7 +1661,15 @@ private fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
 }
 
 @Composable
-private fun BookshelfSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+private fun BookshelfSheet(
+    state: GeminiWorkspaceState,
+    actions: GeminiWorkspaceActions,
+    onDismissDrawer: (() -> Unit)? = null
+) {
+    val closeShelf = {
+        onDismissDrawer?.invoke()
+        state.activeSheet = null
+    }
     var query by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
     val docs = remember(refreshTick) { actions.onListNotebooks() }
@@ -1536,18 +1683,18 @@ private fun BookshelfSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("我的书架（${docs.size} 本）", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text("共 ${docs.size} 本笔记本", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = {
                 actions.onCreateNotebook()
-                state.activeSheet = null
+                closeShelf()
             }) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1562,48 +1709,43 @@ private fun BookshelfSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         )
-        filtered.chunked(2).forEachIndexed { rowIdx, pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEachIndexed { colIdx, doc ->
-                    val active = doc.id == currentId
-                    val accent = accents[(rowIdx * 2 + colIdx) % accents.size]
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                actions.onSelectNotebook(doc)
-                                state.activeSheet = null
-                            }
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(width = 6.dp, height = 18.dp).clip(CircleShape).background(accent))
-                                Spacer(Modifier.width(8.dp))
-                                Text(doc.subject, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.weight(1f))
-                                if (active) Text("当前", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(doc.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${doc.pages.size} 页", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                TextButton(
-                                    onClick = { actions.onDuplicateNotebook(doc.id); refreshTick++ },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) { Text("复制", fontSize = 12.sp) }
-                                if (docs.size > 1 && !active) {
-                                    TextButton(
-                                        onClick = { actions.onDeleteNotebook(doc.id); refreshTick++ },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) { Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                                }
-                            }
+        filtered.forEachIndexed { idx, doc ->
+            val active = doc.id == currentId
+            val accent = accents[idx % accents.size]
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        actions.onSelectNotebook(doc)
+                        closeShelf()
+                    }
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(width = 6.dp, height = 18.dp).clip(CircleShape).background(accent))
+                        Spacer(Modifier.width(8.dp))
+                        Text(doc.subject, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.weight(1f))
+                        if (active) Text("当前", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(doc.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${doc.pages.size} 页", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(
+                            onClick = { actions.onDuplicateNotebook(doc.id); refreshTick++ },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) { Text("复制", fontSize = 12.sp) }
+                        if (docs.size > 1 && !active) {
+                            TextButton(
+                                onClick = { actions.onDeleteNotebook(doc.id); refreshTick++ },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) { Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                         }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(14.dp))

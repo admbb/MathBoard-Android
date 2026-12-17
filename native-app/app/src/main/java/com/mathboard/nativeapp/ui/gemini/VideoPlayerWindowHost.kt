@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Minimize
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -53,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,9 +82,9 @@ import com.mathboard.nativeapp.network.VideoCoverResolver
 import kotlin.math.roundToInt
 
 /**
- * Gemini-style Multi-Mode Floating Video Player Window.
- * Enables watching Bilibili / YouTube / Direct MP4 lectures directly inside MathBoard
- * while taking 90Hz S Pen notes on the canvas underneath!
+ * Gemini-style Multi-Mode Floating Video Player Window with persistent layout bounds.
+ * Fixes Bilibili playback via third-party cookies, desktop UA, scheme hijack blocking,
+ * iframe wrapper with bilibili.com base URL, and 1-tap Player/Webpage toggle.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -97,44 +101,116 @@ fun VideoPlayerWindowHost(
     val embedSpec = remember(video.id, video.sourceUrl, video.timestampNote) {
         VideoCoverResolver.buildEmbedSpec(video.sourceUrl, video.timestampNote)
     }
+    var useWebFallback by remember(video.id) { mutableStateOf(false) }
 
-    // Keep ONE persistent WebView across Floating / Docked / Fullscreen / Minimized switches
+    val saved = remember {
+        WindowLayoutStore.load(
+            context = context,
+            key = "video",
+            defaultMode = AiWindowMode.FLOATING,
+            defaultDockedW = 500f,
+            defaultFloatW = 560f,
+            defaultFloatH = 400f
+        )
+    }
+
+    var dockedWidthDp by remember { mutableFloatStateOf(saved.dockedWidthDp) }
+    var floatingWidthDp by remember { mutableFloatStateOf(saved.floatingWidthDp) }
+    var floatingHeightDp by remember { mutableFloatStateOf(saved.floatingHeightDp) }
+    var floatingOffsetX by remember { mutableFloatStateOf(saved.floatingOffsetX) }
+    var floatingOffsetY by remember { mutableFloatStateOf(saved.floatingOffsetY) }
+    var bubbleOffsetX by remember { mutableFloatStateOf(saved.bubbleOffsetX) }
+    var bubbleOffsetY by remember { mutableFloatStateOf(saved.bubbleOffsetY) }
+    var lastExpandedMode by remember {
+        mutableStateOf(if (saved.mode == AiWindowMode.MINIMIZED) AiWindowMode.FLOATING else saved.mode)
+    }
+
+    LaunchedEffect(Unit) {
+        if (state.videoWindowMode == AiWindowMode.FLOATING && saved.mode != AiWindowMode.MINIMIZED) {
+            state.videoWindowMode = saved.mode
+        }
+    }
+
+    fun persistBounds() {
+        WindowLayoutStore.save(
+            context = context,
+            key = "video",
+            mode = state.videoWindowMode,
+            dockedWidthDp = dockedWidthDp,
+            floatingWidthDp = floatingWidthDp,
+            floatingHeightDp = floatingHeightDp,
+            floatingOffsetX = floatingOffsetX,
+            floatingOffsetY = floatingOffsetY,
+            bubbleOffsetX = bubbleOffsetX,
+            bubbleOffsetY = bubbleOffsetY
+        )
+    }
+
+    fun loadVideoIntoWebView(wv: WebView, fallbackWeb: Boolean) {
+        if (fallbackWeb && !embedSpec.webFallbackUrl.isNullOrBlank()) {
+            wv.loadUrl(embedSpec.webFallbackUrl)
+            return
+        }
+        if (embedSpec.isDirectVideo) {
+            val safeUrl = embedSpec.embedUrl.replace("\"", "&quot;")
+            val html = """
+                <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;}
+                video{width:100%;height:100%;object-fit:contain;}</style></head>
+                <body><video src="$safeUrl" controls autoplay playsinline></video></body></html>
+            """.trimIndent()
+            wv.loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
+        } else if (embedSpec.useIframeWrapper) {
+            val safeUrl = embedSpec.embedUrl.replace("\"", "&quot;")
+            val html = """
+                <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
+                iframe{width:100%;height:100%;border:0;display:block;}</style></head>
+                <body><iframe src="$safeUrl" scrolling="no" allowfullscreen="true"
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                  sandbox="allow-top-navigation allow-same-origin allow-forms allow-scripts allow-popups"></iframe></body></html>
+            """.trimIndent()
+            wv.loadDataWithBaseURL(embedSpec.referer ?: "https://www.bilibili.com/", html, "text/html", "utf-8", null)
+        } else {
+            val headers = buildMap {
+                embedSpec.referer?.let { put("Referer", it) }
+            }
+            wv.loadUrl(embedSpec.embedUrl, headers)
+        }
+    }
+
     val playerWebView = remember(video.id, embedSpec.embedUrl) {
         WebView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            // Desktop Chrome UA prevents Bilibili from blocking playback with "Open in App" wall
             settings.userAgentString =
-                "Mozilla/5.0 (Linux; Android 15; SM-X620) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
-            if (embedSpec.isDirectVideo) {
-                val safeUrl = embedSpec.embedUrl.replace("\"", "&quot;")
-                val html = """
-                    <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
-                    <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;}
-                    video{width:100%;height:100%;object-fit:contain;}</style></head>
-                    <body><video src="$safeUrl" controls autoplay playsinline></video></body></html>
-                """.trimIndent()
-                loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
-            } else {
-                val headers = buildMap {
-                    embedSpec.referer?.let { put("Referer", it) }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                    // Block bilibili://, intent://, market:// app-hijack redirects inside embedded player
+                    return scheme != "http" && scheme != "https"
                 }
-                loadUrl(embedSpec.embedUrl, headers)
             }
+            loadVideoIntoWebView(this, false)
         }
     }
 
     DisposableEffect(playerWebView) {
         onDispose {
+            persistBounds()
             (playerWebView.parent as? ViewGroup)?.removeView(playerWebView)
             playerWebView.stopLoading()
             playerWebView.loadUrl("about:blank")
@@ -142,20 +218,12 @@ fun VideoPlayerWindowHost(
         }
     }
 
-    var dockedWidthDp by remember { mutableFloatStateOf(500f) }
-    var floatingWidthDp by remember { mutableFloatStateOf(540f) }
-    var floatingHeightDp by remember { mutableFloatStateOf(390f) }
-    var floatingOffsetX by remember { mutableFloatStateOf(-1f) }
-    var floatingOffsetY by remember { mutableFloatStateOf(-1f) }
-    var bubbleOffsetX by remember { mutableFloatStateOf(-1f) }
-    var bubbleOffsetY by remember { mutableFloatStateOf(-1f) }
-    var lastExpandedMode by remember { mutableStateOf(AiWindowMode.FLOATING) }
-
     val handleModeChange: (AiWindowMode) -> Unit = { newMode ->
         if (state.videoWindowMode != AiWindowMode.MINIMIZED) {
             lastExpandedMode = state.videoWindowMode
         }
         state.videoWindowMode = newMode
+        persistBounds()
     }
 
     val captureCurrentFrame: () -> Unit = {
@@ -167,6 +235,11 @@ fun VideoPlayerWindowHost(
             playerWebView.draw(c)
             onCaptureSnapshotToCanvas(bmp)
         }
+    }
+
+    val togglePlayerSource: () -> Unit = {
+        useWebFallback = !useWebFallback
+        loadVideoIntoWebView(playerWebView, useWebFallback)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -200,14 +273,17 @@ fun VideoPlayerWindowHost(
                     ) {
                         VideoWindowContent(
                             video = video,
-                            platformLabel = embedSpec.platformLabel,
+                            platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
+                            hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
+                            useWebFallback = useWebFallback,
                             playerWebView = playerWebView,
                             windowMode = AiWindowMode.DOCKED_RIGHT,
                             onChangeWindowMode = handleModeChange,
+                            onToggleWebFallback = togglePlayerSource,
                             onInsertNote = { onInsertNoteCard("[视频笔记 ${video.timestampNote}] ${video.title}") },
                             onCaptureFrame = captureCurrentFrame,
                             onOpenExternal = { onOpenExternal(video.sourceUrl) },
-                            onClose = onClose
+                            onClose = { persistBounds(); onClose() }
                         )
                     }
 
@@ -217,7 +293,9 @@ fun VideoPlayerWindowHost(
                             .width(16.dp)
                             .height(72.dp)
                             .pointerInput(maxAllowedDockDp) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(
+                                    onDragEnd = { persistBounds() }
+                                ) { change, dragAmount ->
                                     change.consume()
                                     val deltaDp = dragAmount.x / density.density
                                     dockedWidthDp = (dockedWidthDp - deltaDp).coerceIn(340f, maxAllowedDockDp)
@@ -254,7 +332,9 @@ fun VideoPlayerWindowHost(
                 val clampedY = floatingOffsetY.coerceIn(28f, (maxHpx - curHpx - 16f).coerceAtLeast(28f))
 
                 val dragModifier = Modifier.pointerInput(maxWpx, maxHpx, curWpx, curHpx) {
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(
+                        onDragEnd = { persistBounds() }
+                    ) { change, dragAmount ->
                         change.consume()
                         floatingOffsetX = (floatingOffsetX + dragAmount.x)
                             .coerceIn(8f, (maxWpx - curWpx - 8f).coerceAtLeast(8f))
@@ -280,15 +360,18 @@ fun VideoPlayerWindowHost(
                     ) {
                         VideoWindowContent(
                             video = video,
-                            platformLabel = embedSpec.platformLabel,
+                            platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
+                            hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
+                            useWebFallback = useWebFallback,
                             playerWebView = playerWebView,
                             windowMode = AiWindowMode.FLOATING,
                             onChangeWindowMode = handleModeChange,
                             dragHandleModifier = dragModifier,
+                            onToggleWebFallback = togglePlayerSource,
                             onInsertNote = { onInsertNoteCard("[视频笔记 ${video.timestampNote}] ${video.title}") },
                             onCaptureFrame = captureCurrentFrame,
                             onOpenExternal = { onOpenExternal(video.sourceUrl) },
-                            onClose = onClose
+                            onClose = { persistBounds(); onClose() }
                         )
                     }
 
@@ -298,7 +381,9 @@ fun VideoPlayerWindowHost(
                             .align(Alignment.BottomEnd)
                             .size(32.dp)
                             .pointerInput(maxWinW, maxWinH) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(
+                                    onDragEnd = { persistBounds() }
+                                ) { change, dragAmount ->
                                     change.consume()
                                     floatingWidthDp = (floatingWidthDp + dragAmount.x / density.density)
                                         .coerceIn(340f, maxWinW)
@@ -339,7 +424,9 @@ fun VideoPlayerWindowHost(
                         .size(bubbleSizeDp)
                         .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
                         .pointerInput(maxWpx, maxHpx) {
-                            detectDragGestures { change, dragAmount ->
+                            detectDragGestures(
+                                onDragEnd = { persistBounds() }
+                            ) { change, dragAmount ->
                                 change.consume()
                                 bubbleOffsetX = (bubbleOffsetX + dragAmount.x)
                                     .coerceIn(10f, (maxWpx - bubblePx - 10f).coerceAtLeast(10f))
@@ -353,6 +440,7 @@ fun VideoPlayerWindowHost(
                             } else {
                                 lastExpandedMode
                             }
+                            persistBounds()
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -376,14 +464,17 @@ fun VideoPlayerWindowHost(
                 ) {
                     VideoWindowContent(
                         video = video,
-                        platformLabel = embedSpec.platformLabel,
+                        platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
+                        hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
+                        useWebFallback = useWebFallback,
                         playerWebView = playerWebView,
                         windowMode = AiWindowMode.FULLSCREEN,
                         onChangeWindowMode = handleModeChange,
+                        onToggleWebFallback = togglePlayerSource,
                         onInsertNote = { onInsertNoteCard("[视频笔记 ${video.timestampNote}] ${video.title}") },
                         onCaptureFrame = captureCurrentFrame,
                         onOpenExternal = { onOpenExternal(video.sourceUrl) },
-                        onClose = onClose
+                        onClose = { persistBounds(); onClose() }
                     )
                 }
             }
@@ -395,10 +486,13 @@ fun VideoPlayerWindowHost(
 private fun VideoWindowContent(
     video: VideoCard,
     platformLabel: String,
+    hasWebFallback: Boolean,
+    useWebFallback: Boolean,
     playerWebView: WebView,
     windowMode: AiWindowMode,
     onChangeWindowMode: (AiWindowMode) -> Unit,
     dragHandleModifier: Modifier = Modifier,
+    onToggleWebFallback: () -> Unit,
     onInsertNote: () -> Unit,
     onCaptureFrame: () -> Unit,
     onOpenExternal: () -> Unit,
@@ -499,7 +593,6 @@ private fun VideoWindowContent(
             }
         }
 
-        // Action pills: Take Timestamp Note / Snapshot Frame to Canvas / External Open
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -511,6 +604,13 @@ private fun VideoWindowContent(
         ) {
             VideoActionChip(Icons.Rounded.EditNote, "插入视频笔记", primary = true, onClick = onInsertNote)
             VideoActionChip(Icons.Rounded.AddPhotoAlternate, "截屏入画布", onClick = onCaptureFrame)
+            if (hasWebFallback) {
+                VideoActionChip(
+                    Icons.Rounded.Language,
+                    if (useWebFallback) "切回播放器" else "切网页版",
+                    onClick = onToggleWebFallback
+                )
+            }
             VideoActionChip(Icons.Rounded.OpenInNew, "外部打开", onClick = onOpenExternal)
         }
 

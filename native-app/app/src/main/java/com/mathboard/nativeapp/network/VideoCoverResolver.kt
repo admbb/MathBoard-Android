@@ -24,7 +24,9 @@ class VideoCoverResolver {
         val platformLabel: String,
         val embedUrl: String,
         val isDirectVideo: Boolean = false,
-        val referer: String? = null
+        val referer: String? = null,
+        val webFallbackUrl: String? = null,
+        val useIframeWrapper: Boolean = false
     )
 
     private val httpClient = OkHttpClient.Builder()
@@ -266,12 +268,20 @@ class VideoCoverResolver {
                 val bvid = bvMatch.value
                 val page = urlObj?.queryParameter("p")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                 val embed = buildString {
-                    append("https://player.bilibili.com/player.html?bvid=").append(bvid)
+                    append("https://player.bilibili.com/player.html?isOutside=true&bvid=").append(bvid)
                     append("&page=").append(page)
-                    append("&high_quality=1&danmaku=0&autoplay=1")
+                    append("&high_quality=1&danmaku=0&autoplay=0")
                     if (startSec > 0) append("&t=").append(startSec)
                 }
-                return EmbedPlaybackSpec("B站播放器", embed, isDirectVideo = false, referer = "https://www.bilibili.com/")
+                val webUrl = "https://www.bilibili.com/video/$bvid?p=$page" + if (startSec > 0) "&t=$startSec" else ""
+                return EmbedPlaybackSpec(
+                    platformLabel = "B站播放器",
+                    embedUrl = embed,
+                    isDirectVideo = false,
+                    referer = "https://www.bilibili.com/",
+                    webFallbackUrl = webUrl,
+                    useIframeWrapper = true
+                )
             }
 
             val ytId = extractYouTubeId(normalized)
@@ -281,7 +291,14 @@ class VideoCoverResolver {
                     append("?autoplay=1&playsinline=1&rel=0")
                     if (startSec > 0) append("&start=").append(startSec)
                 }
-                return EmbedPlaybackSpec("YouTube", embed, isDirectVideo = false, referer = "https://www.youtube.com/")
+                return EmbedPlaybackSpec(
+                    platformLabel = "YouTube",
+                    embedUrl = embed,
+                    isDirectVideo = false,
+                    referer = "https://www.youtube.com/",
+                    webFallbackUrl = "https://www.youtube.com/watch?v=$ytId",
+                    useIframeWrapper = false
+                )
             }
 
             if (isDirectVideoUrl(normalized)) {

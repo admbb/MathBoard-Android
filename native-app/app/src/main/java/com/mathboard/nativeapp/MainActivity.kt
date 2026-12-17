@@ -255,8 +255,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onSelectTool(tool: ToolType) {
         uiState.activeTool = tool
         canvasView.activeTool = tool
-        if (tool == ToolType.HAND) {
-            Toast.makeText(this, "移动模式：点击公式/图片可直接拖动，拖蓝点缩放", Toast.LENGTH_SHORT).show()
+        when (tool) {
+            ToolType.POINTER -> Toast.makeText(this, "选择模式：点击公式/图片/视频可拖动，拖蓝点缩放，双击编辑", Toast.LENGTH_SHORT).show()
+            ToolType.HAND -> Toast.makeText(this, "抓手模式：拖动平移画布视野", Toast.LENGTH_SHORT).show()
+            else -> {}
         }
     }
 
@@ -278,6 +280,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onToggleStylusOnly(enabled: Boolean) {
         uiState.stylusOnly = enabled
         canvasView.palmRejection.stylusOnlyWriting = enabled
+        Toast.makeText(
+            this,
+            if (enabled) "Pencil 模式已开启：S Pen 书写，手指滑动平移画布" else "Pencil 模式已关闭：手指与 S Pen 均可书写",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     override fun onSelectCanvasMode(mode: CanvasMode) {

@@ -57,6 +57,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,15 +97,53 @@ fun GeoGebraWindowHost(
     state: GeminiWorkspaceState,
     controller: GeoGebraSidebarController
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
-    var dockedWidthDp by remember { mutableFloatStateOf(520f) }
-    var floatingWidthDp by remember { mutableFloatStateOf(560f) }
-    var floatingHeightDp by remember { mutableFloatStateOf(520f) }
-    var floatingOffsetX by remember { mutableFloatStateOf(-1f) }
-    var floatingOffsetY by remember { mutableFloatStateOf(-1f) }
-    var bubbleOffsetX by remember { mutableFloatStateOf(-1f) }
-    var bubbleOffsetY by remember { mutableFloatStateOf(-1f) }
-    var lastExpandedMode by remember { mutableStateOf(AiWindowMode.FLOATING) }
+    val saved = remember {
+        WindowLayoutStore.load(
+            context = context,
+            key = "geogebra",
+            defaultMode = AiWindowMode.FLOATING,
+            defaultDockedW = 520f,
+            defaultFloatW = 560f,
+            defaultFloatH = 520f
+        )
+    }
+    var dockedWidthDp by remember { mutableFloatStateOf(saved.dockedWidthDp) }
+    var floatingWidthDp by remember { mutableFloatStateOf(saved.floatingWidthDp) }
+    var floatingHeightDp by remember { mutableFloatStateOf(saved.floatingHeightDp) }
+    var floatingOffsetX by remember { mutableFloatStateOf(saved.floatingOffsetX) }
+    var floatingOffsetY by remember { mutableFloatStateOf(saved.floatingOffsetY) }
+    var bubbleOffsetX by remember { mutableFloatStateOf(saved.bubbleOffsetX) }
+    var bubbleOffsetY by remember { mutableFloatStateOf(saved.bubbleOffsetY) }
+    var lastExpandedMode by remember {
+        mutableStateOf(if (saved.mode == AiWindowMode.MINIMIZED) AiWindowMode.FLOATING else saved.mode)
+    }
+
+    LaunchedEffect(Unit) {
+        if (saved.mode != AiWindowMode.MINIMIZED) {
+            state.geoGebraWindowMode = saved.mode
+        }
+    }
+
+    fun persistBounds() {
+        WindowLayoutStore.save(
+            context = context,
+            key = "geogebra",
+            mode = state.geoGebraWindowMode,
+            dockedWidthDp = dockedWidthDp,
+            floatingWidthDp = floatingWidthDp,
+            floatingHeightDp = floatingHeightDp,
+            floatingOffsetX = floatingOffsetX,
+            floatingOffsetY = floatingOffsetY,
+            bubbleOffsetX = bubbleOffsetX,
+            bubbleOffsetY = bubbleOffsetY
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { persistBounds() }
+    }
 
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var showModeDialog by remember { mutableStateOf(false) }
@@ -113,6 +154,7 @@ fun GeoGebraWindowHost(
             lastExpandedMode = state.geoGebraWindowMode
         }
         state.geoGebraWindowMode = newMode
+        persistBounds()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -163,7 +205,7 @@ fun GeoGebraWindowHost(
                             .width(16.dp)
                             .height(72.dp)
                             .pointerInput(maxAllowedDockDp) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                     change.consume()
                                     val deltaDp = dragAmount.x / density.density
                                     dockedWidthDp = (dockedWidthDp - deltaDp).coerceIn(360f, maxAllowedDockDp)
@@ -200,7 +242,7 @@ fun GeoGebraWindowHost(
                 val clampedY = floatingOffsetY.coerceIn(28f, (maxHpx - curHpx - 16f).coerceAtLeast(28f))
 
                 val dragModifier = Modifier.pointerInput(maxWpx, maxHpx, curWpx, curHpx) {
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                         change.consume()
                         floatingOffsetX = (floatingOffsetX + dragAmount.x)
                             .coerceIn(8f, (maxWpx - curWpx - 8f).coerceAtLeast(8f))
@@ -244,7 +286,7 @@ fun GeoGebraWindowHost(
                             .align(Alignment.BottomEnd)
                             .size(32.dp)
                             .pointerInput(maxWinW, maxWinH) {
-                                detectDragGestures { change, dragAmount ->
+                                detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                     change.consume()
                                     floatingWidthDp = (floatingWidthDp + dragAmount.x / density.density)
                                         .coerceIn(360f, maxWinW)
@@ -285,7 +327,7 @@ fun GeoGebraWindowHost(
                         .size(bubbleSizeDp)
                         .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
                         .pointerInput(maxWpx, maxHpx) {
-                            detectDragGestures { change, dragAmount ->
+                            detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                 change.consume()
                                 bubbleOffsetX = (bubbleOffsetX + dragAmount.x)
                                     .coerceIn(10f, (maxWpx - bubblePx - 10f).coerceAtLeast(10f))
@@ -299,6 +341,7 @@ fun GeoGebraWindowHost(
                             } else {
                                 lastExpandedMode
                             }
+                            persistBounds()
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {

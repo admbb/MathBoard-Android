@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 720
-        versionName = "7.2.0-gemini-geogebra-video-smx620"
+        versionCode = 730
+        versionName = "7.3.0-pencil-bili-drawer-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

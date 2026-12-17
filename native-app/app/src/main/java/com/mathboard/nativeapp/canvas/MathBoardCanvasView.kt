@@ -453,16 +453,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
         if (isPinching) return true
 
-        // 2. Direct Card Select / Move / Resize in HAND mode (Finger & S Pen both supported!)
+        // 2. Pointer (select/move cards) & Hand (pure canvas pan) & Pencil Mode (stylus-only writing, finger pans)
         val isStylus = PalmRejectionController.isStylusTool(primaryTool)
         if (!isStylus) {
-            if (activeTool == ToolType.HAND) {
+            if (activeTool == ToolType.POINTER) {
                 handleHandOrCardTouch(event)
+                return true
+            }
+            if (activeTool == ToolType.HAND) {
+                handleSingleFingerPan(event)
                 return true
             }
             val rejectPalm = palmRejection.shouldRejectFingerDraw(primaryTool, event.pointerCount, event.eventTime, event.getTouchMajor(0))
             if (rejectPalm) {
-                if (!palmRejection.isStylusHovering && !palmRejection.isStylusDown && event.getTouchMajor(0) <= 38f) {
+                if (!palmRejection.isStylusHovering && !palmRejection.isStylusDown && event.getTouchMajor(0) <= 44f) {
                     handleSingleFingerPan(event)
                 }
                 return true
@@ -474,8 +478,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val sideErase = isStylus && PalmRejectionController.isSideButtonErase(event.buttonState, primaryTool)
         val effectiveTool = if (sideErase) ToolType.ERASER else activeTool
 
-        if (effectiveTool == ToolType.HAND) {
+        if (effectiveTool == ToolType.POINTER) {
             handleHandOrCardTouch(event)
+            return true
+        }
+
+        if (effectiveTool == ToolType.HAND) {
+            handleSingleFingerPan(event)
             return true
         }
 

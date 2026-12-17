@@ -16,6 +16,7 @@ enum class ToolType(val label: String) {
     ERASER("橡皮"),
     LASSO("套索"),
     TEXT("文本"),
+    POINTER("选择"),
     HAND("抓手")
 }
 
