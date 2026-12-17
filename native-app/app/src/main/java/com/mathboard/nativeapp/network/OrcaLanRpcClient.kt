@@ -334,47 +334,71 @@ class OrcaLanRpcClient(context: Context) {
 
     private suspend fun openAuthenticatedConnection(cfg: LanConfig): AuthenticatedConnection {
         val serverPubKey = decodePublicKey(cfg.serverPublicKeyB64)
-        val clientKp = TweetNaClBox.keyPair()
-        val sharedKey = TweetNaClBox.before(serverPubKey, clientKp.secretKey)
+        val clientHello = OrcaE2eeV2Session.createClientHello()
+        val legacySharedKey = TweetNaClBox.before(serverPubKey, clientHello.clientKeyPair.secretKey)
 
         val readySignal = CompletableDeferred<Unit>()
         val authSignal = CompletableDeferred<Unit>()
         val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
         val streamHandlers = ConcurrentHashMap<String, (JSONObject) -> Unit>()
         var handshakeState = 0 // 0=awaiting_ready, 1=awaiting_auth, 2=ready
+        var v2Session: OrcaE2eeV2Session? = null
+
+        fun sealOutbound(plaintext: String): String =
+            v2Session?.sealText(plaintext) ?: encryptFrame(plaintext, legacySharedKey)
+
+        fun openInbound(frameB64: String): String? =
+            v2Session?.openText(frameB64) ?: decryptFrame(frameB64, legacySharedKey)
 
         val request = Request.Builder().url(cfg.wsUrl).build()
         val ws = wsHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                val hello = JSONObject()
-                    .put("type", "e2ee_hello")
-                    .put("publicKeyB64", Base64.encodeToString(clientKp.publicKey, Base64.NO_WRAP))
-                webSocket.send(hello.toString())
+                // Always initiate Orca Mobile E2EE v2 (avoids "使用旧版加密" warning on desktop Orca)
+                webSocket.send(clientHello.helloJson)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (handshakeState == 0) {
                     val obj = runCatching { JSONObject(text) }.getOrNull()
                     if (obj?.optString("type") == "e2ee_ready") {
-                        handshakeState = 1
-                        readySignal.complete(Unit)
-                        val authPlain = JSONObject()
-                            .put("type", "e2ee_auth")
-                            .put("deviceToken", cfg.deviceToken)
-                            .toString()
-                        webSocket.send(encryptFrame(authPlain, sharedKey))
+                        try {
+                            if (obj.optInt("v", 1) == 2) {
+                                val session = OrcaE2eeV2Session.completeHandshake(clientHello, obj, serverPubKey)
+                                v2Session = session
+                                handshakeState = 1
+                                readySignal.complete(Unit)
+                                val authPlain = JSONObject()
+                                    .put("type", "e2ee_auth")
+                                    .put("v", 2)
+                                    .put("deviceToken", cfg.deviceToken)
+                                    .put("transcriptHashB64", session.transcriptHashB64)
+                                    .toString()
+                                webSocket.send(session.sealText(authPlain))
+                            } else {
+                                handshakeState = 1
+                                readySignal.complete(Unit)
+                                val authPlain = JSONObject()
+                                    .put("type", "e2ee_auth")
+                                    .put("deviceToken", cfg.deviceToken)
+                                    .toString()
+                                webSocket.send(encryptFrame(authPlain, legacySharedKey))
+                            }
+                        } catch (t: Throwable) {
+                            readySignal.completeExceptionally(t)
+                            authSignal.completeExceptionally(t)
+                        }
                     } else {
-                        val err = IllegalStateException("E2EE 握手失败：$text")
+                        val err = IllegalStateException("E2EE v2 握手失败：$text")
                         readySignal.completeExceptionally(err)
                         authSignal.completeExceptionally(err)
                     }
                     return
                 }
 
-                val decrypted = decryptFrame(text, sharedKey)
+                val decrypted = openInbound(text)
                 if (decrypted == null) {
                     if (handshakeState == 1) {
-                        authSignal.completeExceptionally(IllegalStateException("NaCl 解密失败，请检查服务端公钥是否匹配"))
+                        authSignal.completeExceptionally(IllegalStateException("E2EE v2 解密失败，请检查服务端公钥是否匹配"))
                     }
                     return
                 }
@@ -384,6 +408,12 @@ class OrcaLanRpcClient(context: Context) {
 
                 if (handshakeState == 1) {
                     if (obj.optString("type") == "e2ee_authenticated") {
+                        val expectedHash = v2Session?.transcriptHashB64
+                        val serverHash = obj.optString("transcriptHashB64", "")
+                        if (expectedHash != null && serverHash.isNotEmpty() && serverHash != expectedHash) {
+                            authSignal.completeExceptionally(IllegalStateException("E2EE v2 transcriptHash 校验失败"))
+                            return
+                        }
                         handshakeState = 2
                         authSignal.complete(Unit)
                     } else {
@@ -441,12 +471,12 @@ class OrcaLanRpcClient(context: Context) {
             throw t
         }
 
-        return AuthenticatedConnection(ws, sharedKey, pendingCalls, streamHandlers)
+        return AuthenticatedConnection(ws, ::sealOutbound, pendingCalls, streamHandlers)
     }
 
     private class AuthenticatedConnection(
         private val ws: WebSocket,
-        private val sharedKey: ByteArray,
+        private val sealOutbound: (String) -> String,
         private val pendingCalls: ConcurrentHashMap<String, CompletableDeferred<JSONObject>>,
         private val streamHandlers: ConcurrentHashMap<String, (JSONObject) -> Unit>
     ) {
@@ -458,7 +488,7 @@ class OrcaLanRpcClient(context: Context) {
                 .put("id", id)
                 .put("method", method)
                 .put("params", params)
-            ws.send(encryptFrame(req.toString(), sharedKey))
+            ws.send(sealOutbound(req.toString()))
             return try {
                 withTimeout(timeoutMs) { deferred.await() }
             } catch (t: Throwable) {
@@ -474,7 +504,7 @@ class OrcaLanRpcClient(context: Context) {
                 .put("id", id)
                 .put("method", method)
                 .put("params", params)
-            ws.send(encryptFrame(req.toString(), sharedKey))
+            ws.send(sealOutbound(req.toString()))
             return id
         }
 
@@ -485,7 +515,7 @@ class OrcaLanRpcClient(context: Context) {
                     .put("id", UUID.randomUUID().toString())
                     .put("method", "agentSession.unsubscribe")
                     .put("params", JSONObject().put("sessionId", sessionId))
-                ws.send(encryptFrame(req.toString(), sharedKey))
+                ws.send(sealOutbound(req.toString()))
             }
         }
 

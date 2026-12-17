@@ -6,6 +6,7 @@ import com.mathboard.nativeapp.ink.SmartShapeRecognizer
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.model.StrokePoint
 import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
+import com.mathboard.nativeapp.network.OrcaE2eeV2Session
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
 import com.mathboard.nativeapp.network.TweetNaClBox
 import com.mathboard.nativeapp.network.VideoCoverResolver
@@ -192,5 +193,59 @@ class MathEngineAndPalmTest {
         assertEquals(6768, parsed?.port)
         assertEquals("tok_abc123", parsed?.deviceToken)
         assertEquals(null, OrcaLanRpcClient.parsePairingOffer("https://evil.example.com"))
+    }
+
+    @Test
+    fun orcaE2eeV2HandshakeAndMonotonicFraming() {
+        val serverKp = TweetNaClBox.keyPair()
+        val clientKp = TweetNaClBox.keyPair()
+        val clientNonce = ByteArray(32) { (it + 1).toByte() }
+        val desktopNonce = ByteArray(32) { (it + 65).toByte() }
+
+        val hello = OrcaE2eeV2Session.createClientHello(clientKp, clientNonce)
+        val ready = org.json.JSONObject()
+            .put("type", "e2ee_ready")
+            .put("v", 2)
+            .put("desktopPublicKeyB64", java.util.Base64.getEncoder().encodeToString(serverKp.publicKey))
+            .put("clientNonceB64", hello.clientNonceB64)
+            .put("desktopNonceB64", java.util.Base64.getEncoder().encodeToString(desktopNonce))
+            .put(
+                "selection",
+                org.json.JSONObject()
+                    .put("framing", 2)
+                    .put("payloadKinds", org.json.JSONArray().put("text").put("binary"))
+                    .put("cipher", "xsalsa20-poly1305")
+            )
+            .put(
+                "context",
+                org.json.JSONObject()
+                    .put("protocol", "orca-mobile-e2ee")
+                    .put("initiator", "mobile")
+                    .put("responder", "desktop")
+                    .put("transport", "direct")
+            )
+
+        val session = OrcaE2eeV2Session.completeHandshake(hello, ready, serverKp.publicKey)
+        assertTrue(session.transcriptHashB64.length == 44)
+
+        // Mobile -> Desktop counter 0 & 1
+        val authPlain = """{"type":"e2ee_auth","v":2,"deviceToken":"tok","transcriptHashB64":"${session.transcriptHashB64}"}"""
+        val frame0 = session.sealText(authPlain)
+        assertEquals(authPlain, session.openAsDesktopForTest(frame0, 0L))
+        // Wrong counter must fail replay check
+        assertEquals(null, session.openAsDesktopForTest(frame0, 1L))
+
+        val rpcPlain = """{"id":"1","method":"status.get","params":{}}"""
+        val frame1 = session.sealText(rpcPlain)
+        assertEquals(rpcPlain, session.openAsDesktopForTest(frame1, 1L))
+
+        // Desktop -> Mobile counter 0 & 1
+        val srvFrame0 = session.sealAsDesktopForTest("""{"type":"e2ee_authenticated","v":2}""", 0L)
+        assertEquals("""{"type":"e2ee_authenticated","v":2}""", session.openText(srvFrame0))
+        // Replaying frame 0 after counter moved to 1 must fail
+        assertEquals(null, session.openText(srvFrame0))
+
+        val srvFrame1 = session.sealAsDesktopForTest("""{"id":"1","ok":true,"result":{}}""", 1L)
+        assertEquals("""{"id":"1","ok":true,"result":{}}""", session.openText(srvFrame1))
     }
 }
