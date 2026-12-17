@@ -1,4 +1,6 @@
-#![allow(non_snake_case)]
+#![allow(non_snake_case, non_camel_case_types)]
+mod calculus;
+use calculus::*;
 
 use std::ffi::{c_char, c_void, CStr, CString};
 
@@ -25,25 +27,38 @@ pub struct JNINativeInterface {
     pub reserved3: *mut c_void,
     pub _pad_4_to_166: [*mut c_void; 163],
     pub NewStringUTF: unsafe extern "C" fn(env: *mut JNIEnv, utf: *const c_char) -> jstring, // 167
-    pub GetStringUTFLength: unsafe extern "C" fn(env: *mut JNIEnv, str_: jstring) -> jsize, // 168
-    pub GetStringUTFChars:
-        unsafe extern "C" fn(env: *mut JNIEnv, str_: jstring, isCopy: *mut jboolean) -> *const c_char, // 169
+    pub GetStringUTFLength: unsafe extern "C" fn(env: *mut JNIEnv, str_: jstring) -> jsize,  // 168
+    pub GetStringUTFChars: unsafe extern "C" fn(
+        env: *mut JNIEnv,
+        str_: jstring,
+        isCopy: *mut jboolean,
+    ) -> *const c_char, // 169
     pub ReleaseStringUTFChars:
         unsafe extern "C" fn(env: *mut JNIEnv, str_: jstring, chars: *const c_char), // 170
-    pub GetArrayLength: unsafe extern "C" fn(env: *mut JNIEnv, array: jobject) -> jsize, // 171
+    pub GetArrayLength: unsafe extern "C" fn(env: *mut JNIEnv, array: jobject) -> jsize,     // 171
     pub _pad_172_to_180: [*mut c_void; 9],
     pub NewFloatArray: unsafe extern "C" fn(env: *mut JNIEnv, len: jsize) -> jfloatArray, // 181
     pub NewDoubleArray: unsafe extern "C" fn(env: *mut JNIEnv, len: jsize) -> jdoubleArray, // 182
     pub _pad_183_to_188: [*mut c_void; 6],
-    pub GetFloatArrayElements:
-        unsafe extern "C" fn(env: *mut JNIEnv, array: jfloatArray, isCopy: *mut jboolean) -> *mut jfloat, // 189
-    pub GetDoubleArrayElements:
-        unsafe extern "C" fn(env: *mut JNIEnv, array: jdoubleArray, isCopy: *mut jboolean) -> *mut jdouble, // 190
+    pub GetFloatArrayElements: unsafe extern "C" fn(
+        env: *mut JNIEnv,
+        array: jfloatArray,
+        isCopy: *mut jboolean,
+    ) -> *mut jfloat, // 189
+    pub GetDoubleArrayElements: unsafe extern "C" fn(
+        env: *mut JNIEnv,
+        array: jdoubleArray,
+        isCopy: *mut jboolean,
+    ) -> *mut jdouble, // 190
     pub _pad_191_to_196: [*mut c_void; 6],
     pub ReleaseFloatArrayElements:
         unsafe extern "C" fn(env: *mut JNIEnv, array: jfloatArray, elems: *mut jfloat, mode: jint), // 197
-    pub ReleaseDoubleArrayElements:
-        unsafe extern "C" fn(env: *mut JNIEnv, array: jdoubleArray, elems: *mut jdouble, mode: jint), // 198
+    pub ReleaseDoubleArrayElements: unsafe extern "C" fn(
+        env: *mut JNIEnv,
+        array: jdoubleArray,
+        elems: *mut jdouble,
+        mode: jint,
+    ), // 198
     pub _pad_199_to_212: [*mut c_void; 14],
     pub SetFloatArrayRegion: unsafe extern "C" fn(
         env: *mut JNIEnv,
@@ -204,7 +219,12 @@ fn convert_latex_expr(src: &str) -> Result<String, String> {
         }
     }
 
-    fn read_group(chars: &[char], i: &mut usize, open: char, close: char) -> Result<String, String> {
+    fn read_group(
+        chars: &[char],
+        i: &mut usize,
+        open: char,
+        close: char,
+    ) -> Result<String, String> {
         if *i >= chars.len() || chars[*i] != open {
             return Err("missing group".into());
         }
@@ -466,10 +486,15 @@ enum Tok {
 
 fn tokenize_math(raw: &str) -> Result<Vec<Tok>, String> {
     let s = raw
+        .to_ascii_lowercase()
+        .replace('·', "*")
+        .replace('（', "(")
+        .replace('）', ")")
+        .replace('√', "sqrt")
         .replace('−', "-")
         .replace('×', "*")
         .replace('÷', "/")
-        .replace('π', "pi")
+        .replace('π', " pi ")
         .replace('²', "^2")
         .replace('³', "^3");
     let chars: Vec<char> = s.chars().collect();
@@ -484,11 +509,23 @@ fn tokenize_math(raw: &str) -> Result<Vec<Tok>, String> {
             while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                 i += 1;
             }
+            if chars.get(i) == Some(&'e') {
+                let j = i + 1 + usize::from(matches!(chars.get(i + 1), Some('+' | '-')));
+                if chars.get(j).is_some_and(char::is_ascii_digit) {
+                    i = j;
+                    while i < chars.len() && chars[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
+            }
             let num: f64 = chars[start..i]
                 .iter()
                 .collect::<String>()
                 .parse()
-                .map_err(|_| "invalid number".to_string())?;
+                .map_err(|_| "数字格式错误".to_string())?;
+            if !num.is_finite() {
+                return Err("数字超出范围".into());
+            }
             raw_toks.push(Tok::Num(num));
         } else if c.is_ascii_alphabetic() {
             let start = i;
@@ -507,7 +544,7 @@ fn tokenize_math(raw: &str) -> Result<Vec<Tok>, String> {
             raw_toks.push(Tok::RParen);
             i += 1;
         } else {
-            return Err(format!("unexpected char '{}'", c));
+            return Err(format!("无法识别字符 '{}'", c));
         }
     }
 
@@ -517,7 +554,11 @@ fn tokenize_math(raw: &str) -> Result<Vec<Tok>, String> {
         if let Some(prev) = out.last() {
             let prev_val = matches!(prev, Tok::Num(_) | Tok::Ident(_) | Tok::RParen);
             let cur_val = matches!(t, Tok::Ident(_) | Tok::LParen | Tok::Num(_));
-            let is_fn_call = matches!(prev, Tok::Ident(_)) && matches!(t, Tok::LParen);
+            let is_fn_call = matches!(prev, Tok::Ident(id) if !matches!(id.as_str(),"x"|"e"|"pi"))
+                && matches!(t, Tok::LParen);
+            if matches!(prev, Tok::Num(_)) && matches!(t, Tok::Num(_)) {
+                return Err("数字之间缺少运算符".into());
+            }
             if prev_val && cur_val && !is_fn_call {
                 out.push(Tok::Op('*'));
             }
@@ -591,31 +632,65 @@ impl MathParser {
                     self.next();
                     let arg = self.parse_add()?;
                     if self.next() != Some(Tok::RParen) {
-                        return Err("missing )".into());
+                        return Err("缺少右括号".into());
+                    }
+                    if !matches!(
+                        name.as_str(),
+                        "sin"
+                            | "cos"
+                            | "tan"
+                            | "asin"
+                            | "acos"
+                            | "atan"
+                            | "exp"
+                            | "ln"
+                            | "log"
+                            | "sqrt"
+                            | "abs"
+                            | "sinh"
+                            | "cosh"
+                            | "tanh"
+                    ) {
+                        return Err(format!("不支持的函数 {name}"));
                     }
                     Ok(Expr::Call(name, Box::new(arg)))
                 } else {
+                    if !matches!(name.as_str(), "x" | "pi" | "e") {
+                        return Err(format!("未知变量 {name}，函数需要括号"));
+                    }
                     Ok(Expr::Var(name))
                 }
             }
             Some(Tok::LParen) => {
                 let inner = self.parse_add()?;
                 if self.next() != Some(Tok::RParen) {
-                    return Err("missing )".into());
+                    return Err("缺少右括号".into());
                 }
                 Ok(inner)
             }
-            _ => Err("unexpected token".into()),
+            _ => Err("请检查运算符和括号".into()),
         }
     }
 }
 
 pub fn parse_math(raw: &str) -> Result<Expr, String> {
-    let toks = tokenize_math(raw)?;
+    if raw.len() > 1024 {
+        return Err("表达式过长".into());
+    }
+    // Older graph cards stored y= / f(x)= and LaTeX-style function names.
+    let input = raw.trim().replace('\\', "");
+    let input = input
+        .strip_prefix("y=")
+        .or_else(|| input.strip_prefix("f(x)="))
+        .unwrap_or(&input);
+    let toks = tokenize_math(input)?;
+    if toks.len() > 192 {
+        return Err("表达式过于复杂，请分段输入".into());
+    }
     let mut p = MathParser { toks, pos: 0 };
     let e = p.parse_add()?;
     if p.pos != p.toks.len() {
-        return Err("trailing tokens".into());
+        return Err("表达式末尾有多余字符".into());
     }
     Ok(e)
 }
@@ -623,7 +698,7 @@ pub fn parse_math(raw: &str) -> Result<Expr, String> {
 pub fn eval_math(e: &Expr, x: f64) -> f64 {
     match e {
         Expr::Num(v) => *v,
-        Expr::Var(name) => match name.to_ascii_lowercase().as_str() {
+        Expr::Var(name) => match name.as_str() {
             "x" => x,
             "pi" => std::f64::consts::PI,
             "e" => std::f64::consts::E,
@@ -633,6 +708,9 @@ pub fn eval_math(e: &Expr, x: f64) -> f64 {
         Expr::Bin(op, l, r) => {
             let a = eval_math(l, x);
             let b = eval_math(r, x);
+            if !a.is_finite() || !b.is_finite() {
+                return f64::NAN;
+            }
             match op {
                 '+' => a + b,
                 '-' => a - b,
@@ -644,7 +722,14 @@ pub fn eval_math(e: &Expr, x: f64) -> f64 {
         }
         Expr::Call(fn_name, arg) => {
             let v = eval_math(arg, x);
-            match fn_name.to_ascii_lowercase().as_str() {
+            if !v.is_finite() {
+                return f64::NAN;
+            }
+            match fn_name.as_str() {
+                "sinh" => v.sinh(),
+                "cosh" => v.cosh(),
+                "tanh" => v.tanh(),
+                "tan" if v.cos().abs() < 1e-14 => f64::NAN,
                 "sin" => v.sin(),
                 "cos" => v.cos(),
                 "tan" => v.tan(),
@@ -665,7 +750,11 @@ pub fn eval_math(e: &Expr, x: f64) -> f64 {
 fn diff_raw(e: &Expr, v: &str) -> Expr {
     match e {
         Expr::Num(_) => Expr::Num(0.0),
-        Expr::Var(name) => Expr::Num(if name.eq_ignore_ascii_case(v) { 1.0 } else { 0.0 }),
+        Expr::Var(name) => Expr::Num(if name.eq_ignore_ascii_case(v) {
+            1.0
+        } else {
+            0.0
+        }),
         Expr::Neg(inner) => Expr::Neg(Box::new(diff_raw(inner, v))),
         Expr::Bin(op, l, r) => match op {
             '+' => Expr::Bin('+', Box::new(diff_raw(l, v)), Box::new(diff_raw(r, v))),
@@ -685,7 +774,7 @@ fn diff_raw(e: &Expr, v: &str) -> Expr {
                 Box::new(Expr::Bin('^', r.clone(), Box::new(Expr::Num(2.0)))),
             ),
             '^' => {
-                if let Expr::Num(n) = **r {
+                if let Expr::Num(n) = simplify_math(r) {
                     Expr::Bin(
                         '*',
                         Box::new(Expr::Bin(
@@ -720,6 +809,9 @@ fn diff_raw(e: &Expr, v: &str) -> Expr {
         Expr::Call(f, arg) => {
             let du = diff_raw(arg, v);
             let outer = match f.to_ascii_lowercase().as_str() {
+                "asin" | "acos" | "atan" | "log" | "abs" | "sinh" | "cosh" | "tanh" => {
+                    outer_derivative(f, arg)
+                }
                 "sin" => Expr::Call("cos".into(), arg.clone()),
                 "cos" => Expr::Neg(Box::new(Expr::Call("sin".into(), arg.clone()))),
                 "tan" => Expr::Bin(
@@ -762,7 +854,10 @@ pub fn simplify_math(e: &Expr) -> Expr {
             let sl = simplify_math(l);
             let sr = simplify_math(r);
             if let (Expr::Num(a), Expr::Num(b)) = (&sl, &sr) {
-                let res = eval_math(&Expr::Bin(*op, Box::new(Expr::Num(*a)), Box::new(Expr::Num(*b))), 0.0);
+                let res = eval_math(
+                    &Expr::Bin(*op, Box::new(Expr::Num(*a)), Box::new(Expr::Num(*b))),
+                    0.0,
+                );
                 if res.is_finite() {
                     return Expr::Num(res);
                 }
@@ -802,11 +897,10 @@ pub fn simplify_math(e: &Expr) -> Expr {
 }
 
 pub fn format_num(v: f64) -> String {
-    if (v - v.round()).abs() < 1e-9 {
-        format!("{}", v.round() as i64)
+    if v == 0.0 {
+        "0".into()
     } else {
-        let s = format!("{:.5}", v);
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
+        v.to_string()
     }
 }
 
@@ -836,7 +930,7 @@ fn wrap_add_sub(e: &Expr) -> String {
 }
 
 fn wrap_bin(e: &Expr) -> String {
-    if matches!(e, Expr::Bin(_, _, _)) {
+    if matches!(e, Expr::Bin(_, _, _) | Expr::Neg(_)) || matches!(e,Expr::Num(n) if *n < 0.0) {
         format!("({})", format_expr(e))
     } else {
         format_expr(e)
@@ -850,9 +944,10 @@ pub fn simpson_integral(expr: &Expr, a: f64, b: f64, n: usize) -> f64 {
     for i in 1..steps {
         let x = a + (i as f64) * h;
         let y = eval_math(expr, x);
-        if y.is_finite() {
-            sum += (if i % 2 == 0 { 2.0 } else { 4.0 }) * y;
+        if !y.is_finite() {
+            return f64::NAN;
         }
+        sum += (if i % 2 == 0 { 2.0 } else { 4.0 }) * y;
     }
     sum * h / 3.0
 }
@@ -860,42 +955,15 @@ pub fn simpson_integral(expr: &Expr, a: f64, b: f64, n: usize) -> f64 {
 pub fn solve_roots_str(raw: &str) -> Result<Vec<f64>, String> {
     let parts: Vec<&str> = raw.split('=').collect();
     let expr = if parts.len() == 2 {
-        Expr::Bin('-', Box::new(parse_math(parts[0])?), Box::new(parse_math(parts[1])?))
+        Expr::Bin(
+            '-',
+            Box::new(parse_math(parts[0])?),
+            Box::new(parse_math(parts[1])?),
+        )
     } else {
         parse_math(raw)?
     };
-    let mut roots: Vec<f64> = Vec::new();
-    let step = 0.25_f64;
-    let mut x = -50.0_f64;
-    while x < 50.0 {
-        let y1 = eval_math(&expr, x);
-        let y2 = eval_math(&expr, x + step);
-        if y1.is_finite() && y1.abs() < 1e-7 {
-            if !roots.iter().any(|r| (r - x).abs() < 1e-3) {
-                roots.push(x);
-            }
-        } else if y1.is_finite() && y2.is_finite() && y1 * y2 < 0.0 {
-            let mut lo = x;
-            let mut hi = x + step;
-            let mut y_lo = y1;
-            for _ in 0..48 {
-                let mid = (lo + hi) * 0.5;
-                let y_mid = eval_math(&expr, mid);
-                if y_lo * y_mid <= 0.0 {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                    y_lo = y_mid;
-                }
-            }
-            let r = (lo + hi) * 0.5;
-            if !roots.iter().any(|old| (old - r).abs() < 1e-3) {
-                roots.push(r);
-            }
-        }
-        x += step;
-    }
-    Ok(roots)
+    roots_in(&expr, -50., 50.)
 }
 
 // ============================================================================
@@ -907,7 +975,7 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeEn
     env: *mut JNIEnv,
     _cls: jclass,
 ) -> jstring {
-    rust_to_jstring(env, "MathBoard Rust Core 3.0.0 (aarch64-linux-android, zero-GC)")
+    rust_to_jstring(env, "Rust 3.1 · ARM64")
 }
 
 #[no_mangle]
@@ -958,7 +1026,11 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeHi
     let slice = std::slice::from_raw_parts(ptr, len);
     let hit = hit_test_polyline(slice, ex, ey, radius);
     (funcs.ReleaseFloatArrayElements)(env, xy_points, ptr, 2);
-    if hit { 1 } else { 0 }
+    if hit {
+        1
+    } else {
+        0
+    }
 }
 
 #[no_mangle]
@@ -972,6 +1044,20 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeLa
         Ok(cmds) => rust_to_jstring(env, &cmds.join("\n")),
         Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
     }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeCalculate(
+    env: *mut JNIEnv,
+    _cls: jclass,
+    expr: jstring,
+    op: jint,
+    a: jdouble,
+    b: jdouble,
+) -> jstring {
+    let raw = jstring_to_rust(env, expr);
+    let result = calculate(&raw, op, a, b).unwrap_or_else(|err| format!("ERR:{err}"));
+    rust_to_jstring(env, &result)
 }
 
 #[no_mangle]
@@ -1000,7 +1086,7 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeDe
 ) -> jdouble {
     let raw = jstring_to_rust(env, expr);
     match parse_math(&raw) {
-        Ok(ast) => simpson_integral(&ast, a, b, 600),
+        Ok(ast) => integrate(&ast, a, b),
         Err(_) => f64::NAN,
     }
 }
@@ -1034,7 +1120,7 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeSa
     x_max: jdouble,
     samples: jint,
 ) -> jdoubleArray {
-    if env.is_null() || samples <= 1 {
+    if env.is_null() || !(2..=16385).contains(&samples) {
         return std::ptr::null_mut();
     }
     let funcs = &**env;

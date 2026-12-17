@@ -32,7 +32,6 @@ import androidx.lifecycle.lifecycleScope
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.ink.HandwritingToTextEngine
-import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.LassoMode
@@ -702,15 +701,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         geoGebraSidebar.sendLatexToGeoGebra(latex)
     }
 
-    override fun onInsertGraphExpressions(exprs: List<String>) {
-        runCatching {
-            exprs.forEach { MathExpressionEngine.parse(it) }
-            val card = GraphCard(x = 110f, y = 140f, expressions = exprs, title = "y = ${exprs.joinToString(", ")}")
-            canvasView.addGraphCard(card)
-            repository.save(currentDoc)
-        }.onFailure {
-            Toast.makeText(this, "表达式解析失败：${it.message}", Toast.LENGTH_SHORT).show()
-        }
+    override fun onSaveGraph(card: GraphCard) {
+        canvasView.saveGraph(card)
+    }
+
+    override fun onEditGraph() {
+        uiState.graphToEdit = canvasView.selectedGraph() ?: return
+        uiState.activeSheet = WorkspaceSheet.RUST_CALC
     }
 
     override fun onInsertTextAt(worldX: Float, worldY: Float, text: String) {

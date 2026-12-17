@@ -22,7 +22,6 @@ import android.view.View
 import androidx.input.motionprediction.MotionEventPredictor
 import com.mathboard.nativeapp.ink.PalmRejectionController
 import com.mathboard.nativeapp.ink.SmartShapeRecognizer
-import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.rust.RustMathCore
 import com.mathboard.nativeapp.model.CanvasMode
@@ -498,8 +497,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun addGraphCard(card: GraphCard) {
-        doc.currentPage().graphs.add(card)
+    fun selectedGraph() = doc.currentPage().graphs.firstOrNull { it.id in selectedGraphIds }?.copy()
+
+    fun saveGraph(card: GraphCard) {
+        val graphs = doc.currentPage().graphs
+        val index = graphs.indexOfFirst { it.id == card.id }
+        if (index >= 0) graphs[index] = card else graphs.add(card)
+        recomputeSelectionBounds()
         listener?.onDocumentMutated()
         invalidate()
     }
@@ -1518,13 +1522,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
         const val A4_HEIGHT = 1754f
 
         private val bitmapCache = LruCache<String, Bitmap>(24)
-        private val graphColors = listOf(
-            Color.parseColor("#2563EB"),
-            Color.parseColor("#DC2626"),
-            Color.parseColor("#059669"),
-            Color.parseColor("#9333EA")
-        )
-
         private fun decodeCachedBitmap(key: String, b64: String): Bitmap? {
             if (b64.isBlank()) return null
             bitmapCache.get(key)?.let { if (!it.isRecycled) return it }
@@ -1606,7 +1603,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
             // 2. Native Vector Function Graph Cards
             for (g in page.graphs) {
-                drawGraphCard(canvas, g, theme)
+                FunctionPlot.draw(canvas, g, theme.isDark)
             }
 
             // 3. Native Video Note Cards (Bilibili / YouTube)
@@ -1655,65 +1652,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
             for (s in page.strokes) {
                 drawSingleStroke(canvas, s, null)
             }
-        }
-
-        private fun drawGraphCard(canvas: Canvas, g: GraphCard, theme: PaperTheme) {
-            val rect = RectF(g.x, g.y, g.x + g.width, g.y + g.height)
-            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (theme.isDark) Color.parseColor("#1F2430") else Color.WHITE
-            }
-            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.parseColor("#3B82F6")
-            }
-            canvas.drawRoundRect(rect, 12f, 12f, bg)
-            canvas.drawRoundRect(rect, 12f, 12f, border)
-
-            val pad = 30f
-            val px0 = g.x + pad; val py0 = g.y + pad + 18f
-            val px1 = g.x + g.width - pad; val py1 = g.y + g.height - pad
-            val pw = (px1 - px0).coerceAtLeast(10f); val ph = (py1 - py0).coerceAtLeast(10f)
-
-            val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (theme.isDark) Color.parseColor("#94A3B8") else Color.parseColor("#334155")
-                strokeWidth = 2f
-            }
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (theme.isDark) Color.parseColor("#E2E8F0") else Color.parseColor("#0F172A")
-                textSize = 20f
-            }
-            canvas.drawText("${g.title}: ${g.expressions.joinToString(" , ")}", g.x + 16f, g.y + 28f, titlePaint)
-
-            // Draw X & Y axes
-            val zeroX = px0 + ((0.0 - g.xMin) / (g.xMax - g.xMin)).toFloat() * pw
-            val zeroY = py1 - ((0.0 - g.yMin) / (g.yMax - g.yMin)).toFloat() * ph
-            if (zeroY in py0..py1) canvas.drawLine(px0, zeroY, px1, zeroY, axisPaint)
-            if (zeroX in px0..px1) canvas.drawLine(zeroX, py0, zeroX, py1, axisPaint)
-
-            canvas.save()
-            canvas.clipRect(px0, py0, px1, py1)
-            g.expressions.forEachIndexed { idx, exprStr ->
-                val parsed = runCatching { MathExpressionEngine.parse(exprStr) }.getOrNull() ?: return@forEachIndexed
-                val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = graphColors[idx % graphColors.size]
-                    style = Paint.Style.STROKE
-                    strokeWidth = 3.2f
-                }
-                val path = Path()
-                var started = false
-                val samples = 180
-                for (i in 0..samples) {
-                    val x = g.xMin + (g.xMax - g.xMin) * i / samples
-                    val y = runCatching { MathExpressionEngine.evaluate(parsed, x) }.getOrDefault(Double.NaN)
-                    if (!y.isFinite() || abs(y) > 1e5) {
-                        started = false; continue
-                    }
-                    val sx = px0 + ((x - g.xMin) / (g.xMax - g.xMin)).toFloat() * pw
-                    val sy = py1 - ((y - g.yMin) / (g.yMax - g.yMin)).toFloat() * ph
-                    if (!started) { path.moveTo(sx, sy); started = true } else path.lineTo(sx, sy)
-                }
-                canvas.drawPath(path, curvePaint)
-            }
-            canvas.restore()
         }
 
         private fun drawVideoCard(canvas: Canvas, v: VideoCard, theme: PaperTheme) {

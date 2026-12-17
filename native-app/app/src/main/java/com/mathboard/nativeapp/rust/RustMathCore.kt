@@ -21,6 +21,20 @@ object RustMathCore {
         false
     }
 
+    enum class Operation(val code: Int) {
+        VALIDATE(0), VALUE(1), EXPAND(2), DERIVATIVE(3), SECOND(4), ROOTS(5), INTEGRAL(6),
+        LATEX(7), PRIMITIVE(8), TANGENT(9)
+    }
+
+    @JvmStatic private external fun nativeCalculate(expr: String, op: Int, a: Double, b: Double): String
+
+    fun calculate(expr: String, operation: Operation, a: Double = 0.0, b: Double = 0.0): String {
+        check(isNativeLoaded) { "未加载 Rust 数学库，请检查安装包架构" }
+        val result = nativeCalculate(expr, operation.code, a, b)
+        require(!result.startsWith("ERR:")) { result.removePrefix("ERR:") }
+        return result
+    }
+
     @JvmStatic private external fun nativeEngineInfo(): String
     @JvmStatic private external fun nativeSmoothStroke(points: FloatArray, autoStraighten: Boolean): FloatArray
     @JvmStatic private external fun nativeHitTestStroke(xyPoints: FloatArray, ex: Float, ey: Float, radius: Float): Boolean
@@ -92,8 +106,7 @@ object RustMathCore {
 
     fun derivative(expr: String): Result<String> {
         if (isNativeLoaded) {
-            val res = runCatching { nativeDerivative(expr) }.getOrNull()
-            if (res != null && !res.startsWith("ERR:")) return Result.success(res)
+            return runCatching { calculate(expr, Operation.DERIVATIVE) }
         }
         return runCatching {
             val ast = MathExpressionEngine.parse(expr)
@@ -103,8 +116,7 @@ object RustMathCore {
 
     fun definiteIntegral(expr: String, a: Double, b: Double): Result<Double> {
         if (isNativeLoaded) {
-            val v = runCatching { nativeDefiniteIntegral(expr, a, b) }.getOrDefault(Double.NaN)
-            if (v.isFinite()) return Result.success(v)
+            return runCatching { calculate(expr, Operation.INTEGRAL, a, b).toDouble() }
         }
         return runCatching {
             val ast = MathExpressionEngine.parse(expr)
@@ -114,10 +126,10 @@ object RustMathCore {
 
     fun solveRoots(equation: String): Result<List<Double>> {
         if (isNativeLoaded) {
-            val res = runCatching { nativeSolveRoots(equation) }.getOrNull()
-            if (res != null && !res.startsWith("ERR:")) {
-                val list = res.split(",").mapNotNull { it.trim().toDoubleOrNull() }
-                return Result.success(list)
+            return runCatching {
+                val res = nativeSolveRoots(equation)
+                require(!res.startsWith("ERR:")) { res.removePrefix("ERR:") }
+                res.split(",").mapNotNull { it.trim().toDoubleOrNull() }
             }
         }
         return runCatching { MathExpressionEngine.solveRoots(equation) }
@@ -126,7 +138,7 @@ object RustMathCore {
     fun sampleCurve(expr: String, xMin: Double, xMax: Double, samples: Int): DoubleArray? {
         if (isNativeLoaded) {
             val arr = runCatching { nativeSampleCurve(expr, xMin, xMax, samples) }.getOrNull()
-            if (arr != null && arr.size == samples) return arr
+            return arr?.takeIf { it.size == samples }
         }
         val ast = runCatching { MathExpressionEngine.parse(expr) }.getOrNull() ?: return null
         return DoubleArray(samples) { i ->

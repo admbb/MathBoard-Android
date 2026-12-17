@@ -147,7 +147,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
 import com.mathboard.nativeapp.math.LiveLatexPreviewView
-import com.mathboard.nativeapp.math.MathExpressionEngine
+import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
@@ -165,7 +165,6 @@ import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
-import com.mathboard.nativeapp.rust.RustMathCore
 import com.mathboard.nativeapp.ui.NotabilityTokens
 import kotlinx.coroutines.launch
 
@@ -229,7 +228,8 @@ interface GeminiWorkspaceActions {
     fun onInsertFormulaBlocks(rawLatex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
     fun onUpdateFormulaCard(id: String, newLatex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
     fun onSendLatexToGeoGebra(latex: String)
-    fun onInsertGraphExpressions(exprs: List<String>)
+    fun onSaveGraph(card: GraphCard)
+    fun onEditGraph()
     fun onInsertTextAt(worldX: Float, worldY: Float, text: String)
     fun onInsertTextCenter(text: String)
     fun onUpdateTextCard(id: String, newText: String)
@@ -360,7 +360,11 @@ fun GeminiWorkspaceOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (state.selectedCardType == "video") {
+                        if (state.selectedCardType == "graph") {
+                            TextButton(onClick = actions::onEditGraph) {
+                                Text("编辑函数图像", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else if (state.selectedCardType == "video") {
                             TextButton(
                                 onClick = { actions.onPlaySelectedVideo() },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
@@ -1409,6 +1413,7 @@ private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
                 state.editingFormulaId = null; state.formulaInitialLatex = ""; state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
             }
             GeminiActionCard(Icons.Rounded.Calculate, "Rust 计算绘图", "求导 / 积分 / 矢量图", Modifier.weight(1f)) {
+                state.graphToEdit = null
                 state.activeSheet = WorkspaceSheet.RUST_CALC
             }
             GeminiActionCard(Icons.Rounded.TextFields, "文本注释", "点击画布放置文字", Modifier.weight(1f)) {
@@ -1738,89 +1743,6 @@ private fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorks
                     else actions.onInsertFormulaBlocks(latex, selectedBg)
                 }
             }) { Text(if (state.editingFormulaId != null) "保存修改" else "插入公式卡片") }
-        }
-        Spacer(Modifier.height(14.dp))
-    }
-}
-
-@Composable
-private fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    var expr by remember { mutableStateOf("x^2 - 2*x - 3") }
-    var aStr by remember { mutableStateOf("0") }
-    var bStr by remember { mutableStateOf("3") }
-    var resultText by remember { mutableStateOf(RustMathCore.engineInfo()) }
-    var lastLatex by remember { mutableStateOf<String?>(null) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("Rust 符号计算与函数绘图", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(
-            value = expr,
-            onValueChange = { expr = it },
-            label = { Text("函数表达式 f(x)（多曲线用逗号分隔）") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(value = aStr, onValueChange = { aStr = it }, label = { Text("积分下限 a") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
-            OutlinedTextField(value = bStr, onValueChange = { bStr = it }, label = { Text("积分上限 b") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
-        }
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = {
-                val list = expr.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
-                if (list.isNotEmpty()) {
-                    actions.onInsertGraphExpressions(list)
-                    resultText = "已插入原生矢量函数图像：y = ${list.joinToString(", ")}"
-                }
-            }) { Text("绘制矢量图") }
-            FilledTonalButton(onClick = {
-                RustMathCore.derivative(expr.trim()).onSuccess { d ->
-                    lastLatex = "\\frac{d}{dx}($expr) = $d"
-                    resultText = "f'(x) = $d"
-                }.onFailure { resultText = "求导失败：${it.message}" }
-            }) { Text("符号求导") }
-            FilledTonalButton(onClick = {
-                val a = aStr.toDoubleOrNull() ?: 0.0
-                val b = bStr.toDoubleOrNull() ?: 1.0
-                RustMathCore.definiteIntegral(expr.trim(), a, b).onSuccess { area ->
-                    val s = MathExpressionEngine.formatNumber(area)
-                    lastLatex = "\\int_{$a}^{$b} ($expr)\\,dx \\approx $s"
-                    resultText = "∫[$a, $b] = $s"
-                }.onFailure { resultText = "积分失败：${it.message}" }
-            }) { Text("定积分") }
-            FilledTonalButton(onClick = {
-                RustMathCore.solveRoots(expr.trim()).onSuccess { roots ->
-                    if (roots.isEmpty()) { resultText = "未找到实数根"; lastLatex = null }
-                    else {
-                        val f = roots.joinToString(", ") { MathExpressionEngine.formatNumber(it) }
-                        lastLatex = "$expr = 0 \\Rightarrow x \\in \\{$f\\}"
-                        resultText = "实数根：x = $f"
-                    }
-                }.onFailure { resultText = "求根失败：${it.message}" }
-            }) { Text("求零点") }
-        }
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(resultText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(14.dp))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            OutlinedButton(onClick = {
-                if (expr.isNotBlank()) { state.activeSheet = null; actions.onSendLatexToGeoGebra(expr.trim()) }
-            }) { Text("发到 GeoGebra") }
-            Spacer(Modifier.width(10.dp))
-            Button(enabled = lastLatex != null, onClick = {
-                lastLatex?.let { actions.onInsertFormulaBlocks(it) }
-                state.activeSheet = null
-            }) { Text("插入结果为公式") }
         }
         Spacer(Modifier.height(14.dp))
     }

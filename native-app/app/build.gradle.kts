@@ -10,10 +10,11 @@ android {
 
     defaultConfig {
         applicationId = "com.mathboard.nativeapp"
+        testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 35
-        versionCode = 790
-        versionName = "7.9.0-orca-ink-smx620"
+        versionCode = 800
+        versionName = "7.10.0-lasso-math-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

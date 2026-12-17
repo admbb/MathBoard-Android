@@ -77,6 +77,7 @@ class GeminiWorkspaceState {
     var canRedo by mutableStateOf(false)
     var zoomPercent by mutableIntStateOf(100)
     var hasSelection by mutableStateOf(false)
+    var graphToEdit by mutableStateOf<com.mathboard.nativeapp.model.GraphCard?>(null)
     var selectedCardType by mutableStateOf<String?>(null)
     var focusMode by mutableStateOf(false)
     var hideStatusBar by mutableStateOf(false)

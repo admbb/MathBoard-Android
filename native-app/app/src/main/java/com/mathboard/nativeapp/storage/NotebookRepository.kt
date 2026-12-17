@@ -133,6 +133,9 @@ internal object NotebookJson {
                             .put("id", g.id).put("x", g.x.toDouble()).put("y", g.y.toDouble())
                             .put("width", g.width.toDouble()).put("height", g.height.toDouble())
                             .put("expressions", JSONArray(g.expressions))
+                            .put("markers", JSONArray().apply {
+                                g.markers.forEach { (x, y) -> put(JSONArray().put(x).put(y)) }
+                            })
                             .put("xMin", g.xMin).put("xMax", g.xMax).put("yMin", g.yMin).put("yMax", g.yMax)
                             .put("title", g.title)
                     )
@@ -240,6 +243,14 @@ internal object NotebookJson {
                         width = go.optDouble("width", 520.0).toFloat(),
                         height = go.optDouble("height", 360.0).toFloat(),
                         expressions = exprs,
+                        markers = go.optJSONArray("markers")?.let { array ->
+                            (0 until minOf(array.length(), 128)).mapNotNull { k ->
+                                val point = array.optJSONArray(k) ?: return@mapNotNull null
+                                val x = point.optDouble(0)
+                                val y = point.optDouble(1)
+                                if (x.isFinite() && y.isFinite()) x to y else null
+                            }
+                        }.orEmpty(),
                         xMin = go.optDouble("xMin", -6.0),
                         xMax = go.optDouble("xMax", 6.0),
                         yMin = go.optDouble("yMin", -4.0),
