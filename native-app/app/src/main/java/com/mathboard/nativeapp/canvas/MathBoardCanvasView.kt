@@ -64,6 +64,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     interface Listener {
         fun onCanvasContact() {}
+        fun onPagePull(percent: Int) {}
+        fun onPullReleased() {}
         fun onDocumentMutated()
         fun onZoomChanged(zoomPercent: Int)
         fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean)
@@ -217,6 +219,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun resetContact() {
+        stopPull()
         removeCallbacks(holdSnapRunnable)
         contactPage = null
         outsideDown = false
@@ -779,6 +782,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val action = event.actionMasked
         // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
         if (action == MotionEvent.ACTION_DOWN) {
+            stopPull()
+            isPanning = false
             listener?.onCanvasContact()
             contactPage = doc.currentPage()
             outsideDown = false
@@ -804,6 +809,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             isDraggingSelection = false
             isResizingSelection = false
             erasingNow = false
+            stopPull()
             handleTwoFingerGesture(event)
             return true
         }
@@ -1369,15 +1375,68 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
     }
 
+    private var panOriginY = 0f
+    private var pullStartX = 0f
+    private var pullStartY = 0f
+    private var pullLimit: Float? = null
+    private var pullPercent = 0
+
+    private fun stopPull() {
+        pullLimit?.let { if (offsetY < it) offsetY = it }
+        pullLimit = null
+        if (pullPercent > 0) {
+            pullPercent = 0
+            listener?.onPagePull(0)
+            invalidate()
+        }
+    }
+
     private fun handleSingleFingerPan(event: MotionEvent) {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { isPanning = true; lastTouchX = event.x; lastTouchY = event.y }
+            MotionEvent.ACTION_DOWN -> {
+                isPanning = true
+                lastTouchX = event.x
+                lastTouchY = event.y
+                if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+                    doc.mode == CanvasMode.A4_PAGED && doc.design.pullToAdd &&
+                    doc.activePageIndex == doc.pages.lastIndex) {
+                    panOriginY = offsetY
+                    pullStartX = event.x
+                    pullStartY = event.y
+                    // Consume the remaining scroll distance before counting overscroll.
+                    pullLimit = min(offsetY, height * .87f - A4_HEIGHT * zoom)
+                }
+            }
             MotionEvent.ACTION_MOVE -> if (isPanning) {
-                offsetX += event.x - lastTouchX; offsetY += event.y - lastTouchY
-                lastTouchX = event.x; lastTouchY = event.y
+                offsetX += event.x - lastTouchX
+                val limit = pullLimit
+                if (limit == null) offsetY += event.y - lastTouchY
+                else {
+                    val dy = pullStartY - event.y
+                    val raw = panOriginY - dy
+                    val excess = (limit - raw).coerceAtLeast(0f)
+                    val dp = resources.displayMetrics.density
+                    offsetY = max(raw, limit) - min(excess * .32f, 52f * dp)
+                    val vertical = dy > kotlin.math.abs(event.x - pullStartX) * 1.25f
+                    val progress = if (vertical && excess >= 12f * dp)
+                        (excess * 100 / (96f * dp)).toInt().coerceAtMost(100) else 0
+                    if (progress != pullPercent) {
+                        pullPercent = progress
+                        listener?.onPagePull(progress)
+                    }
+                }
+                lastTouchX = event.x
+                lastTouchY = event.y
                 invalidate()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isPanning = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val add = isPanning && event.actionMasked == MotionEvent.ACTION_UP &&
+                    pullLimit != null && pullPercent == 100
+                isPanning = false
+                stopPull()
+                invalidate()
+                if (add) listener?.onPullReleased()
+            }
         }
     }
 

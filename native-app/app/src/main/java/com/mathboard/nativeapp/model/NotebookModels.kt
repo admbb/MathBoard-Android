@@ -189,6 +189,23 @@ data class ImageCard(
     var imageBase64: String
 )
 
+enum class BookCover(val label: String, val base: Int, val accent: Int) {
+    INDIGO("靛蓝", 0xff203960.toInt(), 0xff96caff.toInt()),
+    JADE("松绿", 0xff17534c.toInt(), 0xffb7e4c7.toInt()),
+    CLAY("陶土", 0xff914938.toInt(), 0xffffd59b.toInt()),
+    IRIS("鸢尾", 0xff514379.toInt(), 0xffd4c5ff.toInt())
+}
+
+data class NotebookDesign(
+    val pullToAdd: Boolean = true,
+    val useTemplate: Boolean = false,
+    val style: PaperStyle = PaperStyle.GRID,
+    val template: String? = null,
+    val cover: String = BookCover.INDIGO.name,
+    val coverPage: Boolean = false,
+    val imports: List<String> = emptyList()
+)
+
 data class NotePage(
     val id: String = UUID.randomUUID().toString(),
     var paperStyle: PaperStyle = PaperStyle.GRID,
@@ -200,7 +217,8 @@ data class NotePage(
     val texts: MutableList<TextCard> = mutableListOf(),
     val graphs: MutableList<GraphCard> = mutableListOf(),
     val videos: MutableList<VideoCard> = mutableListOf(),
-    val images: MutableList<ImageCard> = mutableListOf()
+    val images: MutableList<ImageCard> = mutableListOf(),
+    var artwork: String? = null
 )
 
 data class NotebookDoc(
@@ -211,8 +229,38 @@ data class NotebookDoc(
     var paperTheme: PaperTheme = PaperTheme.WARM_IVORY,
     var activePageIndex: Int = 0,
     val pages: MutableList<NotePage> = mutableListOf(NotePage()),
-    var updatedAt: Long = System.currentTimeMillis()
+    var updatedAt: Long = System.currentTimeMillis(),
+    var design: NotebookDesign = NotebookDesign()
 ) {
+    fun insertPage() {
+        val useDefault = mode == CanvasMode.A4_PAGED && design.useTemplate
+        val fallback = if (design.coverPage && activePageIndex == 0)
+            pages.getOrNull(1)?.paperStyle ?: PaperStyle.GRID else currentPage().paperStyle
+        val page = NotePage(
+            paperStyle = if (useDefault) design.style else fallback,
+            artwork = if (useDefault) design.template else null
+        )
+        pages.add(++activePageIndex, page)
+    }
+
+    fun applyDesign(next: NotebookDesign) {
+        if (next.coverPage && !design.coverPage) {
+            pages.add(0, NotePage(paperStyle = PaperStyle.BLANK, artwork = next.cover))
+            activePageIndex++
+        } else if (design.coverPage && !next.coverPage) {
+            // A written-on cover becomes an ordinary page. Never discard user content.
+            val first = pages.first()
+            if (!first.bookmarked && first.pdfFileName == null && first.strokes.isEmpty() &&
+                first.images.isEmpty() && first.graphs.isEmpty() && first.texts.isEmpty() &&
+                first.videos.isEmpty() && first.formulas.isEmpty() && pages.size > 1) {
+                pages.removeAt(0)
+                activePageIndex = (activePageIndex - 1).coerceAtLeast(0)
+            }
+        }
+        if (next.coverPage) pages.first().artwork = next.cover
+        design = next
+    }
+
     fun currentPage(): NotePage {
         if (pages.isEmpty()) pages.add(NotePage())
         val safeIdx = activePageIndex.coerceIn(0, pages.lastIndex)

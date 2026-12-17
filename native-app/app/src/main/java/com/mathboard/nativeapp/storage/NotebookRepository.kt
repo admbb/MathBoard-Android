@@ -9,6 +9,8 @@ import com.mathboard.nativeapp.model.ImageCard
 import com.mathboard.nativeapp.model.InkStroke
 import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.NotebookDoc
+import com.mathboard.nativeapp.model.NotebookDesign
+import com.mathboard.nativeapp.model.BookCover
 import com.mathboard.nativeapp.model.PenNibStyle
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
@@ -26,6 +28,7 @@ import java.util.UUID
  */
 class NotebookRepository(private val context: Context) {
 
+    val artwork = NotebookArtwork(context)
     private val dir: File = File(context.filesDir, "mathboard_notebooks").apply { mkdirs() }
     private val pdfDir: File = File(context.filesDir, "mathboard_pdfs").apply { mkdirs() }
 
@@ -59,16 +62,16 @@ class NotebookRepository(private val context: Context) {
         File(dir, "$docId.json").delete()
     }
 
-    fun serializeDocToJsonString(doc: NotebookDoc): String = NotebookJson.toJson(doc).toString(2)
+    fun serializeDocToJsonString(doc: NotebookDoc): String = artwork.pack(doc, NotebookJson.toJson(doc)).toString()
 
     fun importDocFromJsonString(jsonText: String): NotebookDoc {
-        val imported = NotebookJson.fromJson(JSONObject(jsonText))
+        val imported = NotebookJson.fromJson(JSONObject(jsonText).also(artwork::restore))
         save(imported)
         return imported
     }
 
     fun exportMathNoteToUri(doc: NotebookDoc, uri: Uri) {
-        val payload = NotebookJson.toJson(doc).toString(2)
+        val payload = artwork.pack(doc, NotebookJson.toJson(doc)).toString()
         context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(payload.toByteArray(Charsets.UTF_8))
             out.flush()
@@ -79,7 +82,7 @@ class NotebookRepository(private val context: Context) {
         val text = context.contentResolver.openInputStream(uri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
         } ?: throw IllegalStateException("无法读取 .mathnote 文件")
-        val imported = NotebookJson.fromJson(JSONObject(text))
+        val imported = NotebookJson.fromJson(JSONObject(text).also(artwork::restore))
         val cloned = imported.copy(id = UUID.randomUUID().toString())
         save(cloned)
         return cloned
@@ -173,6 +176,7 @@ internal object NotebookJson {
                 JSONObject()
                     .put("id", p.id)
                     .put("paperStyle", p.paperStyle.name)
+                    .put("artwork", p.artwork)
                     .put("bookmarked", p.bookmarked)
                     .put("pdfFileName", p.pdfFileName ?: JSONObject.NULL)
                     .put("pdfPageIndex", p.pdfPageIndex)
@@ -192,6 +196,12 @@ internal object NotebookJson {
             .put("paperTheme", doc.paperTheme.name)
             .put("activePageIndex", doc.activePageIndex)
             .put("updatedAt", doc.updatedAt)
+            .put("design", with(doc.design) {
+                JSONObject().put("pullToAdd", pullToAdd).put("useTemplate", useTemplate)
+                    .put("style", style.name).put("template", template)
+                    .put("cover", cover).put("coverPage", coverPage)
+                    .put("imports", JSONArray(imports))
+            })
             .put("pages", pagesArr)
     }
 
@@ -324,6 +334,7 @@ internal object NotebookJson {
                 NotePage(
                     id = po.optString("id"),
                     paperStyle = style,
+                    artwork = po.optString("artwork").takeIf { it.isNotBlank() },
                     bookmarked = po.optBoolean("bookmarked", false),
                     pdfFileName = pdfName,
                     pdfPageIndex = po.optInt("pdfPageIndex", -1),
@@ -337,7 +348,19 @@ internal object NotebookJson {
             )
         }
         if (pages.isEmpty()) pages.add(NotePage())
+        val d = obj.optJSONObject("design") ?: JSONObject()
+        val imports = d.optJSONArray("imports") ?: JSONArray()
+        val cover = d.optString("cover", BookCover.INDIGO.name)
         return NotebookDoc(
+            design = NotebookDesign(
+                pullToAdd = d.optBoolean("pullToAdd", true),
+                useTemplate = d.optBoolean("useTemplate"),
+                style = PaperStyle.entries.find { it.name == d.optString("style") } ?: pages.first().paperStyle,
+                template = d.optString("template").takeIf { it.isNotBlank() },
+                cover = cover,
+                coverPage = d.optBoolean("coverPage") && pages.size > 1 && pages.first().artwork == cover,
+                imports = List(imports.length()) { imports.optString(it) }.filter { it.isNotBlank() }.distinct()
+            ),
             id = obj.optString("id"),
             title = obj.optString("title", "数学讲义笔记"),
             subject = obj.optString("subject", "数学"),

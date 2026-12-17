@@ -65,6 +65,10 @@ class NativePdfEngine(
         }.getOrNull()
     }
 
+    fun background(page: NotePage, width: Int, height: Int): Bitmap? =
+        page.pdfFileName?.let { renderPdfPageBitmap(it, page.pdfPageIndex, width, height) }
+            ?: page.artwork?.let { repository.artwork.load(it, width) }
+
     fun exportNotebookToPdf(doc: NotebookDoc, outputUri: Uri) {
         val pdfDoc = PdfDocument()
         try {
@@ -74,7 +78,7 @@ class NativePdfEngine(
                 val info = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
                 val pdfPage = pdfDoc.startPage(info)
                 val canvas: Canvas = pdfPage.canvas
-                val bg = page.pdfFileName?.let { renderPdfPageBitmap(it, page.pdfPageIndex, pageW, pageH) }
+                val bg = background(page, pageW, pageH)
                 MathBoardCanvasView.renderPageToCanvas(
                     canvas = canvas,
                     page = page,
