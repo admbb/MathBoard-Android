@@ -136,6 +136,10 @@ internal object NotebookJson {
                             .put("id", g.id).put("x", g.x.toDouble()).put("y", g.y.toDouble())
                             .put("width", g.width.toDouble()).put("height", g.height.toDouble())
                             .put("expressions", JSONArray(g.expressions))
+                            .put("colors", JSONArray(g.colors))
+                            .put("hidden", JSONArray(g.hidden.sorted()))
+                            .put("degrees", g.degrees)
+                            .put("inputs", JSONArray(g.inputs))
                             .put("markers", JSONArray().apply {
                                 g.markers.forEach { (x, y) -> put(JSONArray().put(x).put(y)) }
                             })
@@ -247,6 +251,23 @@ internal object NotebookJson {
                         width = go.optDouble("width", 520.0).toFloat(),
                         height = go.optDouble("height", 360.0).toFloat(),
                         expressions = exprs,
+                        colors = go.optJSONArray("colors")?.let { array ->
+                            (0 until minOf(array.length(), exprs.size)).mapNotNull { idx ->
+                                if (array.isNull(idx)) null else array.optInt(idx)
+                            }
+                        }.orEmpty(),
+                        hidden = go.optJSONArray("hidden")?.let { array ->
+                            (0 until minOf(array.length(), 256)).mapNotNull { idx ->
+                                val hiddenIndex = array.optInt(idx, -1)
+                                hiddenIndex.takeIf { it in exprs.indices }
+                            }.toSet()
+                        }.orEmpty(),
+                        degrees = go.optBoolean("degrees", false),
+                        inputs = go.optJSONArray("inputs")?.let { array ->
+                            (0 until minOf(array.length(), 64)).mapNotNull { idx ->
+                                if (array.isNull(idx)) null else array.optString(idx)
+                            }
+                        }.orEmpty(),
                         markers = go.optJSONArray("markers")?.let { array ->
                             (0 until minOf(array.length(), 128)).mapNotNull { k ->
                                 val point = array.optJSONArray(k) ?: return@mapNotNull null

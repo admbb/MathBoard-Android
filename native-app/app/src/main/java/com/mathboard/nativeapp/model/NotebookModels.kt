@@ -160,7 +160,11 @@ data class GraphCard(
     var yMin: Double = -4.0,
     var yMax: Double = 4.0,
     var title: String = "函数图像",
-    val markers: List<Pair<Double, Double>> = emptyList()
+    val markers: List<Pair<Double, Double>> = emptyList(),
+    val colors: List<Int> = emptyList(),
+    val hidden: Set<Int> = emptySet(),
+    val degrees: Boolean = false,
+    val inputs: List<String> = emptyList()
 )
 
 data class VideoCard(
