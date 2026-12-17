@@ -12,10 +12,12 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.util.Base64
 import android.util.LruCache
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.input.motionprediction.MotionEventPredictor
 import com.mathboard.nativeapp.ink.PalmRejectionController
+import com.mathboard.nativeapp.ink.SmartShapeRecognizer
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.rust.RustMathCore
@@ -112,6 +114,21 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     // Active stroke / lasso / drag state
     private var activeStroke: InkStroke? = null
+    private var activeStrokeSnapped: Boolean = false
+    private var holdAnchorX: Float = 0f
+    private var holdAnchorY: Float = 0f
+    private val holdSnapRunnable = Runnable {
+        val st = activeStroke ?: return@Runnable
+        if (!autoStraightenLine || activeStrokeSnapped) return@Runnable
+        if (st.tool != ToolType.PEN && st.tool != ToolType.PENCIL && st.tool != ToolType.HIGHLIGHTER) return@Runnable
+        val recognized = SmartShapeRecognizer.recognize(st.points) ?: return@Runnable
+        st.points.clear()
+        st.points.addAll(recognized.points)
+        activeStrokeSnapped = true
+        predictedPoint = null
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        invalidate()
+    }
     private var predictedPoint: StrokePoint? = null
     private var isSideButtonErasing: Boolean = false
     private var isPanning: Boolean = false
@@ -289,6 +306,33 @@ class MathBoardCanvasView @JvmOverloads constructor(
         recomputeSelectionBounds()
         listener?.onDocumentMutated()
         invalidate()
+    }
+
+    fun getSelectedOrRecentStrokes(): List<InkStroke> {
+        val page = doc.currentPage()
+        if (selectedStrokeIds.isNotEmpty()) {
+            return page.strokes.filter { it.id in selectedStrokeIds }
+        }
+        return page.strokes.filter { it.tool == ToolType.PEN || it.tool == ToolType.PENCIL }
+    }
+
+    fun replaceSelectedStrokesWithText(text: String) {
+        val page = doc.currentPage()
+        val targetX: Float
+        val targetY: Float
+        if (selectedStrokeIds.isNotEmpty()) {
+            val b = selectionBounds
+            targetX = b?.left ?: 100f
+            targetY = b?.top ?: 140f
+            pushUndoSnapshot(page)
+            page.strokes.removeAll { it.id in selectedStrokeIds }
+            clearSelection()
+        } else {
+            targetX = 100f
+            targetY = 140f
+        }
+        page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
+        notifyHistoryAndSave()
     }
 
     fun updateVideoCover(id: String, coverBase64: String) {
@@ -573,6 +617,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     nibStyle = penNibStyle,
                     points = mutableListOf(wp)
                 )
+                activeStrokeSnapped = false
+                holdAnchorX = event.x
+                holdAnchorY = event.y
+                removeCallbacks(holdSnapRunnable)
                 predictedPoint = null
                 invalidate()
                 return true
@@ -588,6 +636,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     return true
                 }
                 val stroke = activeStroke ?: return true
+                if (activeStrokeSnapped) {
+                    return true
+                }
                 if (isShapeTool(stroke.tool)) {
                     val endPt = screenToWorld(event.x, event.y, 0.5f, 0f)
                     if (stroke.points.size == 1) stroke.points.add(endPt) else stroke.points[1] = endPt
@@ -605,6 +656,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 val cur = screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
                 appendIfMoved(stroke, cur)
+
+                // Hold-to-Snap 360ms stationary detection for Circle/Ellipse/Triangle/Rectangle/Line
+                if (autoStraightenLine && stroke.points.size >= 8) {
+                    if (hypot((event.x - holdAnchorX).toDouble(), (event.y - holdAnchorY).toDouble()) > 12.0) {
+                        holdAnchorX = event.x
+                        holdAnchorY = event.y
+                        removeCallbacks(holdSnapRunnable)
+                        postDelayed(holdSnapRunnable, 360L)
+                    }
+                }
 
                 predictedPoint = null
                 val predEvent = runCatching { predictor?.predict() }.getOrNull()
@@ -626,17 +687,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(holdSnapRunnable)
                 if (effectiveTool == ToolType.ERASER || isSideButtonErasing) {
                     isSideButtonErasing = false
                     notifyHistoryAndSave()
                     return true
                 }
                 var stroke = activeStroke
+                val wasSnapped = activeStrokeSnapped
                 activeStroke = null
+                activeStrokeSnapped = false
                 predictedPoint = null
                 if (stroke != null && stroke.points.isNotEmpty()) {
-                    // Rust zero-GC stroke smoothing & auto-straighten (arm64-v8a)
-                    if ((stroke.tool == ToolType.PEN || stroke.tool == ToolType.PENCIL) && stroke.points.size >= 3) {
+                    // Rust zero-GC stroke smoothing (skip if Hold-to-Snap already produced crisp geometry)
+                    if (!wasSnapped && (stroke.tool == ToolType.PEN || stroke.tool == ToolType.PENCIL) && stroke.points.size >= 3) {
                         val fitted = RustMathCore.smoothStroke(
                             stroke.points,
                             autoStraightenLine && stroke.tool == ToolType.PEN
@@ -652,7 +716,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(holdSnapRunnable)
                 activeStroke = null
+                activeStrokeSnapped = false
                 predictedPoint = null
                 isSideButtonErasing = false
                 invalidate()

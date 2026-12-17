@@ -99,6 +99,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -112,6 +113,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -158,6 +160,7 @@ import com.mathboard.nativeapp.model.PenNibStyle
 import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.network.LanSyncClient
+import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.rust.RustMathCore
@@ -203,6 +206,13 @@ interface GeminiWorkspaceActions {
     fun onToggleFocusMode()
     fun onToggleHideStatusBar(hide: Boolean)
     fun onRunOcr()
+    fun onToggleUseLocalFormulaOcr(useLocal: Boolean)
+    fun onDownloadLocalFormulaModel()
+    fun onCancelLocalFormulaModel()
+    fun onDeleteLocalFormulaModel()
+    fun onDownloadHandwritingModel()
+    fun onDeleteHandwritingModel()
+    fun onConvertHandwritingToText()
     fun onScaleSelection(factor: Float)
     fun onDuplicateSelection()
     fun onDeleteSelection()
@@ -249,6 +259,7 @@ fun GeminiWorkspaceOverlay(
     state: GeminiWorkspaceState,
     orcaClient: OrcaAiClient,
     ocrClient: OnlineOcrClient,
+    localOcrEngine: LocalFormulaOcrEngine,
     lanSyncClient: LanSyncClient,
     geoGebraController: GeoGebraSidebarController,
     actions: GeminiWorkspaceActions
@@ -347,6 +358,19 @@ fun GeminiWorkspaceOverlay(
                             ) {
                                 Text(if (state.selectedCardType == "formula") "编辑公式" else "编辑文本", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                             }
+                        } else if (state.selectedCardType == "stroke") {
+                            TextButton(
+                                onClick = { actions.onConvertHandwritingToText() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text("手写转文字", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            TextButton(
+                                onClick = { actions.onRunOcr() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("转公式", fontSize = 12.5.sp)
+                            }
                         }
                         IconButton(onClick = { actions.onDuplicateSelection() }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = "复制", modifier = Modifier.size(18.dp))
@@ -421,7 +445,7 @@ fun GeminiWorkspaceOverlay(
                             WorkspaceSheet.MORE_HUB -> MoreHubSheet(state, actions)
                             WorkspaceSheet.RENAME_DOC -> RenameDocSheet(state, actions)
                             WorkspaceSheet.LAN_SYNC -> LanSyncSheet(state, lanSyncClient, actions)
-                            WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, actions)
+                            WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, actions)
                             WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
                             WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
                         }
@@ -1366,9 +1390,18 @@ private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
             GeminiActionCard(Icons.Rounded.ShowChart, "离线 GeoGebra", "悬浮/分屏 2D/3D", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onToggleGeoGebra()
             }
-            GeminiActionCard(Icons.Rounded.AutoStories, "手写公式识题", "AI 识别转 KaTeX", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.AutoStories, "手写转公式", "离线小模型 / 在线 AI", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onRunOcr()
             }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GeminiActionCard(Icons.Rounded.TextFields, "手写转文字", "ML Kit 离线秒转", Modifier.weight(1f)) {
+                state.activeSheet = null; actions.onConvertHandwritingToText()
+            }
+            GeminiActionCard(Icons.Rounded.Brush, "原生动态几何", "90Hz 参数滑块演示", Modifier.weight(1f)) {
+                state.activeSheet = null; actions.onOpenDynamicGeo()
+            }
+            Spacer(Modifier.weight(1f))
         }
         Spacer(Modifier.height(14.dp))
     }
@@ -2050,11 +2083,15 @@ private fun LanSyncSheet(state: GeminiWorkspaceState, lanSyncClient: LanSyncClie
 private fun SettingsSheet(
     state: GeminiWorkspaceState,
     ocrClient: OnlineOcrClient,
+    localOcrEngine: LocalFormulaOcrEngine,
     actions: GeminiWorkspaceActions
 ) {
     var provider by remember { mutableStateOf(ocrClient.getProvider()) }
     var apiKey by remember { mutableStateOf("") }
     var model by remember { mutableStateOf(ocrClient.getModel(provider)) }
+    val localOcrStatus by localOcrEngine.status.collectAsState()
+    LaunchedEffect(Unit) { localOcrEngine.refreshStatus() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2083,6 +2120,20 @@ private fun SettingsSheet(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Text("手绘图形停顿规整（Hold-to-Snap）", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                Text("画完直线/圆/椭圆/三角形/矩形后停顿 0.35 秒自动规整", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = state.autoStraighten,
+                onCheckedChange = { actions.onToggleAutoStraighten(it) }
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("隐藏顶部系统状态栏", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
                 Text("隐藏时间、电量与状态图标（下滑顶部可临时查看）", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -2091,6 +2142,93 @@ private fun SettingsSheet(
                 onCheckedChange = { actions.onToggleHideStatusBar(it) }
             )
         }
+
+        HorizontalDivider()
+
+        Text("离线小模型管理（按需下载，不占安装包）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilterChip(
+                selected = !state.useLocalFormulaOcr,
+                onClick = { actions.onToggleUseLocalFormulaOcr(false) },
+                label = { Text("在线公式 OCR（默认）") }
+            )
+            FilterChip(
+                selected = state.useLocalFormulaOcr,
+                onClick = { actions.onToggleUseLocalFormulaOcr(true) },
+                label = { Text("本地公式小模型（离线）") }
+            )
+        }
+
+        // Local ONNX Formula OCR Model Card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("离线公式小模型 (MixTeX ONNX)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                    val badgeText = when (localOcrStatus.state) {
+                        LocalFormulaOcrEngine.ModelState.INSTALLED -> "已下载 · ${"%.1f".format(localOcrStatus.sizeBytes / 1048576f)} MB"
+                        LocalFormulaOcrEngine.ModelState.DOWNLOADING -> "下载中 ${localOcrStatus.progressPercent}%"
+                        LocalFormulaOcrEngine.ModelState.ERROR -> "下载失败"
+                        LocalFormulaOcrEngine.ModelState.NOT_INSTALLED -> "未下载 (~75 MB)"
+                    }
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(badgeText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                }
+                if (localOcrStatus.message.isNotBlank()) {
+                    Text(localOcrStatus.message, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (localOcrStatus.state == LocalFormulaOcrEngine.ModelState.DOWNLOADING) {
+                    LinearProgressIndicator(
+                        progress = { localOcrStatus.progressPercent / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(onClick = { actions.onCancelLocalFormulaModel() }) { Text("取消下载") }
+                } else if (localOcrStatus.state == LocalFormulaOcrEngine.ModelState.INSTALLED) {
+                    OutlinedButton(onClick = { actions.onDeleteLocalFormulaModel() }) {
+                        Text("删除模型释放空间", color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    Button(onClick = { actions.onDownloadLocalFormulaModel() }) { Text("下载离线公式小模型") }
+                }
+            }
+        }
+
+        // Local ML Kit Chinese Handwriting-to-Text Model Card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("离线手写转文字 (ML Kit 中文)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(
+                            if (state.handwritingModelBusy) "处理中…"
+                            else if (state.handwritingModelDownloaded) "已下载 (~18 MB)"
+                            else "未下载 (~18 MB)",
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text("直接识别 S Pen 笔迹点阵，离线 < 100ms 转为印刷文本卡片。", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.handwritingModelDownloaded) {
+                    OutlinedButton(enabled = !state.handwritingModelBusy, onClick = { actions.onDeleteHandwritingModel() }) {
+                        Text("删除手写模型", color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    Button(enabled = !state.handwritingModelBusy, onClick = { actions.onDownloadHandwritingModel() }) {
+                        Text(if (state.handwritingModelBusy) "正在下载…" else "下载离线手写模型")
+                    }
+                }
+            }
+        }
+
         HorizontalDivider()
         Text("AI 与公式识别密钥", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text("API Key 使用 Android Keystore AES-256 硬件加密存储。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

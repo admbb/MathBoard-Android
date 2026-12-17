@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 751
-        versionName = "7.5.1-clean-dock-smx620"
+        versionCode = 760
+        versionName = "7.6.0-ondevice-ai-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -96,6 +96,10 @@ dependencies {
     // Native OkHttp + Coroutines/Flow for SSE Streaming, Online OCR & Video Card Resolver
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // On-device Small Models: ONNX Runtime Mobile (Formula OCR) + ML Kit Digital Ink (Handwriting -> Text)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
 
     testImplementation("junit:junit:4.13.2")
 }

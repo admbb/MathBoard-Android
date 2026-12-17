@@ -2,8 +2,14 @@ package com.mathboard.nativeapp
 
 import android.view.MotionEvent
 import com.mathboard.nativeapp.ink.PalmRejectionController
+import com.mathboard.nativeapp.ink.SmartShapeRecognizer
 import com.mathboard.nativeapp.math.MathExpressionEngine
+import com.mathboard.nativeapp.model.StrokePoint
+import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
 import com.mathboard.nativeapp.network.VideoCoverResolver
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -89,5 +95,36 @@ class MathEngineAndPalmTest {
         assertTrue(VideoCoverResolver.isBlockedHost("localhost"))
         assertTrue(VideoCoverResolver.isAllowedCoverHost("https://i0.hdslb.com/bfs/archive/test.jpg"))
         assertFalse(VideoCoverResolver.isAllowedCoverHost("http://i0.hdslb.com/bfs/archive/test.jpg"))
+    }
+
+    @Test
+    fun smartShapeRecognizerDetectsLineCircleAndRectangle() {
+        // 1. Nearly horizontal line
+        val linePts = (0..20).map { i -> StrokePoint(100f + i * 15f, 200f + (i % 2) * 1.5f) }
+        val lineRes = SmartShapeRecognizer.recognize(linePts)
+        assertEquals("直线", lineRes?.kind)
+        assertEquals(2, lineRes?.points?.size)
+
+        // 2. Circle
+        val circlePts = (0..40).map { i ->
+            val t = 2.0 * PI * i / 40.0
+            StrokePoint(300f + (80f * cos(t)).toFloat(), 300f + (80f * sin(t)).toFloat())
+        }
+        val circleRes = SmartShapeRecognizer.recognize(circlePts)
+        assertEquals("圆形", circleRes?.kind)
+
+        // 3. Rectangle
+        val rectPts = mutableListOf<StrokePoint>()
+        for (i in 0..10) rectPts.add(StrokePoint(100f + i * 20f, 100f))
+        for (i in 0..10) rectPts.add(StrokePoint(300f, 100f + i * 12f))
+        for (i in 0..10) rectPts.add(StrokePoint(300f - i * 20f, 220f))
+        for (i in 0..10) rectPts.add(StrokePoint(100f, 220f - i * 12f))
+        val rectRes = SmartShapeRecognizer.recognize(rectPts)
+        assertEquals("矩形", rectRes?.kind)
+
+        // 4. Local OCR allowlist security
+        assertTrue(LocalFormulaOcrEngine.isAllowedHost("hf-mirror.com"))
+        assertTrue(LocalFormulaOcrEngine.isAllowedHost("huggingface.co"))
+        assertFalse(LocalFormulaOcrEngine.isAllowedHost("evil.example.com"))
     }
 }

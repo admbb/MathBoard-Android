@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
+import com.mathboard.nativeapp.ink.HandwritingToTextEngine
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
@@ -47,6 +48,7 @@ import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.model.VideoCard
 import com.mathboard.nativeapp.network.LanSyncClient
+import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.network.VideoCoverResolver
@@ -81,6 +83,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private lateinit var repository: NotebookRepository
     private lateinit var pdfEngine: NativePdfEngine
     private lateinit var ocrClient: OnlineOcrClient
+    private lateinit var localOcrEngine: LocalFormulaOcrEngine
+    private lateinit var handwritingEngine: HandwritingToTextEngine
     private lateinit var orcaClient: OrcaAiClient
     private lateinit var lanSyncClient: LanSyncClient
     private lateinit var geoGebraSidebar: GeoGebraSidebarController
@@ -135,6 +139,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         repository = NotebookRepository(this)
         pdfEngine = NativePdfEngine(this, repository)
         ocrClient = OnlineOcrClient(this)
+        localOcrEngine = LocalFormulaOcrEngine(this)
+        handwritingEngine = HandwritingToTextEngine(this)
         orcaClient = OrcaAiClient(ocrClient)
         lanSyncClient = LanSyncClient(this)
         currentDoc = repository.listNotebooks().first()
@@ -183,7 +189,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         uiState.stylusOnly = prefs.getBoolean("stylus_only", true)
         canvasView.palmRejection.stylusOnlyWriting = uiState.stylusOnly
         uiState.hideStatusBar = prefs.getBoolean("hide_status_bar", false)
+        uiState.useLocalFormulaOcr = prefs.getBoolean("use_local_formula_ocr", false)
         applySystemBarsVisibility(uiState.hideStatusBar)
+        lifecycleScope.launch {
+            uiState.handwritingModelDownloaded = handwritingEngine.isModelDownloaded()
+        }
 
         // 3. 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome, GeoGebra & Video Popups
         val composeChrome = ComposeView(this).apply {
@@ -197,6 +207,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     state = uiState,
                     orcaClient = orcaClient,
                     ocrClient = ocrClient,
+                    localOcrEngine = localOcrEngine,
                     lanSyncClient = lanSyncClient,
                     geoGebraController = geoGebraSidebar,
                     actions = this@MainActivity
@@ -491,11 +502,21 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onRunOcr() {
         val targeted = canvasView.hasSelection()
-        Toast.makeText(this, if (targeted) "正在识别选区公式…" else "正在识别当前页手写公式…", Toast.LENGTH_SHORT).show()
+        val useLocal = uiState.useLocalFormulaOcr
+        Toast.makeText(
+            this,
+            if (useLocal) "正在通过本地小模型离线识别公式…"
+            else if (targeted) "正在识别选区公式…" else "正在识别当前页手写公式…",
+            Toast.LENGTH_SHORT
+        ).show()
         val bmp = canvasView.exportSelectionOrPageBitmap()
         lifecycleScope.launch {
             try {
-                val latex = ocrClient.recognizeBitmap(bmp)
+                val latex = if (useLocal) {
+                    localOcrEngine.recognizeBitmap(bmp)
+                } else {
+                    ocrClient.recognizeBitmap(bmp)
+                }
                 canvasView.addFormulaCard(latex)
                 repository.save(currentDoc)
                 uiState.ocrResultLatex = latex
@@ -504,6 +525,78 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 Toast.makeText(this@MainActivity, e.message ?: "识别失败", Toast.LENGTH_LONG).show()
             } finally {
                 bmp.recycle()
+            }
+        }
+    }
+
+    override fun onToggleUseLocalFormulaOcr(useLocal: Boolean) {
+        uiState.useLocalFormulaOcr = useLocal
+        getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("use_local_formula_ocr", useLocal)
+            .apply()
+    }
+
+    override fun onDownloadLocalFormulaModel() {
+        lifecycleScope.launch { localOcrEngine.downloadModel() }
+    }
+
+    override fun onCancelLocalFormulaModel() {
+        localOcrEngine.cancelDownload()
+    }
+
+    override fun onDeleteLocalFormulaModel() {
+        localOcrEngine.deleteModel()
+        if (uiState.useLocalFormulaOcr) onToggleUseLocalFormulaOcr(false)
+    }
+
+    override fun onDownloadHandwritingModel() {
+        uiState.handwritingModelBusy = true
+        lifecycleScope.launch {
+            try {
+                handwritingEngine.downloadModel()
+                uiState.handwritingModelDownloaded = true
+                Toast.makeText(this@MainActivity, "离线中文手写识别模型已就绪", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                Toast.makeText(this@MainActivity, "手写模型下载失败：${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                uiState.handwritingModelBusy = false
+            }
+        }
+    }
+
+    override fun onDeleteHandwritingModel() {
+        uiState.handwritingModelBusy = true
+        lifecycleScope.launch {
+            try {
+                handwritingEngine.deleteModel()
+                uiState.handwritingModelDownloaded = false
+                Toast.makeText(this@MainActivity, "已删除离线手写识别模型", Toast.LENGTH_SHORT).show()
+            } finally {
+                uiState.handwritingModelBusy = false
+            }
+        }
+    }
+
+    override fun onConvertHandwritingToText() {
+        val strokes = canvasView.getSelectedOrRecentStrokes()
+        if (strokes.isEmpty()) {
+            Toast.makeText(this, "当前没有可转换的手写笔迹", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "正在离线识别手写文字…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                val text = handwritingEngine.recognizeStrokes(strokes)
+                if (text.isBlank()) {
+                    Toast.makeText(this@MainActivity, "未识别到清晰文字，请写工整后重试", Toast.LENGTH_SHORT).show()
+                } else {
+                    uiState.handwritingModelDownloaded = true
+                    canvasView.replaceSelectedStrokesWithText(text)
+                    Toast.makeText(this@MainActivity, "已转换为文本：$text", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Throwable) {
+                Toast.makeText(this@MainActivity, "手写转文字失败：${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }

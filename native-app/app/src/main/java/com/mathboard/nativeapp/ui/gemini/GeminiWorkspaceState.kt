@@ -77,6 +77,9 @@ class GeminiWorkspaceState {
     var selectedCardType by mutableStateOf<String?>(null)
     var focusMode by mutableStateOf(false)
     var hideStatusBar by mutableStateOf(false)
+    var useLocalFormulaOcr by mutableStateOf(false)
+    var handwritingModelDownloaded by mutableStateOf(false)
+    var handwritingModelBusy by mutableStateOf(false)
     var showBookshelfDrawer by mutableStateOf(false)
 
     // GeoGebra Gemini-style multi-mode popup window
