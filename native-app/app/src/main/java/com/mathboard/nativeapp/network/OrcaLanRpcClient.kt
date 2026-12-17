@@ -219,7 +219,10 @@ class OrcaLanRpcClient(context: Context) {
         var fence = cachedRuntimeFence
 
         if (cachedSessionId == null) {
-            val createOpId = UUID.randomUUID().toString()
+            val createOpId = createOperationId()
+            val createFields = JSONObject()
+                .put("worktree", worktreeId)
+                .put("agent", agentId)
             val createParams = JSONObject()
                 .put("worktree", worktreeId)
                 .put("agent", agentId)
@@ -229,7 +232,7 @@ class OrcaLanRpcClient(context: Context) {
                         .put("sessionId", sessionId)
                         .put("clientOperationId", createOpId)
                         .put("expectedRuntimeFence", JSONObject.NULL)
-                        .put("payloadFingerprint", sha256Hex("create:$sessionId:$worktreeId:$agentId"))
+                        .put("payloadFingerprint", structuredPayloadFingerprint("agentSession.create", sessionId, createFields))
                 )
             val createRes = conn.call("agentSession.create", createParams, timeoutMs = 15000L)
             val createdId = createRes.optJSONObject("result")?.optString("sessionId").orEmpty().ifBlank { sessionId }
@@ -258,7 +261,8 @@ class OrcaLanRpcClient(context: Context) {
                 .put("kind", "message")
                 .put("role", "user")
                 .put("blocks", JSONArray().put(JSONObject().put("type", "text").put("text", question)))
-            val sendOpId = UUID.randomUUID().toString()
+            val sendOpId = createOperationId()
+            val sendFields = JSONObject().put("body", sendBody)
             val sendParams = JSONObject()
                 .put(
                     "envelope",
@@ -266,7 +270,7 @@ class OrcaLanRpcClient(context: Context) {
                         .put("sessionId", activeSessionId)
                         .put("clientOperationId", sendOpId)
                         .put("expectedRuntimeFence", fence ?: 1)
-                        .put("payloadFingerprint", sha256Hex(sendBody.toString()))
+                        .put("payloadFingerprint", structuredPayloadFingerprint("agentSession.send", activeSessionId, sendFields))
                 )
                 .put("body", sendBody)
 
@@ -372,6 +376,7 @@ class OrcaLanRpcClient(context: Context) {
                                     .put("v", 2)
                                     .put("deviceToken", cfg.deviceToken)
                                     .put("transcriptHashB64", session.transcriptHashB64)
+                                    .put("clientCapabilities", JSONArray(CLIENT_CAPABILITIES))
                                     .toString()
                                 webSocket.send(session.sealText(authPlain))
                             } else {
@@ -380,6 +385,7 @@ class OrcaLanRpcClient(context: Context) {
                                 val authPlain = JSONObject()
                                     .put("type", "e2ee_auth")
                                     .put("deviceToken", cfg.deviceToken)
+                                    .put("clientCapabilities", JSONArray(CLIENT_CAPABILITIES))
                                     .toString()
                                 webSocket.send(encryptFrame(authPlain, legacySharedKey))
                             }
@@ -608,6 +614,47 @@ class OrcaLanRpcClient(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "mathboard_orca_lan_v1"
+
+        private val CLIENT_CAPABILITIES = listOf(
+            "agent-session.structured.v1",
+            "agent-session.structured.claude.v1",
+            "agent-session.structured.registered-agents.v1",
+            "agent-session.structured.client-launch-mode.v1"
+        )
+
+        internal fun createOperationId(nowMs: Long = System.currentTimeMillis()): String {
+            val entropy = UUID.randomUUID().toString().replace("-", "").lowercase()
+            return "$nowMs-$entropy"
+        }
+
+        internal fun canonicalizeJson(value: Any?): String = when (value) {
+            null, JSONObject.NULL -> "null"
+            is JSONObject -> {
+                val keys = mutableListOf<String>()
+                val it = value.keys()
+                while (it.hasNext()) keys.add(it.next())
+                keys.sort()
+                keys.joinToString(",", "{", "}") { k ->
+                    "${JSONObject.quote(k)}:${canonicalizeJson(value.opt(k))}"
+                }
+            }
+            is JSONArray -> {
+                (0 until value.length()).joinToString(",", "[", "]") { idx ->
+                    canonicalizeJson(value.opt(idx))
+                }
+            }
+            is String -> JSONObject.quote(value)
+            is Boolean, is Number -> value.toString()
+            else -> JSONObject.quote(value.toString())
+        }
+
+        internal fun structuredPayloadFingerprint(method: String, sessionId: String, fields: JSONObject): String {
+            val root = JSONObject()
+                .put("method", method)
+                .put("sessionId", sessionId)
+                .put("fields", fields)
+            return sha256Hex(canonicalizeJson(root))
+        }
 
         internal fun encryptFrame(plaintext: String, sharedKey: ByteArray): String {
             val bundle = TweetNaClBox.encryptBundle(plaintext.toByteArray(Charsets.UTF_8), sharedKey)
