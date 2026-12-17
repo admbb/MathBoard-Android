@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 771
-        versionName = "7.7.1-onnx-r8fix-hoverclip-smx620"
+        versionCode = 772
+        versionName = "7.7.2-ocr-accuracy-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

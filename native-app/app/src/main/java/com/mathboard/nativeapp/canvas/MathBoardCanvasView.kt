@@ -478,6 +478,98 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return cropped
     }
 
+    /**
+     * Render ONLY handwritten ink strokes (selected strokes, or all pen/pencil strokes when nothing
+     * else is selected) as crisp black ink on pure white (#FFFFFF) with ZERO grid lines or dark-theme
+     * tinting, tightly cropped with balanced padding. Dramatically improves both local Pix2Text-MFR
+     * ONNX and online VLM formula OCR accuracy.
+     */
+    fun exportInkOnlyForOcrBitmap(): Bitmap {
+        val page = doc.currentPage()
+        val strokes: List<InkStroke> = when {
+            selectedStrokeIds.isNotEmpty() -> page.strokes.filter { it.id in selectedStrokeIds }
+            hasSelection() -> return exportSelectionOrPageBitmap()
+            else -> page.strokes.filter { it.tool == ToolType.PEN || it.tool == ToolType.PENCIL }
+        }
+        if (strokes.isEmpty()) return exportSelectionOrPageBitmap()
+
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (s in strokes) {
+            val halfW = (s.width * 0.6f).coerceAtLeast(2f)
+            for (pt in s.points) {
+                if (pt.x - halfW < minX) minX = pt.x - halfW
+                if (pt.y - halfW < minY) minY = pt.y - halfW
+                if (pt.x + halfW > maxX) maxX = pt.x + halfW
+                if (pt.y + halfW > maxY) maxY = pt.y + halfW
+            }
+        }
+        if (!minX.isFinite() || maxX <= minX || maxY <= minY) return exportSelectionOrPageBitmap()
+
+        val contentW = (maxX - minX).coerceAtLeast(12f)
+        val contentH = (maxY - minY).coerceAtLeast(12f)
+        val targetMaxSide = 960f
+        val targetMinHeight = 140f
+        val scale = minOf(
+            targetMaxSide / maxOf(contentW, contentH),
+            maxOf(1.5f, targetMinHeight / contentH)
+        ).coerceIn(0.6f, 4.0f)
+
+        val scaledW = contentW * scale
+        val scaledH = contentH * scale
+        val padX = (maxOf(scaledW, scaledH) * 0.10f).coerceIn(22f, 64f)
+        val padY = (maxOf(scaledH * 0.16f, scaledW * 0.05f)).coerceIn(22f, 72f)
+        val outW = (scaledW + padX * 2f).toInt().coerceIn(64, 1400)
+        val outH = (scaledH + padY * 2f).toInt().coerceIn(64, 1400)
+
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+        }
+
+        val offX = padX - minX * scale
+        val offY = padY - minY * scale
+        val path = Path()
+        for (s in strokes) {
+            val pts = s.points
+            if (pts.isEmpty()) continue
+            val strokeW = (s.width * scale).coerceIn(3.6f, 8.0f)
+            paint.strokeWidth = strokeW
+            if (pts.size == 1) {
+                c.drawCircle(pts[0].x * scale + offX, pts[0].y * scale + offY, strokeW * 0.55f, dotPaint)
+                continue
+            }
+            path.reset()
+            var x0 = pts[0].x * scale + offX
+            var y0 = pts[0].y * scale + offY
+            path.moveTo(x0, y0)
+            for (i in 1 until pts.size) {
+                val x1 = pts[i].x * scale + offX
+                val y1 = pts[i].y * scale + offY
+                val midX = (x0 + x1) * 0.5f
+                val midY = (y0 + y1) * 0.5f
+                path.quadTo(x0, y0, midX, midY)
+                x0 = x1
+                y0 = y1
+            }
+            path.lineTo(x0, y0)
+            c.drawPath(path, paint)
+        }
+        return bmp
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (!hasFittedOnce && w > 0 && h > 0) fitPageToView()

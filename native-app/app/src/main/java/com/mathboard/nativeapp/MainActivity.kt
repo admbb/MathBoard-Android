@@ -513,7 +513,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             else if (targeted) "正在识别选区公式…" else "正在识别当前页手写公式…",
             Toast.LENGTH_SHORT
         ).show()
-        val bmp = canvasView.exportSelectionOrPageBitmap()
+        val bmp = canvasView.exportInkOnlyForOcrBitmap()
         lifecycleScope.launch {
             try {
                 val latex = if (useLocal) {

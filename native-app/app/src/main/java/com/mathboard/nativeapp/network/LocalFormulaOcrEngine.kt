@@ -66,7 +66,10 @@ class LocalFormulaOcrEngine(private val context: Context) {
     private var encSession: OrtSession? = null
     private var decSession: OrtSession? = null
     private var idToToken: Map<Int, String> = emptyMap()
-    private var bosId = 0
+    private var specialTokenIds: Set<Int> = setOf(0, 1, 2, 3, 4)
+    // Verified from breezedeus/pix2text-mfr config.json & generation_config.json:
+    // TrOCR VisionEncoderDecoderModel uses decoder_start_token_id = 2 (</s>), eos_token_id = 2 (</s>), pad_token_id = 0.
+    private var decoderStartId = 2
     private var eosId = 2
 
     private data class RemoteArtifact(val file: File, val relPath: String)
@@ -249,6 +252,7 @@ class LocalFormulaOcrEngine(private val context: Context) {
                 if (id >= 0) map[id] = tok
             }
         }
+        val specials = HashSet<Int>()
         val added = root.optJSONArray("added_tokens")
         if (added != null) {
             for (i in 0 until added.length()) {
@@ -257,12 +261,16 @@ class LocalFormulaOcrEngine(private val context: Context) {
                 val content = obj.optString("content", "")
                 if (id >= 0) {
                     map[id] = content
-                    if (content == "<s>" || content == "[BOS]") bosId = id
-                    if (content == "</s>" || content == "[EOS]") eosId = id
+                    if (obj.optBoolean("special", false)) specials.add(id)
+                    if (content == "</s>" || content == "[EOS]") {
+                        eosId = id
+                        decoderStartId = id
+                    }
                 }
             }
         }
         idToToken = map
+        if (specials.isNotEmpty()) specialTokenIds = specials
     }
 
     suspend fun recognizeBitmap(bitmap: Bitmap): String = withContext(Dispatchers.Default) {
@@ -292,8 +300,8 @@ class LocalFormulaOcrEngine(private val context: Context) {
                 } else null
 
                 try {
-                    val generated = mutableListOf(bosId.toLong())
-                    val maxTokens = 160
+                    val generated = mutableListOf(decoderStartId.toLong())
+                    val maxTokens = 256
                     for (step in 0 until maxTokens) {
                         val seqLen = generated.size.toLong()
                         val idsTensor = OnnxTensor.createTensor(
@@ -345,6 +353,7 @@ class LocalFormulaOcrEngine(private val context: Context) {
                         }
                         if (nextToken == eosId) break
                         generated.add(nextToken.toLong())
+                        if (hasTrailingRepetitionLoop(generated)) break
                     }
                     decodeTokens(generated.drop(1).map { it.toInt() })
                 } finally {
@@ -354,11 +363,107 @@ class LocalFormulaOcrEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Preprocess image to match Pix2Text-MFR (DeiTImageProcessor 384x384, mean=0.5, std=0.5):
+     * 1) Convert to grayscale & auto-invert dark themes so ink is always dark on pure white.
+     * 2) Suppress faint paper tint / grid noise to pure white (#FFFFFF).
+     * 3) Auto-crop tightly around ink pixels with balanced white border (~10%).
+     * 4) Resize to 384x384 and normalize to [-1, 1].
+     */
     private fun preprocessBitmap(src: Bitmap, targetSize: Int): FloatArray {
-        val scaled = Bitmap.createScaledBitmap(src, targetSize, targetSize, true)
+        val w = src.width.coerceAtLeast(1)
+        val h = src.height.coerceAtLeast(1)
+        val rawPixels = IntArray(w * h)
+        src.getPixels(rawPixels, 0, w, 0, 0, w, h)
+
+        val luma = IntArray(w * h)
+        for (i in rawPixels.indices) {
+            val c = rawPixels[i]
+            val a = Color.alpha(c)
+            if (a < 16) {
+                luma[i] = 255
+            } else {
+                val r = Color.red(c)
+                val g = Color.green(c)
+                val b = Color.blue(c)
+                val gray = (r * 77 + g * 150 + b * 29) shr 8
+                luma[i] = if (a >= 250) gray else (gray * a + 255 * (255 - a)) / 255
+            }
+        }
+
+        // Estimate background brightness from image border pixels
+        var borderSum = 0L
+        var borderCount = 0
+        for (x in 0 until w) {
+            borderSum += luma[x] + luma[(h - 1) * w + x]
+            borderCount += 2
+        }
+        for (y in 1 until h - 1) {
+            borderSum += luma[y * w] + luma[y * w + (w - 1)]
+            borderCount += 2
+        }
+        val bgMean = if (borderCount > 0) (borderSum / borderCount).toInt() else 255
+        val invert = bgMean < 128
+
+        val cleaned = IntArray(w * h)
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        // Background suppression threshold: anything close to paper color becomes pure white (255)
+        val whiteCutoff = if (invert) (255 - bgMean - 28).coerceIn(185, 235) else (bgMean - 26).coerceIn(185, 235)
+
+        for (y in 0 until h) {
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val idx = rowOff + x
+                val v = if (invert) 255 - luma[idx] else luma[idx]
+                val norm = if (v >= whiteCutoff) {
+                    255
+                } else {
+                    // Stretch remaining ink contrast cleanly into [0, 255]
+                    ((v * 255) / whiteCutoff.coerceAtLeast(1)).coerceIn(0, 255)
+                }
+                cleaned[idx] = Color.rgb(norm, norm, norm)
+                if (norm < 220) {
+                    if (x < minX) minX = x
+                    if (y < minY) minY = y
+                    if (x > maxX) maxX = x
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+
+        val cleanBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        cleanBmp.setPixels(cleaned, 0, w, 0, 0, w, h)
+
+        val croppedBmp = if (maxX >= minX && maxY >= minY) {
+            val inkW = (maxX - minX + 1).coerceAtLeast(1)
+            val inkH = (maxY - minY + 1).coerceAtLeast(1)
+            val padX = (max(inkW, inkH) * 0.08f).toInt().coerceIn(10, 48)
+            val padY = (max(inkH * 0.14f, inkW * 0.04f)).toInt().coerceIn(10, 48)
+            val outW = inkW + padX * 2
+            val outH = inkH + padY * 2
+            val padded = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(padded)
+            canvas.drawColor(Color.WHITE)
+            canvas.drawBitmap(
+                cleanBmp,
+                android.graphics.Rect(minX, minY, maxX + 1, maxY + 1),
+                android.graphics.Rect(padX, padY, padX + inkW, padY + inkH),
+                null
+            )
+            cleanBmp.recycle()
+            padded
+        } else {
+            cleanBmp
+        }
+
+        val scaled = Bitmap.createScaledBitmap(croppedBmp, targetSize, targetSize, true)
+        if (scaled !== croppedBmp) croppedBmp.recycle()
         val pixels = IntArray(targetSize * targetSize)
         scaled.getPixels(pixels, 0, targetSize, 0, 0, targetSize, targetSize)
-        if (scaled !== src) scaled.recycle()
+        scaled.recycle()
 
         val plane = targetSize * targetSize
         val out = FloatArray(3 * plane)
@@ -375,16 +480,15 @@ class LocalFormulaOcrEngine(private val context: Context) {
     }
 
     private fun decodeTokens(ids: List<Int>): String {
-        val sb = StringBuilder()
+        val raw = StringBuilder()
         for (id in ids) {
+            if (id in specialTokenIds) continue
             val tok = idToToken[id] ?: continue
             if (tok.startsWith("<") && tok.endsWith(">")) continue
-            sb.append(tok.replace("Ġ", " ").replace("▁", " "))
+            raw.append(tok)
         }
-        return sb.toString().trim()
-            .replace(Regex("^\\$\\$|\\$\\$$"), "")
-            .replace(Regex("^\\\\\\[|\\\\\\]$"), "")
-            .trim()
+        val decoded = byteLevelDecode(raw.toString())
+        return cleanDecodedLatex(decoded)
             .ifBlank { throw IllegalStateException("未识别到清晰公式，请放大选区或切换在线 OCR") }
     }
 
@@ -395,9 +499,76 @@ class LocalFormulaOcrEngine(private val context: Context) {
 
     companion object {
         private val ALLOWED_HOSTS = listOf("hf-mirror.com", "huggingface.co", "hf.co", "modelscope.cn", "aliyuncs.com")
+
         fun isAllowedHost(host: String): Boolean {
             val h = host.lowercase()
             return ALLOWED_HOSTS.any { h == it || h.endsWith(".$it") }
+        }
+
+        /** Standard GPT-2 / RoBERTa / TrOCR ByteLevel BPE reverse character-to-byte table. */
+        private val BYTE_DECODER: Map<Char, Byte> by lazy {
+            val bs = ArrayList<Int>(256)
+            for (b in 33..126) bs.add(b)
+            for (b in 161..172) bs.add(b)
+            for (b in 174..255) bs.add(b)
+            val cs = ArrayList<Int>(bs)
+            var n = 0
+            for (b in 0..255) {
+                if (b !in bs) {
+                    bs.add(b)
+                    cs.add(256 + n)
+                    n++
+                }
+            }
+            val map = HashMap<Char, Byte>(256)
+            for (i in bs.indices) {
+                map[cs[i].toChar()] = bs[i].toByte()
+            }
+            map
+        }
+
+        internal fun byteLevelDecode(raw: String): String {
+            if (raw.isEmpty()) return ""
+            val bytes = ByteArray(raw.length * 3)
+            var outLen = 0
+            for (ch in raw) {
+                val b = BYTE_DECODER[ch]
+                if (b != null) {
+                    bytes[outLen++] = b
+                } else {
+                    val utf8 = ch.toString().toByteArray(Charsets.UTF_8)
+                    System.arraycopy(utf8, 0, bytes, outLen, utf8.size)
+                    outLen += utf8.size
+                }
+            }
+            return String(bytes, 0, outLen, Charsets.UTF_8)
+        }
+
+        internal fun cleanDecodedLatex(raw: String): String {
+            return raw.trim()
+                .replace(Regex("^\\$\\$|\\$\\$$"), "")
+                .replace(Regex("^\\\\\\[|\\\\\\]$"), "")
+                .replace(Regex("[ \\t]{2,}"), " ")
+                .trim()
+        }
+
+        internal fun hasTrailingRepetitionLoop(tokens: List<Long>): Boolean {
+            val n = tokens.size
+            if (n < 14) return false
+            for (period in 1..4) {
+                val repeatsNeeded = if (period == 1) 10 else 4
+                val span = period * repeatsNeeded
+                if (n <= span) continue
+                var allMatch = true
+                for (i in 0 until span) {
+                    if (tokens[n - 1 - i] != tokens[n - 1 - (i % period)]) {
+                        allMatch = false
+                        break
+                    }
+                }
+                if (allMatch) return true
+            }
+            return false
         }
     }
 }
