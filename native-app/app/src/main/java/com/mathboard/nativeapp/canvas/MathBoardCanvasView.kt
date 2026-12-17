@@ -317,22 +317,61 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return page.strokes.filter { it.tool == ToolType.PEN || it.tool == ToolType.PENCIL }
     }
 
+    private fun computeStrokesBounds(strokes: List<InkStroke>): RectF? {
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (s in strokes) {
+            for (pt in s.points) {
+                if (pt.x < minX) minX = pt.x
+                if (pt.y < minY) minY = pt.y
+                if (pt.x > maxX) maxX = pt.x
+                if (pt.y > maxY) maxY = pt.y
+            }
+        }
+        return if (minX.isFinite() && maxX >= minX && maxY >= minY) RectF(minX, minY, maxX, maxY) else null
+    }
+
     fun replaceSelectedStrokesWithText(text: String) {
         val page = doc.currentPage()
-        val targetX: Float
-        val targetY: Float
-        if (selectedStrokeIds.isNotEmpty()) {
-            val b = selectionBounds
-            targetX = b?.left ?: 100f
-            targetY = b?.top ?: 140f
+        val targets = getSelectedOrRecentStrokes()
+        val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
+        val targetX = targetBounds?.left ?: 100f
+        val targetY = targetBounds?.top ?: 140f
+        if (targets.isNotEmpty()) {
+            val targetIds = targets.map { it.id }.toHashSet()
             pushUndoSnapshot(page)
-            page.strokes.removeAll { it.id in selectedStrokeIds }
+            page.strokes.removeAll { it.id in targetIds }
             clearSelection()
-        } else {
-            targetX = 100f
-            targetY = 140f
         }
         page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
+        notifyHistoryAndSave()
+    }
+
+    fun insertTextNearStrokes(text: String) {
+        val page = doc.currentPage()
+        val targets = getSelectedOrRecentStrokes()
+        val b = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
+        val targetX = b?.left ?: 100f
+        val targetY = if (b != null) b.bottom + 24f else 140f
+        page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
+        notifyHistoryAndSave()
+    }
+
+    fun replaceSelectedStrokesWithFormula(latex: String, bgColor: Int = Color.TRANSPARENT) {
+        val page = doc.currentPage()
+        val targets = getSelectedOrRecentStrokes()
+        val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
+        val targetX = targetBounds?.left ?: 120f
+        val targetY = targetBounds?.top ?: 160f
+        if (targets.isNotEmpty()) {
+            val targetIds = targets.map { it.id }.toHashSet()
+            pushUndoSnapshot(page)
+            page.strokes.removeAll { it.id in targetIds }
+            clearSelection()
+        }
+        page.formulas.add(FormulaCard(x = targetX, y = targetY, latex = latex, bgColor = bgColor))
         notifyHistoryAndSave()
     }
 

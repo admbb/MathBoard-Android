@@ -52,6 +52,7 @@ import com.mathboard.nativeapp.network.LanSyncClient
 import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
+import com.mathboard.nativeapp.network.OrcaLanRpcClient
 import com.mathboard.nativeapp.network.VideoCoverResolver
 import com.mathboard.nativeapp.storage.NativePdfEngine
 import com.mathboard.nativeapp.storage.NotebookRepository
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private lateinit var ocrClient: OnlineOcrClient
     private lateinit var localOcrEngine: LocalFormulaOcrEngine
     private lateinit var handwritingEngine: HandwritingToTextEngine
+    private lateinit var orcaLanClient: OrcaLanRpcClient
     private lateinit var orcaClient: OrcaAiClient
     private lateinit var lanSyncClient: LanSyncClient
     private lateinit var geoGebraSidebar: GeoGebraSidebarController
@@ -145,7 +147,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         ocrClient = OnlineOcrClient(this)
         localOcrEngine = LocalFormulaOcrEngine(this)
         handwritingEngine = HandwritingToTextEngine(this)
-        orcaClient = OrcaAiClient(ocrClient)
+        orcaLanClient = OrcaLanRpcClient(this)
+        orcaClient = OrcaAiClient(ocrClient, orcaLanClient)
         lanSyncClient = LanSyncClient(this)
         currentDoc = repository.listNotebooks().first()
 
@@ -210,6 +213,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 GeminiWorkspaceOverlay(
                     state = uiState,
                     orcaClient = orcaClient,
+                    orcaLanClient = orcaLanClient,
                     ocrClient = ocrClient,
                     localOcrEngine = localOcrEngine,
                     lanSyncClient = lanSyncClient,
@@ -521,8 +525,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 } else {
                     ocrClient.recognizeBitmap(bmp)
                 }
-                canvasView.addFormulaCard(latex)
-                repository.save(currentDoc)
+                uiState.ocrResultIsText = false
                 uiState.ocrResultLatex = latex
                 uiState.activeSheet = WorkspaceSheet.OCR_RESULT
             } catch (e: Throwable) {
@@ -596,13 +599,32 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     Toast.makeText(this@MainActivity, "未识别到清晰文字，请写工整后重试", Toast.LENGTH_SHORT).show()
                 } else {
                     uiState.handwritingModelDownloaded = true
-                    canvasView.replaceSelectedStrokesWithText(text)
-                    Toast.makeText(this@MainActivity, "已转换为文本：$text", Toast.LENGTH_SHORT).show()
+                    uiState.ocrResultIsText = true
+                    uiState.ocrResultLatex = text
+                    uiState.activeSheet = WorkspaceSheet.OCR_RESULT
                 }
             } catch (e: Throwable) {
                 Toast.makeText(this@MainActivity, "手写转文字失败：${e.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    override fun onReplaceStrokesWithFormula(latex: String, bgColor: Int) {
+        canvasView.replaceSelectedStrokesWithFormula(latex, bgColor)
+        repository.save(currentDoc)
+        Toast.makeText(this, "已替换原手写为公式卡片", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onReplaceStrokesWithText(text: String) {
+        canvasView.replaceSelectedStrokesWithText(text)
+        repository.save(currentDoc)
+        Toast.makeText(this, "已替换原手写为文本", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onInsertTextNearStrokes(text: String) {
+        canvasView.insertTextNearStrokes(text)
+        repository.save(currentDoc)
+        Toast.makeText(this, "已插入识别文本", Toast.LENGTH_SHORT).show()
     }
 
     override fun onScaleSelection(factor: Float) {

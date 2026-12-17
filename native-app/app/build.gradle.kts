@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 772
-        versionName = "7.7.2-ocr-accuracy-smx620"
+        versionCode = 780
+        versionName = "7.8.0-orca-lan-nacl-ocr-replace-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -102,4 +102,5 @@ dependencies {
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

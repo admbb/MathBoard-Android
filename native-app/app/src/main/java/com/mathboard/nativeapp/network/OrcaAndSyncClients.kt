@@ -28,7 +28,10 @@ import java.util.concurrent.TimeUnit
  * - Multimodal Bitmap attachments (canvas snapshot / lasso crop / gallery photo)
  * - Graceful offline Rust math streaming demo when no API key is configured yet
  */
-class OrcaAiClient(private val ocrClient: OnlineOcrClient) {
+class OrcaAiClient(
+    private val ocrClient: OnlineOcrClient,
+    private val lanClient: OrcaLanRpcClient? = null
+) {
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -36,10 +39,16 @@ class OrcaAiClient(private val ocrClient: OnlineOcrClient) {
         .build()
 
     fun getActiveProvider(): String = ocrClient.getProvider()
-    fun hasApiKey(provider: String = ocrClient.getProvider()): Boolean = ocrClient.getApiKey(provider).isNotBlank()
+    fun hasApiKey(provider: String = ocrClient.getProvider()): Boolean =
+        if (provider == "orca_lan") lanClient?.isConfigured() == true
+        else ocrClient.getApiKey(provider).isNotBlank()
+
+    fun isLanConfigured(): Boolean = lanClient?.isConfigured() == true
+    fun getLanEndpointLabel(): String = lanClient?.getConfig()?.let { "${it.host}:${it.port}" }.orEmpty()
 
     /**
-     * Stage 2: Flow-throttled SSE streaming returning progressively accumulated Markdown text.
+     * Stage 2: Flow-throttled SSE streaming (or direct LAN Orca WebSocket NaCl E2EE RPC)
+     * returning progressively accumulated Markdown text.
      */
     fun streamMathTutor(
         question: String,
@@ -47,6 +56,13 @@ class OrcaAiClient(private val ocrClient: OnlineOcrClient) {
         providerOverride: String? = null
     ): Flow<String> = channelFlow {
         val provider = providerOverride ?: ocrClient.getProvider()
+
+        if (provider == "orca_lan") {
+            val lan = lanClient ?: throw IllegalStateException("局域网直连客户端未初始化")
+            lan.streamChat(question).collect { send(it) }
+            return@channelFlow
+        }
+
         val apiKey = ocrClient.getApiKey(provider)
 
         // If user hasn't configured an API Key yet, run local Rust math streaming demo
@@ -63,7 +79,7 @@ class OrcaAiClient(private val ocrClient: OnlineOcrClient) {
             Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
         }
 
-        val sysPrompt = "你是 MathBoard Studio 的数学教学助手 Orca AI。请用结构化 Markdown 与简洁清晰的中文分步解答；独立数学公式请使用 $$...$$ 块级 LaTeX 书写，方便直接排版渲染。"
+        val sysPrompt = "你是 MathBoard Studio 的数学教学助手 AI。请用结构化 Markdown 与简洁清晰的中文分步解答；独立数学公式请使用 $$...$$ 块级 LaTeX 书写，方便直接排版渲染。"
         val endpoint = if (isGemini) {
             "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse"
         } else {
@@ -106,7 +122,7 @@ class OrcaAiClient(private val ocrClient: OnlineOcrClient) {
 
         httpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) {
-                throw IllegalStateException("Orca AI 流式请求失败 (HTTP ${res.code})")
+                throw IllegalStateException("AI 流式请求失败 (HTTP ${res.code})")
             }
             val body = res.body ?: throw IllegalStateException("响应体为空")
             BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->

@@ -283,7 +283,7 @@ fun GeminiAssistantScreen(
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Orca AI",
+                                        text = "AI",
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -297,6 +297,9 @@ fun GeminiAssistantScreen(
                                 }
                                 Text(
                                     text = when {
+                                        selectedProvider == "orca_lan" && orcaClient.isLanConfigured() ->
+                                            "局域网直连 · ${orcaClient.getLanEndpointLabel()}"
+                                        selectedProvider == "orca_lan" -> "局域网 Orca 未配对（点设置配置）"
                                         !orcaClient.hasApiKey(selectedProvider) -> "离线 Rust 数学流式引擎"
                                         selectedProvider == "gemini" -> "Gemini Vision · SSE"
                                         else -> "豆包 Vision · SSE"
@@ -469,7 +472,7 @@ fun GeminiAssistantScreen(
                                     ) {
                                         if (inputText.isEmpty()) {
                                             Text(
-                                                text = "向 Orca AI 提问数学题、公式或教学思路…",
+                                                text = "向 AI 提问数学题、公式或教学思路…",
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 fontSize = 15.sp
                                             )
@@ -828,6 +831,12 @@ fun GeminiAssistantScreen(
                 ) {
                     Text("选择推理引擎", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     listOf(
+                        Triple(
+                            "orca_lan",
+                            "局域网直连 Orca（NaCl E2EE）",
+                            if (orcaClient.isLanConfigured()) "直连 ${orcaClient.getLanEndpointLabel()}（零中间件 WebSocket）"
+                            else "未配对：请先在设置中粘贴配对码或填写局域网 IP"
+                        ),
                         Triple("doubao", "豆包 Vision（火山方舟）", "支持中文手写公式识别与 SSE 实时流式解题"),
                         Triple("gemini", "Gemini Vision", "Google 多模态视觉推理与 LaTeX 深度推导")
                     ).forEach { (key, title, desc) ->
@@ -837,6 +846,7 @@ fun GeminiAssistantScreen(
                             color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
                                 .clickable {
                                     selectedProvider = key
                                     showModelSheet = false

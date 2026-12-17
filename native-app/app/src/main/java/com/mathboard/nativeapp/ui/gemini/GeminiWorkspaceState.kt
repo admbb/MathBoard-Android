@@ -99,6 +99,7 @@ class GeminiWorkspaceState {
     var editingTextId by mutableStateOf<String?>(null)
     var editingTextInitial by mutableStateOf("")
     var ocrResultLatex by mutableStateOf("")
+    var ocrResultIsText by mutableStateOf(false)
 
     var showGeminiAi by mutableStateOf(false)
     var aiInitialIncludeCanvas by mutableStateOf(false)

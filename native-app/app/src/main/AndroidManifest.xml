@@ -15,7 +15,7 @@
         android:resizeableActivity="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.MathBoardNative"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <meta-data
             android:name="com.samsung.android.keepalive.density"

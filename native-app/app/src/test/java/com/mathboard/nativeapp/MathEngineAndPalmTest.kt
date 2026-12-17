@@ -6,6 +6,8 @@ import com.mathboard.nativeapp.ink.SmartShapeRecognizer
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.model.StrokePoint
 import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
+import com.mathboard.nativeapp.network.OrcaLanRpcClient
+import com.mathboard.nativeapp.network.TweetNaClBox
 import com.mathboard.nativeapp.network.VideoCoverResolver
 import kotlin.math.PI
 import kotlin.math.cos
@@ -147,5 +149,48 @@ class MathEngineAndPalmTest {
 
         val pairLoop = listOf(2L, 10L, 20L, 30L, 40L, 50L, 60L) + listOf(7L, 8L, 7L, 8L, 7L, 8L, 7L, 8L)
         assertTrue(LocalFormulaOcrEngine.hasTrailingRepetitionLoop(pairLoop))
+    }
+
+    @Test
+    fun tweetNaClBoxAndOrcaPairingCodec() {
+        // 1. Key exchange symmetry & encrypt/decrypt round-trip
+        val alice = TweetNaClBox.keyPair()
+        val bob = TweetNaClBox.keyPair()
+        val sharedAB = TweetNaClBox.before(bob.publicKey, alice.secretKey)
+        val sharedBA = TweetNaClBox.before(alice.publicKey, bob.secretKey)
+        assertTrue(sharedAB.contentEquals(sharedBA))
+
+        val payload = """{"type":"e2ee_auth","deviceToken":"deadbeef1234"}"""
+        val frame = OrcaLanRpcClient.encryptFrame(payload, sharedAB)
+        assertEquals(payload, OrcaLanRpcClient.decryptFrame(frame, sharedBA))
+
+        // Tampered ciphertext must fail authentication (returns null)
+        val tampered = frame.substring(0, frame.length - 4) + "AAAA"
+        assertEquals(null, OrcaLanRpcClient.decryptFrame(tampered, sharedBA))
+
+        // 2. Official NaCl box known-answer test vector (Curve25519 + HSalsa20 + XSalsa20-Poly1305)
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        val aliceSk = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+        val bobPk = hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+        val expectedAlicePk = hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+        val derivedAlice = TweetNaClBox.keyPairFromSecretKey(aliceSk)
+        assertTrue(expectedAlicePk.contentEquals(derivedAlice.publicKey))
+
+        val nonce = hex("69696ee955b62b73cd62bda875fc73d68219e0036b7a0b37")
+        val msg = hex("be075fc53c81f2d5cf141316ebeb0c7b5228c52a4c62cbd44b66849b64244ffce5ecbaaf33bd751a1ac728d45e6c61296cdc3c01233561f41db66cce314adb310e3be8250c46f06dceea3a7fa1348057e2f6556ad6b1318a024a838f21af1fde048977eb48f59ffd4924ca1c60902e52f0a089bc76897040e082f937763848645e0705")
+        val expectedCipher = hex("f3ffc7703f9400e52a7dfb4b3d3305d98e993b9f48681273c29650ba32fc76ce48332ea7164d96a4476fb8c531a1186ac0dfc17c98dce87b4da7f011ec48c97271d2c20f9b928fe2270d6fb863d51738b48eeee314a7cc8ab932164548e526ae90224368517acfeabd6bb3732bc0e9da99832b61ca01b6de56244a9e88d5f9b37973f622a43d14a6599b1f654cb45a74e355a5")
+        val sharedK = TweetNaClBox.before(bobPk, aliceSk)
+        val actualCipher = TweetNaClBox.after(msg, nonce, sharedK)
+        assertTrue(expectedCipher.contentEquals(actualCipher))
+        assertTrue(msg.contentEquals(TweetNaClBox.openAfter(actualCipher, nonce, sharedK)))
+
+        // 3. Pairing offer URL parsing (`orca://pair?code=<base64url>`)
+        val offerJson = """{"v":2,"endpoint":"ws://192.168.100.40:6768","deviceToken":"tok_abc123","publicKeyB64":"${java.util.Base64.getEncoder().encodeToString(bob.publicKey)}","scope":"mobile"}"""
+        val b64url = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(offerJson.toByteArray(Charsets.UTF_8))
+        val parsed = OrcaLanRpcClient.parsePairingOffer("orca://pair?code=$b64url")
+        assertEquals("192.168.100.40", parsed?.host)
+        assertEquals(6768, parsed?.port)
+        assertEquals("tok_abc123", parsed?.deviceToken)
+        assertEquals(null, OrcaLanRpcClient.parsePairingOffer("https://evil.example.com"))
     }
 }
