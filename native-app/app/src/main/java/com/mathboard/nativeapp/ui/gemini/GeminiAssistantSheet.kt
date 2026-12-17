@@ -77,7 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListState
-import com.mathboard.nativeapp.network.OnlineOcrClient
+import com.mathboard.nativeapp.model.TeachingStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.setValue
@@ -85,7 +85,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -162,6 +163,8 @@ internal fun GeminiAssistantScreen(
 ) {
     GeminiComposeTheme(darkTheme = darkTheme) {
         val context = LocalContext.current
+        val prefs = remember(context) { context.getSharedPreferences("assistant_teaching", Context.MODE_PRIVATE) }
+        var stage by remember(prefs) { mutableStateOf(TeachingStage.restore(prefs.getString("stage", null))) }
         val scope = chat.scope
         val listState = chat.scroll
         val messages = chat.messages
@@ -236,25 +239,36 @@ internal fun GeminiAssistantScreen(
             }
         }
 
-        fun sendPrompt(promptOverride: String? = null) {
+        fun sendPrompt(promptOverride: String? = null, captureCanvas: Boolean = false) {
             if (isStreaming) return
             val q = (promptOverride ?: inputText).trim()
             if (q.isEmpty() && pendingAttachments.isEmpty()) return
             if (!orcaClient.hasApiKey(selectedProvider)) {
-                if (promptOverride != null) inputText = q
                 Toast.makeText(context, "请先配置所选 AI 服务", Toast.LENGTH_SHORT).show()
                 onOpenSettings()
                 return
             }
-            if (pendingAttachments.isNotEmpty() && !orcaClient.supportsImages(selectedProvider)) {
-                if (promptOverride != null) inputText = q
+            if ((captureCanvas || pendingAttachments.isNotEmpty()) && !orcaClient.supportsImages(selectedProvider)) {
                 Toast.makeText(context, "当前模型仅支持文字，请切换到 Flash 或其他视觉模型", Toast.LENGTH_LONG).show()
                 showModelSheet = true
                 return
             }
             val history = historyFor(messages, selectedProvider)
             val finalQ = q.ifEmpty { "请分析我附加的数学图像内容。" }
-            val attached = pendingAttachments.toList()
+            val turnStage = stage
+            val attached = if (captureCanvas) {
+                val other = pendingAttachments.filterNot { it.label == "当前画布" }
+                if (other.size >= 4) {
+                    Toast.makeText(context, "请先移除一张附件，为画布留出位置", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val snapshot = onCaptureCanvasSnapshot()
+                if (snapshot == null) {
+                    Toast.makeText(context, "未能读取当前画布，请重试或添加图片", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                listOf(ChatAttachment(label = "当前画布", bitmap = snapshot)) + other
+            } else pendingAttachments.toList()
             // Keep the thumbnail in the transcript, release the full canvas after this turn.
             val previews = attached.map { item ->
                 val bmp = item.bitmap
@@ -278,7 +292,8 @@ internal fun GeminiAssistantScreen(
                         question = finalQ,
                         attachments = attached.map { it.bitmap },
                         providerOverride = selectedProvider,
-                        history = history
+                        history = history,
+                        stage = turnStage
                     ).collect { accumulated ->
                         val idx = messages.indexOfFirst { it.id == aiMsgId }
                         if (idx >= 0) {
@@ -299,7 +314,9 @@ internal fun GeminiAssistantScreen(
                     val idx = messages.indexOfFirst { it.id == aiMsgId }
                     if (idx >= 0) {
                         messages[idx] = messages[idx].copy(
-                            status = "请求中断：${e.message ?: "请检查网络或密钥设置"}",
+                            status = if (selectedProvider == "orca_lan")
+                                "请求中断，请在设置中检查局域网连接、工作区和助手状态"
+                            else "请求中断：${e.message ?: "请检查网络或密钥设置"}",
                             isStreaming = false
                         )
                     }
@@ -358,12 +375,14 @@ internal fun GeminiAssistantScreen(
                                 .clickable(enabled = !isStreaming) { showModelSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            GeminiSparkleIcon(size = 22.dp, spinning = isStreaming)
-                            Spacer(Modifier.width(8.dp))
+                            if (messages.isEmpty()) {
+                                GeminiSparkleIcon(size = 22.dp, spinning = false)
+                                Spacer(Modifier.width(8.dp))
+                            }
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "AI",
+                                        text = if (messages.isEmpty()) "AI" else "AI · ${stage.label}",
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -375,21 +394,7 @@ internal fun GeminiAssistantScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                Text(
-                                    text = when {
-                                        selectedProvider == "orca_lan" && orcaClient.isLanConfigured() ->
-                                            "局域网直连 · ${orcaClient.getLanEndpointLabel()}"
-                                        selectedProvider == "orca_lan" -> "局域网 Orca 未配对（点设置配置）"
-                                        !orcaClient.hasApiKey(selectedProvider) -> "${OnlineOcrClient.onlineProviders[selectedProvider]} · 待配置"
-                                        selectedProvider == "deepseek" -> orcaClient.getModel(selectedProvider)
-                                        selectedProvider == "gemini" -> "Gemini Vision · SSE"
-                                        else -> "豆包 Vision · SSE"
-                                    },
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                ServiceStatus(orcaClient, selectedProvider, isStreaming)
                             }
                         }
 
@@ -485,8 +490,8 @@ internal fun GeminiAssistantScreen(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             tonalElevation = 2.dp,
                             modifier = Modifier
+                                .widthIn(max = 720.dp)
                                 .fillMaxWidth()
-                                .widthIn(max = 780.dp)
                                 .geminiAuroraBorder(
                                     active = isInputFocused || isStreaming,
                                     cornerRadius = 28.dp,
@@ -552,16 +557,24 @@ internal fun GeminiAssistantScreen(
                                     }
 
                                     // Clean Borderless Gemini Text Input
-                                    Box(
+                                    BoxWithConstraints(
+                                        contentAlignment = Alignment.CenterStart,
                                         modifier = Modifier
                                             .weight(1f)
                                             .padding(horizontal = 4.dp, vertical = 6.dp)
                                     ) {
                                         if (inputText.isEmpty()) {
                                             Text(
-                                                text = "向 AI 提问数学题、公式或教学思路…",
+                                                text = when {
+                                                    maxWidth.value / LocalDensity.current.fontScale >= 238f -> "输入题目、公式，或点＋添加画布…"
+                                                    maxWidth.value / LocalDensity.current.fontScale >= 176f -> "输入题目、公式或附图…"
+                                                    else -> "输入题目或公式…"
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 15.sp
+                                                fontSize = 13.5.sp
                                             )
                                         }
                                         BasicTextField(
@@ -634,84 +647,17 @@ internal fun GeminiAssistantScreen(
                     contentAlignment = Alignment.TopCenter
                 ) {
                     if (messages.isEmpty()) {
-                        // Android Gemini Signature Welcome Hero Screen
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .widthIn(max = 760.dp)
-                                .padding(horizontal = 24.dp, vertical = 28.dp),
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            GeminiSparkleIcon(size = 40.dp, spinning = false)
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                text = "你好，今天想推导什么？",
-                                fontSize = if (windowMode == AiWindowMode.FULLSCREEN) 30.sp else 22.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = TextStyle(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(Color(0xFF4285F4), Color(0xFF9B72CB), Color(0xFFD96570))
-                                    )
-                                )
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "支持结合当前手写画布提问、SSE 实时流式排版、KaTeX 印刷级公式卡片与 GeoGebra 联动。",
-                                fontSize = 14.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 21.sp
-                            )
-                            Spacer(Modifier.height(24.dp))
-
-                            val suggestions = listOf(
-                                "解析当前画布手写题" to "请识别当前画布中的数学题，给出清晰的分步解答和易错点提醒。",
-                                "求导与零点分析" to "请分析函数 x^3 - 3*x 的导数、极值点与单调区间，并给出标准 LaTeX 公式。",
-                                "圆锥曲线教学思路" to "请整理椭圆焦点三角形面积公式的推导思路，适合高中数学板书讲解。",
-                                "定积分几何意义" to "请用直观的方式讲解定积分计算曲边梯形面积，并给出可发往 GeoGebra 的示例。"
-                            )
-                            suggestions.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    pair.forEach { (title, prompt) ->
-                                        Surface(
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainer,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable {
-                                                    if (title.contains("画布")) {
-                                                        onCaptureCanvasSnapshot()?.let { bmp ->
-                                                            pendingAttachments.add(ChatAttachment(label = "当前画布", bitmap = bmp))
-                                                        }
-                                                    }
-                                                    sendPrompt(prompt)
-                                                }
-                                        ) {
-                                            Column(modifier = Modifier.padding(14.dp)) {
-                                                Text(
-                                                    text = title,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Spacer(Modifier.height(4.dp))
-                                                Text(
-                                                    text = prompt,
-                                                    fontSize = 12.sp,
-                                                    maxLines = 2,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    lineHeight = 17.sp
-                                                )
-                                            }
-                                        }
-                                    }
+                        TeachingWelcome(
+                            stage = stage,
+                            onStage = { next ->
+                                if (stage != next) {
+                                    stage = next
+                                    prefs.edit().putString("stage", next.name).apply()
+                                    orcaClient.resetSession()
                                 }
-                            }
-                        }
+                            },
+                            onCard = { sendPrompt(it.prompt, it.captureCanvas) }
+                        )
                     } else {
                         // Stage 1 & 2: Streaming Message LazyColumn
                         LazyColumn(
@@ -931,7 +877,7 @@ internal fun GeminiAssistantScreen(
                         Triple(
                             "orca_lan",
                             "局域网直连 Orca（NaCl E2EE）",
-                            if (orcaClient.isLanConfigured()) "直连 ${orcaClient.getLanEndpointLabel()}（零中间件 WebSocket）"
+                            if (orcaClient.isLanConfigured()) "已配对 · 连接详情见设置"
                             else "未配对：请先在设置中粘贴配对码或填写局域网 IP"
                         ),
                         Triple("deepseek", "DeepSeek", orcaClient.getModel("deepseek") +
@@ -974,10 +920,7 @@ internal fun GeminiAssistantScreen(
                     onRequestMicPermission = onRequestMicPermission,
                     onSubmitQuickVoicePrompt = { prompt ->
                         showVoiceSheet = false
-                        onCaptureCanvasSnapshot()?.let { bmp ->
-                            pendingAttachments.add(ChatAttachment(label = "当前画布", bitmap = bmp))
-                        }
-                        sendPrompt(prompt)
+                        sendPrompt(prompt, captureCanvas = true)
                     },
                     onDismiss = { showVoiceSheet = false }
                 )
