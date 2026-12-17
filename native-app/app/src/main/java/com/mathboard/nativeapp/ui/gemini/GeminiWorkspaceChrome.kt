@@ -71,6 +71,8 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PanTool
@@ -136,6 +138,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
 import com.mathboard.nativeapp.math.LiveLatexPreviewView
 import com.mathboard.nativeapp.math.MathExpressionEngine
+import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.NotebookDoc
@@ -175,15 +178,24 @@ interface GeminiWorkspaceActions {
     fun onToggleFocusMode()
     fun onRunOcr()
     fun onScaleSelection(factor: Float)
+    fun onDuplicateSelection()
     fun onDeleteSelection()
+    fun onEditSelectedCard()
+    fun onPlaySelectedVideo()
+    fun onReplaceSelectedVideoCover()
     fun onSendSelectionToGeoGebra()
     fun onInsertFormulaBlocks(rawLatex: String)
+    fun onUpdateFormulaCard(id: String, newLatex: String)
     fun onSendLatexToGeoGebra(latex: String)
     fun onInsertGraphExpressions(exprs: List<String>)
     fun onInsertTextAt(worldX: Float, worldY: Float, text: String)
     fun onInsertTextCenter(text: String)
+    fun onUpdateTextCard(id: String, newText: String)
     fun onPickGalleryImage()
+    fun onSmartClipboardPaste()
     fun onInsertVideoUrl(url: String, timestamp: String)
+    fun onInsertVideoSnapshot(bmp: Bitmap)
+    fun onOpenExternalUrl(url: String)
     fun onImportPdf()
     fun onExportPdf()
     fun onExportPng()
@@ -193,8 +205,11 @@ interface GeminiWorkspaceActions {
     fun onCurrentNotebook(): NotebookDoc
     fun onSelectNotebook(doc: NotebookDoc)
     fun onCreateNotebook()
+    fun onDuplicateNotebook(docId: String)
     fun onDeleteNotebook(docId: String)
     fun onRenameNotebook(title: String, subject: String)
+    fun onAddQuickColor(color: Int)
+    fun onRemoveQuickColor(color: Int)
     fun onCaptureCanvasSnapshot(): Bitmap?
     fun onCaptureSelectionSnapshot(): Bitmap?
     fun onRequestMicPermission()
@@ -209,10 +224,13 @@ fun GeminiWorkspaceOverlay(
     orcaClient: OrcaAiClient,
     ocrClient: OnlineOcrClient,
     lanSyncClient: LanSyncClient,
+    geoGebraController: GeoGebraSidebarController,
     actions: GeminiWorkspaceActions
 ) {
     GeminiComposeTheme(darkTheme = state.isDarkUi) {
-        val isAiFullscreen = state.showGeminiAi && state.aiWindowMode == AiWindowMode.FULLSCREEN
+        val isAiFullscreen = (state.showGeminiAi && state.aiWindowMode == AiWindowMode.FULLSCREEN) ||
+            (state.geoGebraOpen && state.geoGebraWindowMode == AiWindowMode.FULLSCREEN) ||
+            (state.activeVideoCard != null && state.videoWindowMode == AiWindowMode.FULLSCREEN)
         Box(modifier = Modifier.fillMaxSize()) {
             // 1. Top Floating Gemini Chrome Bar (stays visible while Orca AI is Right-Docked / Floating / Minimized!)
             AnimatedVisibility(
@@ -275,16 +293,38 @@ fun GeminiWorkspaceOverlay(
                         .geminiAuroraBorder(active = true, cornerRadius = 28.dp, strokeWidth = 1.6.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = "拖动移动 · 拖蓝点缩放",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 6.dp, end = 4.dp)
-                        )
+                        if (state.selectedCardType == "video") {
+                            TextButton(
+                                onClick = { actions.onPlaySelectedVideo() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("播放视频", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            TextButton(
+                                onClick = { actions.onReplaceSelectedVideoCover() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("换封面", fontSize = 12.5.sp)
+                            }
+                        } else if (state.selectedCardType == "formula" || state.selectedCardType == "text") {
+                            TextButton(
+                                onClick = { actions.onEditSelectedCard() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text(if (state.selectedCardType == "formula") "编辑公式" else "编辑文本", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        IconButton(onClick = { actions.onDuplicateSelection() }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "复制", modifier = Modifier.size(18.dp))
+                        }
                         IconButton(onClick = { actions.onScaleSelection(1.16f) }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.ZoomIn, contentDescription = "放大", modifier = Modifier.size(19.dp))
                         }
@@ -305,11 +345,13 @@ fun GeminiWorkspaceOverlay(
                             Spacer(Modifier.width(4.dp))
                             Text("AI 解答", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        TextButton(
-                            onClick = { actions.onSendSelectionToGeoGebra() },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text("发到 GGB", fontSize = 12.5.sp)
+                        if (state.selectedCardType == "formula") {
+                            TextButton(
+                                onClick = { actions.onSendSelectionToGeoGebra() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("发到 GGB", fontSize = 12.5.sp)
+                            }
                         }
                         IconButton(onClick = { actions.onDeleteSelection() }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
@@ -367,6 +409,27 @@ fun GeminiWorkspaceOverlay(
                     state = state,
                     orcaClient = orcaClient,
                     actions = actions
+                )
+            }
+
+            // 7. Offline GeoGebra 5.4 Gemini-Style Multi-Mode Popup Window Host
+            if (state.geoGebraOpen) {
+                GeoGebraWindowHost(
+                    state = state,
+                    controller = geoGebraController
+                )
+            }
+
+            // 8. In-App Floating Video Player Window Host (Bilibili / YouTube / Direct MP4)
+            val playingVideo = state.activeVideoCard
+            if (playingVideo != null) {
+                VideoPlayerWindowHost(
+                    state = state,
+                    video = playingVideo,
+                    onInsertNoteCard = { note -> actions.onInsertTextCenter(note) },
+                    onCaptureSnapshotToCanvas = { bmp -> actions.onInsertVideoSnapshot(bmp) },
+                    onOpenExternal = { url -> actions.onOpenExternalUrl(url) },
+                    onClose = { state.activeVideoCard = null }
                 )
             }
         }
@@ -1023,33 +1086,33 @@ private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.Image, "插入图片", "从相册导入高清图", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.Image, "插入图片", "相册多选高清图", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onPickGalleryImage()
             }
-            GeminiActionCard(Icons.Rounded.PlayCircleOutline, "视频笔记卡片", "B站 BV / YouTube", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.PlayCircleOutline, "视频笔记卡片", "B站/YouTube/直链播放", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.VIDEO_INSERT
             }
-            GeminiActionCard(Icons.Rounded.Functions, "LaTeX 公式", "KaTeX 印刷级预览", Modifier.weight(1f)) {
-                state.formulaInitialLatex = ""; state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
+            GeminiActionCard(Icons.Rounded.ContentCopy, "剪贴板粘贴", "自动识 LaTeX/视频/图", Modifier.weight(1f)) {
+                state.activeSheet = null; actions.onSmartClipboardPaste()
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GeminiActionCard(Icons.Rounded.Functions, "LaTeX 公式", "KaTeX 印刷级预览", Modifier.weight(1f)) {
+                state.editingFormulaId = null; state.formulaInitialLatex = ""; state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
+            }
             GeminiActionCard(Icons.Rounded.Calculate, "Rust 计算绘图", "求导 / 积分 / 矢量图", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.RUST_CALC
             }
             GeminiActionCard(Icons.Rounded.TextFields, "文本注释", "点击画布放置文字", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onSelectTool(ToolType.TEXT)
-            }
-            GeminiActionCard(Icons.Rounded.PictureAsPdf, "导入 PDF 讲义", "分页批注导出", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onImportPdf()
+                state.editingTextId = null; state.editingTextInitial = ""; state.activeSheet = null; actions.onSelectTool(ToolType.TEXT)
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.ShowChart, "离线 GeoGebra", "内置 2D/3D/经典引擎", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onToggleGeoGebra()
+            GeminiActionCard(Icons.Rounded.PictureAsPdf, "导入 PDF 讲义", "分页批注导出", Modifier.weight(1f)) {
+                state.activeSheet = null; actions.onImportPdf()
             }
-            GeminiActionCard(Icons.Rounded.Brush, "原生动态几何", "90Hz 实时参数滑块", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onOpenDynamicGeo()
+            GeminiActionCard(Icons.Rounded.ShowChart, "离线 GeoGebra", "悬浮/分屏 2D/3D", Modifier.weight(1f)) {
+                state.activeSheet = null; actions.onToggleGeoGebra()
             }
             GeminiActionCard(Icons.Rounded.AutoStories, "手写公式识题", "AI 识别转 KaTeX", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onRunOcr()
@@ -1144,11 +1207,12 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
             }
         }
 
-        // Curated swatches
+        // Curated swatches with Notability-style white checkmark + quick-slot management
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(NotabilityTokens.curatedSwatches) { _, c ->
                 val sel = c == state.activeColor
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
@@ -1157,6 +1221,32 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                         .clickable { actions.onSelectColor(c) }
                 ) {
                     Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(c)))
+                    if (sel) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "已选中",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val inQuick = state.quickColors.contains(state.activeColor)
+            FilledTonalButton(
+                enabled = !inQuick && state.quickColors.size < 10,
+                onClick = { actions.onAddQuickColor(state.activeColor) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(if (inQuick) "已在快捷笔色" else "+ 加入快捷笔色 (${state.quickColors.size}/10)", fontSize = 12.sp)
+            }
+            if (inQuick && state.quickColors.size > 1) {
+                TextButton(
+                    onClick = { actions.onRemoveQuickColor(state.activeColor) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("移出快捷栏", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
             }
         }
@@ -1290,12 +1380,18 @@ private fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorks
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             OutlinedButton(onClick = {
-                if (latex.isNotBlank()) { state.activeSheet = null; actions.onSendLatexToGeoGebra(latex) }
+                if (latex.isNotBlank()) { state.activeSheet = null; state.editingFormulaId = null; actions.onSendLatexToGeoGebra(latex) }
             }) { Text("发到 GeoGebra") }
             Spacer(Modifier.width(10.dp))
             Button(onClick = {
-                if (latex.isNotBlank()) { state.activeSheet = null; actions.onInsertFormulaBlocks(latex) }
-            }) { Text("插入公式卡片") }
+                if (latex.isNotBlank()) {
+                    val editId = state.editingFormulaId
+                    state.activeSheet = null
+                    state.editingFormulaId = null
+                    if (editId != null) actions.onUpdateFormulaCard(editId, latex.trim())
+                    else actions.onInsertFormulaBlocks(latex)
+                }
+            }) { Text(if (state.editingFormulaId != null) "保存修改" else "插入公式卡片") }
         }
         Spacer(Modifier.height(14.dp))
     }
@@ -1493,6 +1589,10 @@ private fun BookshelfSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${doc.pages.size} 页", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                TextButton(
+                                    onClick = { actions.onDuplicateNotebook(doc.id); refreshTick++ },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) { Text("复制", fontSize = 12.sp) }
                                 if (docs.size > 1 && !active) {
                                     TextButton(
                                         onClick = { actions.onDeleteNotebook(doc.id); refreshTick++ },
@@ -1698,9 +1798,9 @@ private fun SettingsSheet(state: GeminiWorkspaceState, ocrClient: OnlineOcrClien
 
 @Composable
 private fun TextInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    var text by remember { mutableStateOf("") }
+    var text by remember(state.editingTextId, state.editingTextInitial) { mutableStateOf(state.editingTextInitial) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("插入文本注释", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(if (state.editingTextId != null) "编辑文本注释" else "插入文本注释", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -1710,13 +1810,17 @@ private fun TextInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
             modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { state.activeSheet = null }) { Text("取消") }
+            TextButton(onClick = { state.editingTextId = null; state.activeSheet = null }) { Text("取消") }
             Button(enabled = text.isNotBlank(), onClick = {
+                val editId = state.editingTextId
                 val pt = state.textInsertWorldPoint
-                if (pt != null) actions.onInsertTextAt(pt.first, pt.second, text.trim())
+                state.editingTextId = null
+                state.editingTextInitial = ""
+                if (editId != null) actions.onUpdateTextCard(editId, text.trim())
+                else if (pt != null) actions.onInsertTextAt(pt.first, pt.second, text.trim())
                 else actions.onInsertTextCenter(text.trim())
                 state.activeSheet = null
-            }) { Text("插入画布") }
+            }) { Text(if (state.editingTextId != null) "保存修改" else "插入画布") }
         }
         Spacer(Modifier.height(14.dp))
     }

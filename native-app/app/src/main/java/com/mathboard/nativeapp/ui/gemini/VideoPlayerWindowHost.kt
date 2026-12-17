@@ -1,0 +1,564 @@
+package com.mathboard.nativeapp.ui.gemini
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Minimize
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.ViewSidebar
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.mathboard.nativeapp.model.VideoCard
+import com.mathboard.nativeapp.network.VideoCoverResolver
+import kotlin.math.roundToInt
+
+/**
+ * Gemini-style Multi-Mode Floating Video Player Window.
+ * Enables watching Bilibili / YouTube / Direct MP4 lectures directly inside MathBoard
+ * while taking 90Hz S Pen notes on the canvas underneath!
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun VideoPlayerWindowHost(
+    state: GeminiWorkspaceState,
+    video: VideoCard,
+    onInsertNoteCard: (String) -> Unit,
+    onCaptureSnapshotToCanvas: (Bitmap) -> Unit,
+    onOpenExternal: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val embedSpec = remember(video.id, video.sourceUrl, video.timestampNote) {
+        VideoCoverResolver.buildEmbedSpec(video.sourceUrl, video.timestampNote)
+    }
+
+    // Keep ONE persistent WebView across Floating / Docked / Fullscreen / Minimized switches
+    val playerWebView = remember(video.id, embedSpec.embedUrl) {
+        WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.userAgentString =
+                "Mozilla/5.0 (Linux; Android 15; SM-X620) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient()
+            if (embedSpec.isDirectVideo) {
+                val safeUrl = embedSpec.embedUrl.replace("\"", "&quot;")
+                val html = """
+                    <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                    <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;}
+                    video{width:100%;height:100%;object-fit:contain;}</style></head>
+                    <body><video src="$safeUrl" controls autoplay playsinline></video></body></html>
+                """.trimIndent()
+                loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
+            } else {
+                val headers = buildMap {
+                    embedSpec.referer?.let { put("Referer", it) }
+                }
+                loadUrl(embedSpec.embedUrl, headers)
+            }
+        }
+    }
+
+    DisposableEffect(playerWebView) {
+        onDispose {
+            (playerWebView.parent as? ViewGroup)?.removeView(playerWebView)
+            playerWebView.stopLoading()
+            playerWebView.loadUrl("about:blank")
+            playerWebView.destroy()
+        }
+    }
+
+    var dockedWidthDp by remember { mutableFloatStateOf(500f) }
+    var floatingWidthDp by remember { mutableFloatStateOf(540f) }
+    var floatingHeightDp by remember { mutableFloatStateOf(390f) }
+    var floatingOffsetX by remember { mutableFloatStateOf(-1f) }
+    var floatingOffsetY by remember { mutableFloatStateOf(-1f) }
+    var bubbleOffsetX by remember { mutableFloatStateOf(-1f) }
+    var bubbleOffsetY by remember { mutableFloatStateOf(-1f) }
+    var lastExpandedMode by remember { mutableStateOf(AiWindowMode.FLOATING) }
+
+    val handleModeChange: (AiWindowMode) -> Unit = { newMode ->
+        if (state.videoWindowMode != AiWindowMode.MINIMIZED) {
+            lastExpandedMode = state.videoWindowMode
+        }
+        state.videoWindowMode = newMode
+    }
+
+    val captureCurrentFrame: () -> Unit = {
+        val w = playerWebView.width
+        val h = playerWebView.height
+        if (w > 20 && h > 20) {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = AndroidCanvas(bmp)
+            playerWebView.draw(c)
+            onCaptureSnapshotToCanvas(bmp)
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val maxWpx = with(density) { maxWidth.toPx() }
+        val maxHpx = with(density) { maxHeight.toPx() }
+
+        when (state.videoWindowMode) {
+            AiWindowMode.DOCKED_RIGHT -> {
+                val maxAllowedDockDp = (maxWidth.value * 0.68f).coerceAtLeast(360f)
+                val panelWidth = dockedWidthDp.coerceIn(340f, maxAllowedDockDp).dp
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(top = 62.dp, bottom = 84.dp, end = 12.dp)
+                        .width(panelWidth)
+                        .fillMaxHeight()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 16.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    ) {
+                        VideoWindowContent(
+                            video = video,
+                            platformLabel = embedSpec.platformLabel,
+                            playerWebView = playerWebView,
+                            windowMode = AiWindowMode.DOCKED_RIGHT,
+                            onChangeWindowMode = handleModeChange,
+                            onInsertNote = { onInsertNoteCard("[视频笔记 ${video.timestampNote}] ${video.title}") },
+                            onCaptureFrame = captureCurrentFrame,
+                            onOpenExternal = { onOpenExternal(video.sourceUrl) },
+                            onClose = onClose
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(16.dp)
+                            .height(72.dp)
+                            .pointerInput(maxAllowedDockDp) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaDp = dragAmount.x / density.density
+                                    dockedWidthDp = (dockedWidthDp - deltaDp).coerceIn(340f, maxAllowedDockDp)
+                                }
+                            },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 3.dp)
+                                .width(4.dp)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f))
+                        )
+                    }
+                }
+            }
+
+            AiWindowMode.FLOATING -> {
+                val maxWinW = (maxWidth.value - 24f).coerceAtLeast(340f)
+                val maxWinH = (maxHeight.value - 64f).coerceAtLeast(260f)
+                val curW = floatingWidthDp.coerceIn(340f, maxWinW)
+                val curH = floatingHeightDp.coerceIn(260f, maxWinH)
+                val curWpx = with(density) { curW.dp.toPx() }
+                val curHpx = with(density) { curH.dp.toPx() }
+
+                val initX = with(density) { 24.dp.toPx() }
+                val initY = with(density) { 78.dp.toPx() }
+                if (floatingOffsetX < 0f) floatingOffsetX = initX
+                if (floatingOffsetY < 0f) floatingOffsetY = initY
+
+                val clampedX = floatingOffsetX.coerceIn(8f, (maxWpx - curWpx - 8f).coerceAtLeast(8f))
+                val clampedY = floatingOffsetY.coerceIn(28f, (maxHpx - curHpx - 16f).coerceAtLeast(28f))
+
+                val dragModifier = Modifier.pointerInput(maxWpx, maxHpx, curWpx, curHpx) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        floatingOffsetX = (floatingOffsetX + dragAmount.x)
+                            .coerceIn(8f, (maxWpx - curWpx - 8f).coerceAtLeast(8f))
+                        floatingOffsetY = (floatingOffsetY + dragAmount.y)
+                            .coerceIn(28f, (maxHpx - curHpx - 16f).coerceAtLeast(28f))
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                        .size(width = curW.dp, height = curH.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 8.dp,
+                        shadowElevation = 22.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    ) {
+                        VideoWindowContent(
+                            video = video,
+                            platformLabel = embedSpec.platformLabel,
+                            playerWebView = playerWebView,
+                            windowMode = AiWindowMode.FLOATING,
+                            onChangeWindowMode = handleModeChange,
+                            dragHandleModifier = dragModifier,
+                            onInsertNote = { onInsertNoteCard("[视频笔记 ${video.timestampNote}] ${video.title}") },
+                            onCaptureFrame = captureCurrentFrame,
+                            onOpenExternal = { onOpenExternal(video.sourceUrl) },
+                            onClose = onClose
+                        )
+                    }
+
+                    val gripColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(32.dp)
+                            .pointerInput(maxWinW, maxWinH) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    floatingWidthDp = (floatingWidthDp + dragAmount.x / density.density)
+                                        .coerceIn(340f, maxWinW)
+                                    floatingHeightDp = (floatingHeightDp + dragAmount.y / density.density)
+                                        .coerceIn(260f, maxWinH)
+                                }
+                            }
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            drawLine(gripColor, Offset(w * 0.25f, h), Offset(w, h * 0.25f), 3.2f, StrokeCap.Round)
+                            drawLine(gripColor, Offset(w * 0.62f, h), Offset(w, h * 0.62f), 3.2f, StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+
+            AiWindowMode.MINIMIZED -> {
+                val bubbleSizeDp = 58.dp
+                val bubblePx = with(density) { bubbleSizeDp.toPx() }
+                if (bubbleOffsetX < 0f) {
+                    bubbleOffsetX = with(density) { 18.dp.toPx() }
+                }
+                if (bubbleOffsetY < 0f) {
+                    bubbleOffsetY = (maxHpx * 0.36f).coerceIn(80f, (maxHpx - bubblePx - 100f).coerceAtLeast(80f))
+                }
+                val bx = bubbleOffsetX.coerceIn(10f, (maxWpx - bubblePx - 10f).coerceAtLeast(10f))
+                val by = bubbleOffsetY.coerceIn(48f, (maxHpx - bubblePx - 48f).coerceAtLeast(48f))
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 14.dp,
+                    modifier = Modifier
+                        .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
+                        .size(bubbleSizeDp)
+                        .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
+                        .pointerInput(maxWpx, maxHpx) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                bubbleOffsetX = (bubbleOffsetX + dragAmount.x)
+                                    .coerceIn(10f, (maxWpx - bubblePx - 10f).coerceAtLeast(10f))
+                                bubbleOffsetY = (bubbleOffsetY + dragAmount.y)
+                                    .coerceIn(48f, (maxHpx - bubblePx - 48f).coerceAtLeast(48f))
+                            }
+                        }
+                        .clickable {
+                            state.videoWindowMode = if (lastExpandedMode == AiWindowMode.MINIMIZED) {
+                                AiWindowMode.FLOATING
+                            } else {
+                                lastExpandedMode
+                            }
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = "展开视频播放器",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+            }
+
+            AiWindowMode.FULLSCREEN -> {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    VideoWindowContent(
+                        video = video,
+                        platformLabel = embedSpec.platformLabel,
+                        playerWebView = playerWebView,
+                        windowMode = AiWindowMode.FULLSCREEN,
+                        onChangeWindowMode = handleModeChange,
+                        onInsertNote = { onInsertNoteCard("[视频笔记 ${video.timestampNote}] ${video.title}") },
+                        onCaptureFrame = captureCurrentFrame,
+                        onOpenExternal = { onOpenExternal(video.sourceUrl) },
+                        onClose = onClose
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoWindowContent(
+    video: VideoCard,
+    platformLabel: String,
+    playerWebView: WebView,
+    windowMode: AiWindowMode,
+    onChangeWindowMode: (AiWindowMode) -> Unit,
+    dragHandleModifier: Modifier = Modifier,
+    onInsertNote: () -> Unit,
+    onCaptureFrame: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onClose: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .then(dragHandleModifier)
+        ) {
+            if (windowMode == AiWindowMode.FLOATING) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.PlayCircleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = video.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(
+                        text = platformLabel,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                IconButton(
+                    onClick = {
+                        onChangeWindowMode(
+                            if (windowMode == AiWindowMode.FLOATING) AiWindowMode.DOCKED_RIGHT else AiWindowMode.FLOATING
+                        )
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        if (windowMode == AiWindowMode.FLOATING) Icons.Rounded.ViewSidebar else Icons.Rounded.PictureInPictureAlt,
+                        contentDescription = "切换停靠/悬浮",
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { onChangeWindowMode(AiWindowMode.MINIMIZED) },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(Icons.Rounded.Minimize, contentDescription = "最小化", modifier = Modifier.size(17.dp))
+                }
+                IconButton(
+                    onClick = {
+                        onChangeWindowMode(
+                            if (windowMode == AiWindowMode.FULLSCREEN) AiWindowMode.FLOATING else AiWindowMode.FULLSCREEN
+                        )
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        if (windowMode == AiWindowMode.FULLSCREEN) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = "全屏",
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", modifier = Modifier.size(17.dp))
+                }
+            }
+        }
+
+        // Action pills: Take Timestamp Note / Snapshot Frame to Canvas / External Open
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VideoActionChip(Icons.Rounded.EditNote, "插入视频笔记", primary = true, onClick = onInsertNote)
+            VideoActionChip(Icons.Rounded.AddPhotoAlternate, "截屏入画布", onClick = onCaptureFrame)
+            VideoActionChip(Icons.Rounded.OpenInNew, "外部打开", onClick = onOpenExternal)
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+        AndroidView(
+            factory = {
+                (playerWebView.parent as? ViewGroup)?.removeView(playerWebView)
+                playerWebView
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun VideoActionChip(
+    icon: ImageVector,
+    label: String,
+    primary: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}

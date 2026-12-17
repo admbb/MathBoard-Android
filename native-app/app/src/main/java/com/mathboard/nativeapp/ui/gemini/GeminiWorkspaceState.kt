@@ -11,6 +11,7 @@ import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
 import com.mathboard.nativeapp.model.ToolType
+import com.mathboard.nativeapp.model.VideoCard
 
 enum class AiWindowMode {
     DOCKED_RIGHT,
@@ -56,12 +57,24 @@ class GeminiWorkspaceState {
     var canRedo by mutableStateOf(false)
     var zoomPercent by mutableIntStateOf(100)
     var hasSelection by mutableStateOf(false)
+    var selectedCardType by mutableStateOf<String?>(null)
     var focusMode by mutableStateOf(false)
+
+    // GeoGebra Gemini-style multi-mode popup window
     var geoGebraOpen by mutableStateOf(false)
+    var geoGebraWindowMode by mutableStateOf(AiWindowMode.FLOATING)
+    var geoGebraMode by mutableStateOf("graphing")
+
+    // In-app Gemini-style floating video player window
+    var activeVideoCard by mutableStateOf<VideoCard?>(null)
+    var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
 
     var activeSheet by mutableStateOf<WorkspaceSheet?>(null)
     var formulaInitialLatex by mutableStateOf("")
+    var editingFormulaId by mutableStateOf<String?>(null)
     var textInsertWorldPoint by mutableStateOf<Pair<Float, Float>?>(null)
+    var editingTextId by mutableStateOf<String?>(null)
+    var editingTextInitial by mutableStateOf("")
     var ocrResultLatex by mutableStateOf("")
 
     var showGeminiAi by mutableStateOf(false)

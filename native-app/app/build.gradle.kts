@@ -12,8 +12,8 @@ android {
         applicationId = "com.mathboard.nativeapp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 710
-        versionName = "7.1.0-gemini-popup-smx620"
+        versionCode = 720
+        versionName = "7.2.0-gemini-geogebra-video-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"

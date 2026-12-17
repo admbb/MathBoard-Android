@@ -57,6 +57,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         fun onSelectionChanged(hasSelection: Boolean)
         fun onRequestTextInsert(worldX: Float, worldY: Float)
         fun onVideoCardTapped(video: VideoCard)
+        fun onFormulaDoubleTapped(card: FormulaCard) {}
+        fun onTextDoubleTapped(card: TextCard) {}
     }
 
     var listener: Listener? = null
@@ -108,6 +110,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var dragDownScreenX = 0f
     private var dragDownScreenY = 0f
     private var pendingTapVideo: VideoCard? = null
+    private var lastTapCardId: String? = null
+    private var lastTapTimeMs: Long = 0L
     private var lastDragWorldX: Float = 0f
     private var lastDragWorldY: Float = 0f
 
@@ -220,6 +224,54 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return doc.currentPage().formulas.firstOrNull { it.id == id }?.latex
     }
 
+    fun getSelectedFormulaCard(): FormulaCard? {
+        val id = selectedFormulaIds.firstOrNull() ?: return null
+        return doc.currentPage().formulas.firstOrNull { it.id == id }
+    }
+
+    fun getSelectedTextCard(): TextCard? {
+        val id = selectedTextIds.firstOrNull() ?: return null
+        return doc.currentPage().texts.firstOrNull { it.id == id }
+    }
+
+    fun getSelectedVideoCard(): VideoCard? {
+        val id = selectedVideoIds.firstOrNull() ?: return null
+        return doc.currentPage().videos.firstOrNull { it.id == id }
+    }
+
+    fun getSelectedCardType(): String? = when {
+        selectedFormulaIds.isNotEmpty() -> "formula"
+        selectedVideoIds.isNotEmpty() -> "video"
+        selectedTextIds.isNotEmpty() -> "text"
+        selectedImageIds.isNotEmpty() -> "image"
+        selectedGraphIds.isNotEmpty() -> "graph"
+        selectedStrokeIds.isNotEmpty() -> "stroke"
+        else -> null
+    }
+
+    fun updateFormulaLatex(id: String, newLatex: String) {
+        val card = doc.currentPage().formulas.firstOrNull { it.id == id } ?: return
+        card.latex = newLatex
+        recomputeSelectionBounds()
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun updateTextContent(id: String, newText: String) {
+        val card = doc.currentPage().texts.firstOrNull { it.id == id } ?: return
+        card.text = newText
+        recomputeSelectionBounds()
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
+    fun updateVideoCover(id: String, coverBase64: String) {
+        val card = doc.currentPage().videos.firstOrNull { it.id == id } ?: return
+        card.coverBase64 = coverBase64
+        listener?.onDocumentMutated()
+        invalidate()
+    }
+
     fun deleteSelection() {
         if (!hasSelection()) return
         val page = doc.currentPage()
@@ -246,18 +298,21 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val newFormulas = page.formulas.filter { it.id in selectedFormulaIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
         val newTexts = page.texts.filter { it.id in selectedTextIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
         val newGraphs = page.graphs.filter { it.id in selectedGraphIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
+        val newVideos = page.videos.filter { it.id in selectedVideoIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
         val newImages = page.images.filter { it.id in selectedImageIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
 
         page.strokes.addAll(newStrokes)
         page.formulas.addAll(newFormulas)
         page.texts.addAll(newTexts)
         page.graphs.addAll(newGraphs)
+        page.videos.addAll(newVideos)
         page.images.addAll(newImages)
 
         selectedStrokeIds.clear(); selectedStrokeIds.addAll(newStrokes.map { it.id })
         selectedFormulaIds.clear(); selectedFormulaIds.addAll(newFormulas.map { it.id })
         selectedTextIds.clear(); selectedTextIds.addAll(newTexts.map { it.id })
         selectedGraphIds.clear(); selectedGraphIds.addAll(newGraphs.map { it.id })
+        selectedVideoIds.clear(); selectedVideoIds.addAll(newVideos.map { it.id })
         selectedImageIds.clear(); selectedImageIds.addAll(newImages.map { it.id })
         recomputeSelectionBounds()
         notifyHistoryAndSave()
@@ -693,6 +748,19 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     pendingTapVideo = null
                     if (vid != null && moved < 14.0) {
                         listener?.onVideoCardTapped(vid)
+                    } else if (moved < 14.0) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val tappedFormula = getSelectedFormulaCard()
+                        val tappedText = getSelectedTextCard()
+                        val tappedId = tappedFormula?.id ?: tappedText?.id
+                        if (tappedId != null && tappedId == lastTapCardId && now - lastTapTimeMs < 360L) {
+                            lastTapCardId = null
+                            if (tappedFormula != null) listener?.onFormulaDoubleTapped(tappedFormula)
+                            else if (tappedText != null) listener?.onTextDoubleTapped(tappedText)
+                        } else {
+                            lastTapCardId = tappedId
+                            lastTapTimeMs = now
+                        }
                     } else {
                         listener?.onDocumentMutated()
                     }

@@ -1,6 +1,8 @@
 package com.mathboard.nativeapp
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -28,11 +30,13 @@ import com.mathboard.nativeapp.geo.GeoGebraSidebarController
 import com.mathboard.nativeapp.math.MathExpressionEngine
 import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.CanvasMode
+import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.NotebookDoc
 import com.mathboard.nativeapp.model.PaperStyle
 import com.mathboard.nativeapp.model.PaperTheme
+import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.model.VideoCard
 import com.mathboard.nativeapp.network.LanSyncClient
@@ -42,6 +46,7 @@ import com.mathboard.nativeapp.network.VideoCoverResolver
 import com.mathboard.nativeapp.storage.NativePdfEngine
 import com.mathboard.nativeapp.storage.NotebookRepository
 import com.mathboard.nativeapp.ui.DynamicGeometryDialog
+import com.mathboard.nativeapp.ui.gemini.AiWindowMode
 import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceActions
 import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceOverlay
 import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceState
@@ -84,7 +89,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private val importPdfLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importPdfFromUri(uri) }
     private val exportPdfLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> if (uri != null) exportPdfToUri(uri) }
     private val exportPngLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> if (uri != null) exportCurrentPagePng(uri) }
-    private val importImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importImageFromUri(uri) }
+    private val importImageLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) importImagesFromUris(uris)
+    }
+    private val replaceVideoCoverLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val vid = canvasView.getSelectedVideoCard()
+        if (uri != null && vid != null) replaceVideoCoverFromUri(vid.id, uri)
+    }
     private val exportMathNoteLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) exportMathNoteToUri(uri) }
     private val importMathNoteLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importMathNoteFromUri(uri) }
     private val importGgbLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importGgbFromUri(uri) }
@@ -127,7 +138,31 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
         rootFrame.addView(canvasView)
 
-        // 2. 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome & All Sheets
+        // 2. 100% Offline Bundled GeoGebra 5.4 Controller (hosted inside Gemini-style GeoGebraWindowHost!)
+        geoGebraSidebar = GeoGebraSidebarController(
+            context = this,
+            onInsertPngToCanvas = { b64 ->
+                canvasView.addImageCard(b64, 520f, 360f)
+                repository.save(currentDoc)
+            },
+            onRequestImportGgb = { importGgbLauncher.launch(arrayOf("application/vnd.geogebra.file", "application/zip", "*/*")) },
+            onRequestExportGgb = { b64 ->
+                pendingExportGgbBase64 = b64
+                exportGgbLauncher.launch("${currentDoc.title}-GeoGebra.ggb")
+            },
+            onOpenOfflineGeoFallback = { onOpenDynamicGeo() },
+            onRequestOpenWindow = {
+                uiState.geoGebraOpen = true
+                if (uiState.geoGebraWindowMode == AiWindowMode.MINIMIZED) {
+                    uiState.geoGebraWindowMode = AiWindowMode.FLOATING
+                }
+            },
+            onModeChanged = { mode -> uiState.geoGebraMode = mode }
+        )
+
+        loadQuickColors()
+
+        // 3. 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome, GeoGebra & Video Popups
         val composeChrome = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             layoutParams = FrameLayout.LayoutParams(
@@ -140,33 +175,16 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     orcaClient = orcaClient,
                     ocrClient = ocrClient,
                     lanSyncClient = lanSyncClient,
+                    geoGebraController = geoGebraSidebar,
                     actions = this@MainActivity
                 )
             }
         }
         rootFrame.addView(composeChrome)
 
-        // 3. 100% Offline Bundled GeoGebra 5.4 Split Sidebar (lazily initialized on demand)
-        geoGebraSidebar = GeoGebraSidebarController(
-            context = this,
-            onInsertPngToCanvas = { b64 ->
-                canvasView.addImageCard(b64, 520f, 360f)
-                repository.save(currentDoc)
-            },
-            onRequestImportGgb = { importGgbLauncher.launch(arrayOf("application/vnd.geogebra.file", "application/zip", "*/*")) },
-            onRequestExportGgb = { b64 ->
-                pendingExportGgbBase64 = b64
-                exportGgbLauncher.launch("${currentDoc.title}-GeoGebra.ggb")
-            },
-            onOpenOfflineGeoFallback = { onOpenDynamicGeo() }
-        )
-        geoGebraSidebar.attachTo(rootFrame)
-
         setContentView(rootFrame)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            geoGebraSidebar.applyTopBottomInsets(bars.top, bars.bottom)
             insets
         }
 
@@ -184,6 +202,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             when (keyCode) {
                 KeyEvent.KEYCODE_Z -> { if (event.isShiftPressed) onRedo() else onUndo(); return true }
                 KeyEvent.KEYCODE_Y -> { onRedo(); return true }
+                KeyEvent.KEYCODE_V -> { onSmartClipboardPaste(); return true }
+                KeyEvent.KEYCODE_D -> { if (canvasView.hasSelection()) { onDuplicateSelection(); return true } }
             }
         }
         if (keyCode == KeyEvent.KEYCODE_F11) {
@@ -203,7 +223,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         uiState.canvasMode = currentDoc.mode
         uiState.paperStyle = page.paperStyle
         uiState.paperTheme = currentDoc.paperTheme
-        uiState.geoGebraOpen = geoGebraSidebar.isVisible
+        uiState.geoGebraMode = geoGebraSidebar.currentMode
         geoGebraSidebar.darkTheme = currentDoc.paperTheme.isDark
 
         WindowCompat.getInsetsController(window, window.decorView)?.apply {
@@ -323,8 +343,16 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onToggleGeoGebra() {
-        geoGebraSidebar.toggle()
-        uiState.geoGebraOpen = geoGebraSidebar.isVisible
+        if (!uiState.geoGebraOpen) {
+            uiState.geoGebraOpen = true
+            if (uiState.geoGebraWindowMode == AiWindowMode.MINIMIZED) {
+                uiState.geoGebraWindowMode = AiWindowMode.FLOATING
+            }
+        } else if (uiState.geoGebraWindowMode == AiWindowMode.MINIMIZED) {
+            uiState.geoGebraWindowMode = AiWindowMode.FLOATING
+        } else {
+            uiState.geoGebraOpen = false
+        }
     }
 
     override fun onOpenDynamicGeo() {
@@ -361,15 +389,34 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         canvasView.scaleSelection(factor)
     }
 
+    override fun onDuplicateSelection() {
+        canvasView.duplicateSelection()
+        Toast.makeText(this, "已复制选中对象", Toast.LENGTH_SHORT).show()
+    }
+
     override fun onDeleteSelection() {
         canvasView.deleteSelection()
+    }
+
+    override fun onEditSelectedCard() {
+        canvasView.getSelectedFormulaCard()?.let { onFormulaDoubleTapped(it); return }
+        canvasView.getSelectedTextCard()?.let { onTextDoubleTapped(it); return }
+    }
+
+    override fun onPlaySelectedVideo() {
+        val vid = canvasView.getSelectedVideoCard() ?: return
+        onVideoCardTapped(vid)
+    }
+
+    override fun onReplaceSelectedVideoCover() {
+        if (canvasView.getSelectedVideoCard() == null) return
+        replaceVideoCoverLauncher.launch(arrayOf("image/*"))
     }
 
     override fun onSendSelectionToGeoGebra() {
         val latex = canvasView.getSelectedFormulaLatex()
         if (!latex.isNullOrBlank()) {
             geoGebraSidebar.sendLatexToGeoGebra(latex)
-            uiState.geoGebraOpen = geoGebraSidebar.isVisible
         } else {
             Toast.makeText(this, "请先选中一个 LaTeX 公式卡片再发送到 GeoGebra", Toast.LENGTH_SHORT).show()
         }
@@ -377,14 +424,28 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onInsertFormulaBlocks(rawLatex: String) {
         val blocks = splitMultiBlockLatex(rawLatex)
-        blocks.forEach { canvasView.addFormulaCard(it) }
+        var insertedFormulas = 0
+        var textY = 120f
+        blocks.forEach { (isMath, content) ->
+            if (isMath) {
+                canvasView.addFormulaCard(content)
+                insertedFormulas++
+            } else {
+                canvasView.addTextCard(90f, textY, content)
+                textY += 72f
+            }
+        }
         repository.save(currentDoc)
-        if (blocks.size > 1) Toast.makeText(this, "已插入 ${blocks.size} 个 KaTeX 公式卡片", Toast.LENGTH_SHORT).show()
+        if (blocks.size > 1) Toast.makeText(this, "已自动识别并插入 $insertedFormulas 个公式与 ${blocks.size - insertedFormulas} 段文字", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onUpdateFormulaCard(id: String, newLatex: String) {
+        canvasView.updateFormulaLatex(id, newLatex)
+        Toast.makeText(this, "公式已更新", Toast.LENGTH_SHORT).show()
     }
 
     override fun onSendLatexToGeoGebra(latex: String) {
         geoGebraSidebar.sendLatexToGeoGebra(latex)
-        uiState.geoGebraOpen = geoGebraSidebar.isVisible
     }
 
     override fun onInsertGraphExpressions(exprs: List<String>) {
@@ -408,21 +469,80 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         repository.save(currentDoc)
     }
 
+    override fun onUpdateTextCard(id: String, newText: String) {
+        canvasView.updateTextContent(id, newText)
+        Toast.makeText(this, "文本已更新", Toast.LENGTH_SHORT).show()
+    }
+
     override fun onPickGalleryImage() {
         importImageLauncher.launch(arrayOf("image/*"))
     }
 
+    override fun onSmartClipboardPaste() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = cm.primaryClip
+        if (clip == null || clip.itemCount == 0) {
+            Toast.makeText(this, "剪贴板为空", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = clip.getItemAt(0)
+        val uri = item.uri
+        if (uri != null && contentResolver.getType(uri)?.startsWith("image/") == true) {
+            importImagesFromUris(listOf(uri))
+            return
+        }
+        val text = item.coerceToText(this)?.toString()?.trim().orEmpty()
+        if (text.isBlank()) {
+            Toast.makeText(this, "剪贴板没有可粘贴内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (VideoCoverResolver.looksLikeVideoInput(text)) {
+            onInsertVideoUrl(text, "00:00")
+            return
+        }
+        if (looksLikeLatex(text)) {
+            onInsertFormulaBlocks(text)
+            return
+        }
+        onInsertTextCenter(text)
+        Toast.makeText(this, "已从剪贴板粘贴文本", Toast.LENGTH_SHORT).show()
+    }
+
     override fun onInsertVideoUrl(url: String, timestamp: String) {
-        Toast.makeText(this, "正在解析视频封面…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "正在解析视频信息与封面…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             try {
-                canvasView.addVideoCard(videoResolver.resolveToCard(url, timestamp))
+                val card = videoResolver.resolveToCard(url, timestamp)
+                canvasView.addVideoCard(card)
                 repository.save(currentDoc)
-                Toast.makeText(this@MainActivity, "已插入视频卡片（移动模式可拖动/缩放/轻点播放）", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "已插入视频卡片，轻点卡片即可应用内播放", Toast.LENGTH_SHORT).show()
             } catch (e: Throwable) {
                 Toast.makeText(this@MainActivity, e.message ?: "视频解析失败", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    override fun onInsertVideoSnapshot(bmp: Bitmap) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val baos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 90, baos)
+                val aspect = bmp.width.toFloat() / max(1, bmp.height).toFloat()
+                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                withContext(Dispatchers.Main) {
+                    canvasView.addImageCard(b64, 480f, (480f / aspect).coerceIn(180f, 600f))
+                    repository.save(currentDoc)
+                    Toast.makeText(this@MainActivity, "已将视频画面截屏插入画布", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }
+
+    override fun onOpenExternalUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Toast.makeText(this, "无法打开链接：$url", Toast.LENGTH_SHORT).show() }
     }
 
     override fun onImportPdf() { importPdfLauncher.launch(arrayOf("application/pdf")) }
@@ -447,6 +567,20 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         loadActivePageIntoCanvas(resetView = true)
     }
 
+    override fun onDuplicateNotebook(docId: String) {
+        val src = repository.listNotebooks().firstOrNull { it.id == docId } ?: return
+        runCatching {
+            val json = repository.serializeDocToJsonString(src)
+            val cloned = repository.importDocFromJsonString(json).apply {
+                title = "${src.title} 副本"
+            }
+            repository.save(cloned)
+            Toast.makeText(this, "已复制笔记本：${cloned.title}", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "复制失败：${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onDeleteNotebook(docId: String) {
         repository.delete(docId)
     }
@@ -456,6 +590,38 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         if (subject.isNotEmpty()) currentDoc.subject = subject
         repository.save(currentDoc)
         syncUiStateFromDoc()
+    }
+
+    override fun onAddQuickColor(color: Int) {
+        if (!uiState.quickColors.contains(color) && uiState.quickColors.size < 10) {
+            uiState.quickColors.add(color)
+            saveQuickColors()
+        }
+    }
+
+    override fun onRemoveQuickColor(color: Int) {
+        if (uiState.quickColors.size > 1) {
+            uiState.quickColors.remove(color)
+            saveQuickColors()
+        }
+    }
+
+    private fun loadQuickColors() {
+        val saved = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE).getString("quick_colors", null)
+        if (!saved.isNullOrBlank()) {
+            val parsed = saved.split(",").mapNotNull { it.toIntOrNull() }
+            if (parsed.isNotEmpty()) {
+                uiState.quickColors.clear()
+                uiState.quickColors.addAll(parsed.take(10))
+            }
+        }
+    }
+
+    private fun saveQuickColors() {
+        getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("quick_colors", uiState.quickColors.joinToString(","))
+            .apply()
     }
 
     override fun onCaptureCanvasSnapshot(): Bitmap? = runCatching { canvasView.exportCurrentPageBitmap() }.getOrNull()
@@ -488,11 +654,34 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     // SAF File Interop & Helpers
     // =========================================================================
 
-    private fun splitMultiBlockLatex(raw: String): List<String> {
-        val displayMatches = Regex("\\$\\$([\\s\\S]+?)\\$\\$").findAll(raw).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toList()
-        if (displayMatches.isNotEmpty()) return displayMatches
+    private fun looksLikeLatex(raw: String): Boolean {
+        return raw.contains("\\[") || raw.contains("$$") || raw.contains("\\frac") ||
+            raw.contains("\\sqrt") || raw.contains("\\boxed") || raw.contains("\\int") ||
+            raw.contains("\\sum") || raw.contains("\\pm")
+    }
+
+    /**
+     * Splits mixed Chinese derivation text + \[...\] / $$...$$ multi-block LaTeX into ordered (isMath, content) pairs.
+     */
+    private fun splitMultiBlockLatex(raw: String): List<Pair<Boolean, String>> {
+        val blockRegex = Regex("""\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$""")
+        val matches = blockRegex.findAll(raw).toList()
+        if (matches.isNotEmpty()) {
+            val out = mutableListOf<Pair<Boolean, String>>()
+            var cursor = 0
+            for (m in matches) {
+                val before = raw.substring(cursor, m.range.first).trim()
+                if (before.isNotEmpty()) out.add(false to before)
+                val expr = (m.groupValues[1].ifEmpty { m.groupValues[2] }).trim()
+                if (expr.isNotEmpty()) out.add(true to expr)
+                cursor = m.range.last + 1
+            }
+            val tail = raw.substring(cursor).trim()
+            if (tail.isNotEmpty()) out.add(false to tail)
+            if (out.isNotEmpty()) return out
+        }
         val paragraphs = raw.split(Regex("\\n\\s*\\n")).map { it.trim().trim('$') }.filter { it.isNotEmpty() }
-        return if (paragraphs.size > 1) paragraphs else listOf(raw.trim().trim('$'))
+        return if (paragraphs.size > 1) paragraphs.map { true to it } else listOf(true to raw.trim().trim('$'))
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -582,24 +771,57 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
     }
 
-    private fun importImageFromUri(uri: Uri) {
+    private fun importImagesFromUris(uris: List<Uri>) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            var count = 0
+            for (uri in uris) {
+                try {
+                    val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+                    val orig = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: continue
+                    val maxSide = 1600f
+                    val scale = if (max(orig.width, orig.height) > maxSide) maxSide / max(orig.width, orig.height) else 1f
+                    val scaled = if (scale < 1f) Bitmap.createScaledBitmap(orig, (orig.width * scale).roundToInt(), (orig.height * scale).roundToInt(), true).also { orig.recycle() } else orig
+                    val baos = ByteArrayOutputStream()
+                    val fmt = if (scaled.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                    scaled.compress(fmt, 88, baos)
+                    val aspect = scaled.width.toFloat() / max(1, scaled.height).toFloat()
+                    scaled.recycle()
+                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    withContext(Dispatchers.Main) {
+                        canvasView.addImageCard(b64, 460f, (460f / aspect).coerceIn(180f, 640f))
+                        count++
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (count > 0) {
+                    repository.save(currentDoc)
+                    Toast.makeText(this@MainActivity, "已插入 $count 张高清图片（移动模式可拖动/缩放）", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "图片格式不支持或读取失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun replaceVideoCoverFromUri(videoId: String, uri: Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("无法读取图片")
-                val orig = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: throw IllegalStateException("图片格式不支持")
-                val maxSide = 1400f
-                val scale = if (max(orig.width, orig.height) > maxSide) maxSide / max(orig.width, orig.height) else 1f
+                val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@launch
+                val orig = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@launch
+                val scale = if (max(orig.width, orig.height) > 960f) 960f / max(orig.width, orig.height) else 1f
                 val scaled = if (scale < 1f) Bitmap.createScaledBitmap(orig, (orig.width * scale).roundToInt(), (orig.height * scale).roundToInt(), true).also { orig.recycle() } else orig
-                val baos = ByteArrayOutputStream(); scaled.compress(Bitmap.CompressFormat.PNG, 92, baos)
-                val aspect = scaled.width.toFloat() / max(1, scaled.height).toFloat(); scaled.recycle()
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                scaled.recycle()
                 val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                 withContext(Dispatchers.Main) {
-                    canvasView.addImageCard(b64, 460f, (460f / aspect).coerceIn(180f, 640f))
-                    repository.save(currentDoc)
-                    Toast.makeText(this@MainActivity, "已插入图片（切到底部「移动」工具可拖动和缩放）", Toast.LENGTH_SHORT).show()
+                    canvasView.updateVideoCover(videoId, b64)
+                    Toast.makeText(this@MainActivity, "已更换视频卡片封面", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
-                withContext(Dispatchers.Main) { Toast.makeText(this@MainActivity, "图片插入失败：${e.message}", Toast.LENGTH_LONG).show() }
+                withContext(Dispatchers.Main) { Toast.makeText(this@MainActivity, "更换封面失败：${e.message}", Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -659,15 +881,32 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onSelectionChanged(hasSelection: Boolean) {
         uiState.hasSelection = hasSelection
+        uiState.selectedCardType = if (hasSelection) canvasView.getSelectedCardType() else null
     }
 
     override fun onRequestTextInsert(worldX: Float, worldY: Float) {
+        uiState.editingTextId = null
+        uiState.editingTextInitial = ""
         uiState.textInsertWorldPoint = Pair(worldX, worldY)
         uiState.activeSheet = WorkspaceSheet.TEXT_INSERT
     }
 
+    override fun onFormulaDoubleTapped(card: FormulaCard) {
+        uiState.editingFormulaId = card.id
+        uiState.formulaInitialLatex = card.latex
+        uiState.activeSheet = WorkspaceSheet.FORMULA_EDITOR
+    }
+
+    override fun onTextDoubleTapped(card: TextCard) {
+        uiState.editingTextId = card.id
+        uiState.editingTextInitial = card.text
+        uiState.activeSheet = WorkspaceSheet.TEXT_INSERT
+    }
+
     override fun onVideoCardTapped(video: VideoCard) {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.sourceUrl))) }
-            .onFailure { Toast.makeText(this, "无法打开链接：${video.sourceUrl}", Toast.LENGTH_SHORT).show() }
+        uiState.activeVideoCard = video
+        if (uiState.videoWindowMode == AiWindowMode.MINIMIZED) {
+            uiState.videoWindowMode = AiWindowMode.FLOATING
+        }
     }
 }

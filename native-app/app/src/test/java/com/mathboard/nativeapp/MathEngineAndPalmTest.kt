@@ -3,6 +3,7 @@ package com.mathboard.nativeapp
 import android.view.MotionEvent
 import com.mathboard.nativeapp.ink.PalmRejectionController
 import com.mathboard.nativeapp.math.MathExpressionEngine
+import com.mathboard.nativeapp.network.VideoCoverResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -61,5 +62,32 @@ class MathEngineAndPalmTest {
         // Stylus side-button detection
         assertTrue(PalmRejectionController.isSideButtonErase(MotionEvent.BUTTON_STYLUS_PRIMARY, MotionEvent.TOOL_TYPE_STYLUS))
         assertFalse(PalmRejectionController.isSideButtonErase(0, MotionEvent.TOOL_TYPE_STYLUS))
+    }
+
+    @Test
+    fun videoResolverNormalizesAndBuildsEmbedPlayers() {
+        val rawBili = "bilibili.com/video/BV1dACuz5ENn/?trackid=web_pegasus_0&p=2&t=125"
+        assertTrue(VideoCoverResolver.looksLikeVideoInput(rawBili))
+        val norm = VideoCoverResolver.normalizeUrl(rawBili)
+        assertTrue(norm.startsWith("https://bilibili.com/video/BV1dACuz5ENn/"))
+
+        val biliSpec = VideoCoverResolver.buildEmbedSpec(rawBili, "02:05")
+        assertEquals("B站播放器", biliSpec.platformLabel)
+        assertTrue(biliSpec.embedUrl.contains("bvid=BV1dACuz5ENn"))
+        assertTrue(biliSpec.embedUrl.contains("page=2"))
+        assertTrue(biliSpec.embedUrl.contains("t=125"))
+
+        val ytSpec = VideoCoverResolver.buildEmbedSpec("https://youtu.be/dQw4w9WgXcQ?t=45", "00:00")
+        assertEquals("YouTube", ytSpec.platformLabel)
+        assertTrue(ytSpec.embedUrl.contains("/embed/dQw4w9WgXcQ"))
+        assertTrue(ytSpec.embedUrl.contains("start=45"))
+
+        val mp4Spec = VideoCoverResolver.buildEmbedSpec("https://cdn.example.com/lesson.mp4")
+        assertTrue(mp4Spec.isDirectVideo)
+
+        assertTrue(VideoCoverResolver.isBlockedHost("127.0.0.1"))
+        assertTrue(VideoCoverResolver.isBlockedHost("localhost"))
+        assertTrue(VideoCoverResolver.isAllowedCoverHost("https://i0.hdslb.com/bfs/archive/test.jpg"))
+        assertFalse(VideoCoverResolver.isAllowedCoverHost("http://i0.hdslb.com/bfs/archive/test.jpg"))
     }
 }
