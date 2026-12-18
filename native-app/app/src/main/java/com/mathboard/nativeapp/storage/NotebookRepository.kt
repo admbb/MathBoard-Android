@@ -37,6 +37,13 @@ class NotebookRepository(private val context: Context) {
 
     fun getPdfFile(name: String): File = File(pdfDir, name)
 
+    private val index = NotebookIndex(dir)
+    @Synchronized fun summaries() = index.list()
+    fun load(id:String): NotebookDoc {
+        require(id.isNotBlank() && '/' !in id && '\\' !in id)
+        return NotebookJson.fromJson(JSONObject(File(dir,"$id.json").readText()))
+    }
+
     fun listNotebooks(): List<NotebookDoc> {
         val files = dir.listFiles { f -> f.extension == "json" } ?: emptyArray()
         val docs = files.mapNotNull { runCatching { NotebookJson.fromJson(JSONObject(it.readText())) }.getOrNull() }
@@ -51,12 +58,16 @@ class NotebookRepository(private val context: Context) {
         }
     }
 
+    private val backedUp = mutableSetOf<String>()
+    @Synchronized internal fun beginSession(id: String) { backedUp.remove(id) }
+
     @Synchronized
     fun save(doc: NotebookDoc) {
-        doc.updatedAt = System.currentTimeMillis()
+        require(doc.id.isNotBlank() && '/' !in doc.id && '\\' !in doc.id)
+
         val target = File(dir, "${doc.id}.json")
         val payload = NotebookJson.toJson(doc).toString().toByteArray(Charsets.UTF_8)
-        if (target.isFile) {
+        if (target.isFile && doc.id !in backedUp) {
             // Never replace the last good backup with a damaged primary file.
             check(runCatching { NotebookJson.fromJson(JSONObject(target.readText())) }.isSuccess) {
                 "笔记原文件损坏，已保留文件及备份，请先恢复"
@@ -65,8 +76,8 @@ class NotebookRepository(private val context: Context) {
             val stream = backup.startWrite()
             try {
                 target.inputStream().use { it.copyTo(stream) }
-                stream.fd.sync()
                 backup.finishWrite(stream)
+                backedUp.add(doc.id)
             } catch (failure: Exception) {
                 backup.failWrite(stream)
                 throw failure
@@ -76,8 +87,8 @@ class NotebookRepository(private val context: Context) {
         val stream = atomic.startWrite()
         try {
             stream.write(payload)
-            stream.fd.sync()
             atomic.finishWrite(stream)
+            index.updated(doc)
         } catch (failure: Exception) {
             atomic.failWrite(stream)
             throw failure
@@ -101,6 +112,8 @@ class NotebookRepository(private val context: Context) {
 
     @Synchronized
     fun delete(docId: String) {
+        require(docId.isNotBlank() && '/' !in docId && '\\' !in docId)
+        backedUp.remove(docId)
         File(dir, "$docId.json").delete()
     }
 

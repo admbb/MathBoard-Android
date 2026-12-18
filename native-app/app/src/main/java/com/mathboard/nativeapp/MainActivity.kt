@@ -1,5 +1,7 @@
 package com.mathboard.nativeapp
 
+import com.mathboard.nativeapp.storage.*
+import com.mathboard.nativeapp.model.snapshot
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
@@ -86,6 +88,28 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private lateinit var rootFrame: FrameLayout
     private lateinit var canvasView: MathBoardCanvasView
     private lateinit var repository: NotebookRepository
+    private val writes by lazy {
+        NotebookWrites(repository) { Toast.makeText(this,"保存失败，已保留内存修改。"+it,Toast.LENGTH_LONG).show() }
+    }
+    internal fun flushWrites() = writes.flush()
+    override suspend fun bookSummaries() = writes.summaries()
+    private var selectionJob: kotlinx.coroutines.Job? = null
+    override fun selectBook(id:String, paneIndex:Int?) {
+        val comparison = uiState.compare
+        selectionJob?.cancel()
+        selectionJob = lifecycleScope.launch {
+            try {
+                val opened = listOfNotNull(currentDoc,comparison?.left?.doc,comparison?.right?.doc)
+                    .firstOrNull { it.id == id }
+                val loaded = opened ?: writes.pending(id) ?: withContext(Dispatchers.IO) { repository.load(id) }
+                if (comparison !== uiState.compare) return@launch
+                if (opened == null) writes.beginSession(repository,id)
+                val doc = opened ?: writes.pending(id) ?: loaded
+                if (paneIndex == null) onSelectNotebook(doc) else changePane(paneIndex,0,doc,false)
+            } catch (e: java.util.concurrent.CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(this@MainActivity,"无法打开笔记，请检查文件",Toast.LENGTH_SHORT).show() }
+        }
+    }
     private lateinit var pdfEngine: NativePdfEngine
     private lateinit var ocrClient: OnlineOcrClient
     private lateinit var localOcrEngine: LocalFormulaOcrEngine
@@ -140,7 +164,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         val page = currentDoc.currentPage()
         val before = page.artwork
         currentDoc.applyDesign(design)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         if (page !== currentDoc.currentPage()) loadActivePageIntoCanvas(true)
         else {
             if (before != page.artwork) loadBackground()
@@ -200,8 +224,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         lanSyncClient = LanSyncClient(this)
         pendingArtDoc = savedInstanceState?.getString("artDoc")
         pendingCover = savedInstanceState?.getBoolean("coverImport") ?: false
-        val books = repository.listNotebooks()
-        currentDoc = books.find { it.id == pendingArtDoc } ?: books.first()
+        val books = repository.summaries()
+        currentDoc = books.sortedByDescending { it.id == pendingArtDoc }.firstNotNullOfOrNull { book ->
+            runCatching { repository.load(book.id) }.getOrNull()
+        }
+            ?: repository.listNotebooks().first()
         if (pendingArtDoc != null) uiState.activeSheet = WorkspaceSheet.NOTEBOOK
 
         rootFrame = FrameLayout(this).apply {
@@ -239,7 +266,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             context = this,
             onInsertPngToCanvas = { b64 ->
                 canvasView.addImageCard(b64, 520f, 360f)
-                repository.save(currentDoc)
+                writes.request(currentDoc)
             },
             onRequestImportGgb = { importGgbLauncher.launch(arrayOf("application/vnd.geogebra.file", "application/zip", "*/*")) },
             onRequestExportGgb = { b64 ->
@@ -624,6 +651,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onStop() {
+        flushWrites()
         uiState.desk.stop()
         super.onStop()
     }
@@ -700,7 +728,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onSelectCanvasMode(mode: CanvasMode) {
         canvasView.changeMode(mode)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         canvasView.invalidate()
         syncUiStateFromDoc()
     }
@@ -715,14 +743,14 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         page.paperStyle = style
         page.artwork = artwork
         loadBackground()
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         canvasView.invalidate()
         syncUiStateFromDoc()
     }
 
     override fun onSelectPaperTheme(theme: PaperTheme) {
         currentDoc.paperTheme = theme
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         canvasView.invalidate()
         syncUiStateFromDoc()
     }
@@ -733,7 +761,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onToggleBookmark() {
         currentDoc.currentPage().bookmarked = !currentDoc.currentPage().bookmarked
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         syncUiStateFromDoc()
     }
 
@@ -742,20 +770,20 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         val next = (currentDoc.activePageIndex + delta).coerceIn(0, currentDoc.pages.lastIndex)
         if (next == currentDoc.activePageIndex) return
         currentDoc.activePageIndex = next
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         loadActivePageIntoCanvas(resetView = false)
     }
 
     override fun onJumpToPage(idx: Int) {
         if (idx !in currentDoc.pages.indices) return
         currentDoc.activePageIndex = idx
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         loadActivePageIntoCanvas(resetView = false)
     }
 
     override fun onAddPage() {
         currentDoc.insertPage()
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         loadActivePageIntoCanvas(resetView = currentDoc.mode == CanvasMode.A4_PAGED)
     }
 
@@ -771,7 +799,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         currentDoc.pages.removeAt(idx)
         if (currentDoc.activePageIndex > idx) currentDoc.activePageIndex--
         currentDoc.activePageIndex = currentDoc.activePageIndex.coerceIn(0, currentDoc.pages.lastIndex)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         loadActivePageIntoCanvas(resetView = false)
     }
 
@@ -791,7 +819,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onOpenDynamicGeo() {
         DynamicGeometryDialog.show(this, uiState.isDarkUi) { b64, w, h ->
             canvasView.addImageCard(b64, w, h)
-            repository.save(currentDoc)
+            writes.request(currentDoc)
         }
     }
 
@@ -929,19 +957,19 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onReplaceStrokesWithFormula(latex: String, bgColor: Int) {
         canvasView.replaceSelectedStrokesWithFormula(latex, bgColor)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         Toast.makeText(this, "已替换原手写为公式卡片", Toast.LENGTH_SHORT).show()
     }
 
     override fun onReplaceStrokesWithText(text: String) {
         canvasView.replaceSelectedStrokesWithText(text)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         Toast.makeText(this, "已替换原手写为文本", Toast.LENGTH_SHORT).show()
     }
 
     override fun onInsertTextNearStrokes(text: String) {
         canvasView.insertTextNearStrokes(text)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         Toast.makeText(this, "已插入识别文本", Toast.LENGTH_SHORT).show()
     }
 
@@ -995,7 +1023,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 textY += 72f
             }
         }
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         if (blocks.size > 1) Toast.makeText(this, "已自动识别并插入 $insertedFormulas 个公式与 ${blocks.size - insertedFormulas} 段文字", Toast.LENGTH_SHORT).show()
     }
 
@@ -1019,12 +1047,12 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onInsertTextAt(worldX: Float, worldY: Float, text: String) {
         canvasView.addTextCard(worldX, worldY, text)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
     }
 
     override fun onInsertTextCenter(text: String) {
         canvasView.addTextCard(100f, 150f, text)
-        repository.save(currentDoc)
+        writes.request(currentDoc)
     }
 
     override fun onUpdateTextCard(id: String, newText: String) {
@@ -1076,7 +1104,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             try {
                 val card = videoResolver.resolveToCard(url, timestamp)
                 canvasView.addVideoCard(card)
-                repository.save(currentDoc)
+                writes.request(currentDoc)
                 Toast.makeText(this@MainActivity, "已插入视频卡片，轻点卡片即可应用内播放", Toast.LENGTH_SHORT).show()
             } catch (e: Throwable) {
                 Toast.makeText(this@MainActivity, e.message ?: "视频解析失败", Toast.LENGTH_LONG).show()
@@ -1093,7 +1121,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                 withContext(Dispatchers.Main) {
                     canvasView.addImageCard(b64, 480f, (480f / aspect).coerceIn(180f, 600f))
-                    repository.save(currentDoc)
+                    writes.request(currentDoc)
                     Toast.makeText(this@MainActivity, "已将视频画面截屏插入画布", Toast.LENGTH_SHORT).show()
                 }
             } finally {
@@ -1113,7 +1141,6 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onExportMathNote() { exportMathNoteLauncher.launch("${currentDoc.title}.mathnote") }
     override fun onImportMathNote() { importMathNoteLauncher.launch(arrayOf("application/json", "*/*")) }
 
-    override fun onListNotebooks(): List<NotebookDoc> = repository.listNotebooks()
     override fun onCurrentNotebook(): NotebookDoc = currentDoc
 
     override fun onSelectNotebook(doc: NotebookDoc) {
@@ -1121,19 +1148,18 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         loadActivePageIntoCanvas(resetView = true)
     }
 
-    override fun onCreateNotebook() {
-        val count = repository.listNotebooks().size
+    override fun onCreateNotebook(count: Int) {
         val fresh = NotebookDoc(title = "数学笔记 ${count + 1}")
-        repository.save(fresh)
+        writes.request(fresh)
         currentDoc = fresh
         loadActivePageIntoCanvas(resetView = true)
     }
 
-    override fun onDuplicateNotebook(docId: String) {
-        val src = repository.listNotebooks().firstOrNull { it.id == docId } ?: return
+    override suspend fun onDuplicateNotebook(docId: String) {
         runCatching {
+            val src = writes.pending(docId) ?: withContext(Dispatchers.IO) { repository.load(docId) }
             val cloned = src.copy(id = java.util.UUID.randomUUID().toString(), title = "${src.title} 副本")
-            repository.save(cloned)
+            writes.request(cloned.snapshot())
             Toast.makeText(this, "已复制笔记本：${cloned.title}", Toast.LENGTH_SHORT).show()
         }.onFailure {
             Toast.makeText(this, "复制失败：${it.message}", Toast.LENGTH_SHORT).show()
@@ -1151,14 +1177,14 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onDeleteNotebook(docId: String) {
-        repository.delete(docId)
+        writes.delete(docId)
         pruneUnusedGgb()
     }
 
     override fun onRenameNotebook(title: String, subject: String) {
         if (title.isNotEmpty()) currentDoc.title = title
         if (subject.isNotEmpty()) currentDoc.subject = subject
-        repository.save(currentDoc)
+        writes.request(currentDoc)
         syncUiStateFromDoc()
     }
 
@@ -1211,8 +1237,20 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override suspend fun onSyncPull(url: String): String {
         lanSyncClient.saveServerUrl(url)
         return runCatching {
-            val pulled = repository.importDocFromJsonString(lanSyncClient.pullNotebookJson(currentDoc.id))
+            val target = currentDoc
+            val revision = writes.version()
+            val payload = lanSyncClient.pullNotebookJson(target.id)
+            val pulled = withContext(Dispatchers.IO) {
+                val json = org.json.JSONObject(payload)
+                val incoming = NotebookJson.fromJson(json)
+                require(incoming.id == target.id)
+                repository.artwork.restore(json)
+                repository.ggbStore.restore(json)
+                incoming
+            }
             withContext(Dispatchers.Main) {
+                check(currentDoc === target && revision == writes.version()) { "本地笔记已变化，已取消覆盖" }
+                writes.request(pulled)
                 currentDoc = pulled
                 loadActivePageIntoCanvas(resetView = false)
             }
@@ -1342,28 +1380,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         val origin = canvasView.referenceTarget()
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val bytes = contentResolver.openInputStream(uri)?.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(65536)
-                    var total = 0
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= com.mathboard.nativeapp.storage.GgbFileStore.MAX_BYTES) { "GGB 文件不能超过 32 MB" }
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
-                } ?: throw IllegalStateException("无法读取 .ggb")
-                // Validate ZIP entries before handing untrusted bytes to the WebView.
-                val mode = repository.ggbStore.validate(bytes)
-                if (asCard) {
-                    val name = contentResolver.query(uri,arrayOf("_display_name"),null,null,null)?.use {
-                        if (it.moveToFirst()) it.getString(0) else null
-                    } ?: uri.lastPathSegment.orEmpty()
-                    require(name.endsWith(".ggb",true)) { "请选择 .ggb 文件" }
-                    val card = GeoGebraCard(x=0f,y=0f,title=name,appMode=mode,ggbFileName=repository.ggbStore.store(bytes),
-                        previewBase64=repository.ggbStore.previewBase64(bytes))
+                val (mode,bytes,card) = repository.ggbStore.importFile(contentResolver,uri,asCard)
+                if (card != null) {
                     withContext(Dispatchers.Main) {
                         check(canvasView.referenceTarget() === origin && !canvasView.readOnlyReferenceMode) { "请返回原编辑页" }
                         canvasView.putGgb(card)
@@ -1467,7 +1485,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             }
             withContext(Dispatchers.Main) {
                 if (count > 0) {
-                    repository.save(currentDoc)
+                    writes.request(currentDoc)
                     Toast.makeText(this@MainActivity, "已插入 $count 张高清图片（移动模式可拖动/缩放）", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this@MainActivity, "图片格式不支持或读取失败", Toast.LENGTH_LONG).show()
@@ -1526,7 +1544,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 )
                 withContext(Dispatchers.Main) {
                     canvasView.addVideoCard(card)
-                    repository.save(currentDoc)
+                    writes.request(currentDoc)
                     Toast.makeText(this@MainActivity, "已插入本地视频卡片，轻点即可原生播放", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Throwable) {
@@ -1603,7 +1621,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             val peer = paneBoard(1-it.active.ordinal)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()
         }
-        repository.save(currentDoc)
+        writes.request(currentDoc)
     }
 
     override fun onZoomChanged(zoomPercent: Int) {

@@ -21,9 +21,10 @@ internal class GgbFileStore(private val directory: File) {
             .digest(bytes).joinToString("") { "%02x".format(it) }
     }
 
-    fun store(bytes: ByteArray): String {
+    fun store(bytes: ByteArray, expected: String? = null): String {
         validate(bytes)
         val key = digest(bytes)
+        require(expected == null || key == expected) { "GGB 文件校验失败" }
         check(directory.isDirectory || directory.mkdirs()) { "无法创建 GGB 存储目录" }
         val target = File(directory, key)
         if (target.exists()) {
@@ -113,8 +114,12 @@ internal class GgbFileStore(private val directory: File) {
     }
 
     fun restore(json: JSONObject) {
-        val referenced = NotebookJson.fromJson(json).pages.flatMap { it.geogebras }
-            .map { it.ggbFileName }.toSet()
+        val referenced = mutableSetOf<String>()
+        val pages = json.optJSONArray("pages")
+        for (i in 0 until (pages?.length() ?: 0)) {
+            val cards = pages!!.getJSONObject(i).optJSONArray("geogebras") ?: continue
+            for (j in 0 until cards.length()) referenced.add(cards.getJSONObject(j).getString("ggbFileName"))
+        }
         val blobs = json.optJSONObject("ggb_blobs")
         require(referenced.isEmpty() || blobs != null) { "备份缺少 GGB 文件" }
         if (blobs == null) return
@@ -128,10 +133,8 @@ internal class GgbFileStore(private val directory: File) {
             val encoded = blobs.getString(key)
             require(encoded.length <= ((MAX_BYTES + 2) / 3) * 4) { "GGB 文件过大" }
             val bytes = Base64.getDecoder().decode(encoded)
-            require(digest(bytes) == key) { "GGB 文件校验失败" }
-            require(store(bytes) == key)
+            require(store(bytes, key) == key)
         }
-        referenced.forEach { read(it) }
     }
 
     // Keep recently staged files while imports and pending saves finish.

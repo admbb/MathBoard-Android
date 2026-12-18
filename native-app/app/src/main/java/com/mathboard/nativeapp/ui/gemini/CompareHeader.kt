@@ -42,15 +42,14 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
                         TextButton({ menu = true }) { Text(p.doc.title.take(8)+" ▾") }
                         DropdownMenu(menu,{ menu = false }) {
                             if (menu) {
-                                val docs by produceState(emptyList<com.mathboard.nativeapp.model.NotebookDoc>(),tick) {
-                                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        actions.onListNotebooks().filter { it.mode == CanvasMode.A4_PAGED }
-                                    }
+                                val docs by produceState(emptyList<com.mathboard.nativeapp.storage.BookSummary>(),tick) {
+                                    value = actions.bookSummaries().filter { it.mode == CanvasMode.A4_PAGED }
                                 }
+                                Text("仅支持 A4 讲义对照",Modifier.padding(12.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 docs.forEach { book ->
                                     DropdownMenuItem({ Text(book.title) }, {
                                         menu = false
-                                        actions.changePane(i,0,book,false)
+                                        actions.selectBook(book.id,i)
                                     })
                                 }
                             }

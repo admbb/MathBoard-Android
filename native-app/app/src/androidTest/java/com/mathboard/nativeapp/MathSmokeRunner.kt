@@ -69,6 +69,8 @@ class MathSmokeRunner : Instrumentation() {
                 activity.changePane(0,0,null,true)
                 activity.copyAcross(false)
                 check(active().referenceTarget() === book.pages[7] && active().hasSelection())
+                activity.flushWrites()
+                check(storage.summaries().single().count == 8)
                 check(storage.listNotebooks().single().pages.count { it.geogebras.isNotEmpty() } == 2)
                 activity.swapPanes()
                 check(active().referenceTarget() === book.pages[7])
@@ -153,7 +155,7 @@ class MathSmokeRunner : Instrumentation() {
                 check(loaded) { "ACTION_VIEW failed to import original GGB" }
                 step { activity.onUndo(); check(active().referenceTarget().geogebras.isEmpty()) }
             } finally { resolver.delete(uri,null,null) }
-        } finally { runOnMainSync { activity.finish() }; temp.deleteRecursively() }
+        } finally { runOnMainSync { activity.flushWrites(); activity.finish() }; temp.deleteRecursively() }
     }
 
     private fun checkCanvas() {
