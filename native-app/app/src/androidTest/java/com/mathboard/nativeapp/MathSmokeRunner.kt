@@ -63,6 +63,25 @@ class MathSmokeRunner : Instrumentation() {
         val down = MotionEvent.ACTION_DOWN
         val move = MotionEvent.ACTION_MOVE
         val up = MotionEvent.ACTION_UP
+        // Run the pending hold callback explicitly on the UI thread to exercise
+        // the real history path without depending on wall-clock scheduling.
+        view.activeTool = ToolType.PEN
+        send(down, 100f, 200f)
+        repeat(12) { send(move, 110f + it * 12f, 200f + (it % 2)) }
+        val snapCallback = MathBoardCanvasView::class.java.getDeclaredField("holdSnapRunnable").apply { isAccessible = true }.get(view) as Runnable
+        snapCallback.run()
+        send(up, 242f, 200f)
+        check(sheet.strokes.single().points.size == 2) { "Hold did not snap" }
+        view.undo()
+        check(sheet.strokes.single().points.size > 2) { "Undo must restore the original stroke" }
+        view.undo()
+        check(sheet.strokes.isEmpty()) { "Second undo must remove the original stroke" }
+        view.redo()
+        check(sheet.strokes.single().points.size > 2)
+        view.redo()
+        check(sheet.strokes.single().points.size == 2)
+        view.undo()
+        view.undo()
         var textRequests = 0
         var pulled = 0
         var progress = 0
