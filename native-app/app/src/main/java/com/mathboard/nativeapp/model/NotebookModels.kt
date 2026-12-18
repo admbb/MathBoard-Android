@@ -193,7 +193,7 @@ data class VideoCard(
     var author: String = "",
     var sourceUrl: String,
     var timestampNote: String = "00:00",
-    var coverBase64: String = ""
+    @kotlinx.serialization.SerialName("blobKey") var coverBase64: String = ""
 )
 
 @kotlinx.serialization.Serializable
@@ -203,7 +203,7 @@ data class ImageCard(
     var y: Float,
     var width: Float = 420f,
     var height: Float = 300f,
-    var imageBase64: String
+    @kotlinx.serialization.SerialName("blobKey") var imageBase64: String
 )
 
 @kotlinx.serialization.Serializable
@@ -235,7 +235,7 @@ data class GeoGebraCard(
     var title: String,
     var ggbFileName: String,
     var appMode: String = "graphing",
-    var previewBase64: String = ""
+    @kotlinx.serialization.SerialName("blobKey") var previewBase64: String = ""
 )
 
 @kotlinx.serialization.Serializable

@@ -56,5 +56,16 @@ class PagedStoreTest {
         assertEquals(61,File(dir,book.id+"/pages").listFiles()!!.size)
         assertEquals(1,File(dir,"media").listFiles()!!.size)
         assertEquals(copy,store.load(book.id))
+        val times = List(9) {
+            val newer = copy.copy(pages=copy.pages.toMutableList())
+            newer.pages[0] = copy.pages.first().copy(bookmarked=it%2==0,
+                texts=mutableListOf(TextCard(x=1f,y=2f,text=it.toString())))
+            val start = System.nanoTime()
+            store.save(newer,true)
+            (System.nanoTime()-start)/1e6
+        }.sorted()
+        println("warmMedianMs="+times[4]+" maxMs="+times.last())
+        assertEquals("8", store.load(book.id).currentPage().texts.single().text)
+        assertEquals("7", store.load(book.id,true).currentPage().texts.single().text)
     }
 }

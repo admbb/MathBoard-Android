@@ -554,6 +554,38 @@ class MathSmokeRunner : Instrumentation() {
             check(src.readBytes().contentEquals(backup.readBytes()))
             check(com.mathboard.nativeapp.storage.NotebookJson.fromJson(org.json.JSONObject(backup.readText())) == original)
             android.util.Log.i("MathMigration","Historical migration and rollback passed")
+            val bitmap = Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888)
+            fun sampleImage(n:Int):String {
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                Canvas(bitmap).drawLine(0f,n.toFloat(),512f,512f,android.graphics.Paint())
+                return java.io.ByteArrayOutputStream().use { bytes ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes))
+                    android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)
+                }
+            }
+            val sample = NotebookDoc(pages = MutableList(60) { n ->
+                NotePage(strokes=MutableList(200) { i ->
+                    InkStroke(tool=ToolType.PEN,color=1,width=2f,
+                        points=mutableListOf(StrokePoint(i.toFloat(),n.toFloat())))
+                }).apply {
+                    if(n%2==0) images.add(ImageCard(x=0f,y=0f,imageBase64=sampleImage(n)))
+                }
+            })
+            bitmap.recycle()
+            store.save(sample,true)
+            val started = System.nanoTime()
+            check(com.mathboard.nativeapp.storage.NotebookIndex(temp,store).list().any { it.count==60 })
+            val indexMs = (System.nanoTime()-started)/1e6
+            val times = List(9) { index ->
+                val next = sample.copy(pages=sample.pages.toMutableList())
+                next.pages[0] = sample.pages.first().copy(texts=mutableListOf(TextCard(x=1f,y=2f,text=index.toString())))
+                val t = System.nanoTime()
+                store.save(next,true)
+                (System.nanoTime()-t)/1e6
+            }.sorted()
+            check(store.load(sample.id,true).currentPage().texts.single().text=="7")
+            check(store.load(sample.id).currentPage().texts.single().text=="8")
+            android.util.Log.i("MathMigration","indexMs="+indexMs+" medianMs="+times[4]+" maxMs="+times.last())
         } finally { temp.deleteRecursively() }
     }
 
