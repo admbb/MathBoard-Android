@@ -89,8 +89,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                     }
                     view.setContent {
                         GeminiComposeTheme(darkTheme = tool == ToolType.LASSO) {
-                            Surface(color = if (tool == null || settings.value) androidx.compose.ui.graphics.Color.White
-                                else androidx.compose.ui.graphics.Color.Transparent) {
+                            Box(Modifier.fillMaxSize()) {
                                 if (settings.value) NotebookSettings(state, actions)
                                 else if (tool != null) Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.padding(14.dp, 10.dp)) { GeminiTopBar(state, actions) }
@@ -141,7 +140,28 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                             state.activeColor = 0xff1d4ed8.toInt()
                         }
                         Thread.sleep(500)
+                        val savedPin = prefs.getBoolean("quick_wheel_pinned", false)
+                        main { state.quickWheelPinned = true }
+                        Thread.sleep(150)
                         snapshot("quick-wheel")
+                        main {
+                            val d = view.resources.displayMetrics.density
+                            fun tap(left: Float, dy: Float): Boolean {
+                                val t = android.os.SystemClock.uptimeMillis()
+                                fun send(a: Int): Boolean {
+                                    val e = MotionEvent.obtain(t,t+a,a,view.width-left*d,view.height/2f+dy*d,0)
+                                    return view.dispatchTouchEvent(e).also { e.recycle() }
+                                }
+                                val hit = send(MotionEvent.ACTION_DOWN)
+                                if (hit) send(MotionEvent.ACTION_UP)
+                                return hit
+                            }
+                            check(!tap(182f,-156f) && !tap(182f,156f)) { "Wheel blocked transparent corners" }
+                            try {
+                                check(tap(12f,0f) && !state.quickWheelExpanded && !state.quickWheelPinned) { "Collapse tab failed" }
+                            } finally { prefs.edit().putBoolean("quick_wheel_pinned", savedPin).apply() }
+                        }
+                        Thread.sleep(500)
                         main { state.quickWheelExpanded = false; state.wheelExpanded = false }
                     }
                     main {

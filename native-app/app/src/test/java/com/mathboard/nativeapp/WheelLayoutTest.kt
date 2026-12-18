@@ -4,7 +4,7 @@ import com.mathboard.nativeapp.ui.gemini.WheelLayout
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.hypot
-import kotlin.math.sin
+import kotlin.math.abs
 
 class WheelLayoutTest {
     @Test fun quarterControlsShareTheRail() {
@@ -21,12 +21,20 @@ class WheelLayoutTest {
     }
 
     @Test fun shortWindowsUseScrollableActions() {
-        assertTrue(WheelLayout.quickNeedsList(299f))
-        assertFalse(WheelLayout.quickNeedsList(300f))
-        // At the cutoff, the 20-degree separation between neighbouring actions
-        // leaves at least a 40 dp target without overlap.
-        val radius = 300f / 2f - 22f
-        val separation = 2 * radius * sin(Math.toRadians(10.0))
-        assertTrue(separation >= 40.0)
+        assertTrue(WheelLayout.quickNeedsList(343f))
+        assertFalse(WheelLayout.quickNeedsList(344f))
+    }
+
+    @Test fun targetsStayInsideDiscAndClearEachOther() {
+        for (r in 172..210) {
+            val points = (0..9).map { WheelLayout.quickPoint(it, r.toFloat()) }
+            points.forEachIndexed { i, p ->
+                assertTrue(p.x >= 22 && hypot(p.x + 22, abs(p.y) + 22) <= r)
+                assertTrue(p.x >= 66 || abs(p.y) >= 50)
+                points.take(i).forEach { q ->
+                    assertTrue(abs(p.x-q.x) >= 44 || abs(p.y-q.y) >= 44)
+                }
+            }
+        }
     }
 }
