@@ -248,6 +248,20 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         )
 
         geoGebraSidebar.cardRequest = ::saveGeoCard
+        geoGebraSidebar.onPreview = { card, png ->
+            lifecycleScope.launch {
+                val preview = withContext(Dispatchers.IO) {
+                    runCatching { repository.ggbStore.compressPreview(Base64.decode(png, Base64.DEFAULT)) }.getOrNull()
+                }
+                if (!preview.isNullOrBlank() && geoGebraSidebar.editing.value === card &&
+                    !canvasView.readOnlyReferenceMode && card.previewBase64.isBlank() &&
+                    canvasView.referenceTarget().geogebras.any { it === card }) {
+                    card.previewBase64 = preview
+                    canvasView.invalidate()
+                    onDocumentMutated()
+                }
+            }
+        }
         loadQuickColors()
         val prefs = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
         val mode = prefs.getString("lasso_mode", null)
@@ -1241,13 +1255,22 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
     override fun onImportGgbCard() = pickGgbCard.launch(arrayOf("*/*"))
 
+    private var openCardJob: kotlinx.coroutines.Job? = null
     override fun onGeoGebraCardTapped(card: GeoGebraCard) {
         val origin = canvasView.referenceTarget()
-        geoGebraSidebar.cardResponse = null
-        lifecycleScope.launch {
-            runCatching { withContext(Dispatchers.IO) { repository.ggbStore.read(card.ggbFileName) } }
-                .onSuccess { if (canvasView.referenceTarget() === origin) geoGebraSidebar.openCard(card,it) }
-                .onFailure { Toast.makeText(this@MainActivity,it.message,Toast.LENGTH_LONG).show() }
+        openCardJob?.cancel()
+        geoGebraSidebar.exitCard()
+        openCardJob = lifecycleScope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { repository.ggbStore.read(card.ggbFileName) }
+                if (canvasView.referenceTarget() === origin && origin.geogebras.any { it === card }) {
+                    geoGebraSidebar.openCard(card,bytes)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity,e.message,Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -1261,7 +1284,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
         if (geoGebraSidebar.cardResponse != null) return
         geoGebraSidebar.cardResponse = response@{ tag, data ->
-            if (update != (tag == "ggb_card_update")) return@response
+            if (update != (tag == "ggb_card_update") || (update && old !== geoGebraSidebar.editing.value)) return@response
             geoGebraSidebar.cardResponse = null
             lifecycleScope.launch {
                 try {
@@ -1272,7 +1295,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                         Triple(repository.ggbStore.store(bytes),o.getString("mode"),repository.ggbStore.compressPreview(png))
                     }
                     check(board === canvasView && board.referenceTarget() === page && !board.readOnlyReferenceMode &&
-                        (old == null || page.geogebras.any { it === old })) { "页面已变化，请重新保存" }
+                        (old == null || (old === geoGebraSidebar.editing.value && page.geogebras.any { it === old }))) { "页面已变化，请重新保存" }
                     val next = (old ?: GeoGebraCard(x=0f,y=0f,title="GeoGebra.ggb",ggbFileName=hash))
                         .copy(ggbFileName=hash,appMode=mode,previewBase64=preview)
                     board.putGgb(next,update)
@@ -1325,7 +1348,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     return@launch
                 }
                 withContext(Dispatchers.Main) {
-                    geoGebraSidebar.loadGgbBytes(bytes)
+                    geoGebraSidebar.loadGgbBytes(bytes, mode)
                     uiState.geoGebraOpen = true
                 }
             } catch (e: Throwable) {

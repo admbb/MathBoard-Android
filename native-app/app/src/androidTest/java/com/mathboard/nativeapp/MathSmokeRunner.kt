@@ -71,10 +71,35 @@ class MathSmokeRunner : Instrumentation() {
             val restored = com.mathboard.nativeapp.storage.NotebookRepository(object:android.content.ContextWrapper(targetContext) {
                 override fun getFilesDir() = File(temp,"restored")
             })
-            val imported = restored.importDocFromJsonString(storage.serializeDocToJsonString(book))
+            val backup = android.net.Uri.fromFile(File(temp,"exercise.mathnote"))
+            storage.exportMathNoteToUri(book,backup)
+            val imported = restored.importMathNoteFromUri(backup)
+            check(imported.id != book.id)
             val card = imported.pages[7].geogebras.single()
             check(card.id != imported.pages[1].geogebras.single().id && card.previewBase64 == preview)
             check(restored.ggbStore.read(card.ggbFileName).contentEquals(bytes))
+            val pdf = File(temp, "export.pdf")
+            val engine = com.mathboard.nativeapp.storage.NativePdfEngine(targetContext,restored)
+            engine.exportNotebookToPdf(imported,android.net.Uri.fromFile(pdf))
+            val descriptor = android.os.ParcelFileDescriptor.open(pdf,android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            android.graphics.pdf.PdfRenderer(descriptor).use { renderer ->
+                check(renderer.pageCount == 8)
+                renderer.openPage(7).use { page ->
+                    val bmp = Bitmap.createBitmap(page.width,page.height,Bitmap.Config.ARGB_8888)
+                    page.render(bmp,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val cx = card.x.toInt()
+                    val cy = card.y.toInt()
+                    val bottom = cy + card.height.toInt()
+                    val right = cx + card.width.toInt()
+                    check((bottom-48 until bottom-18).all { y ->
+                        (right-162 until right-36).all { x -> bmp.getPixel(x,y) == android.graphics.Color.WHITE }
+                    }) { "GGB interaction button leaked into PDF" }
+                    check((cy+40 until bottom-60).any { y ->
+                        (cx+10 until right-10).any { x -> android.graphics.Color.red(bmp.getPixel(x,y)) < 160 }
+                    }) { "GGB preview missing from PDF" }
+                    bmp.recycle()
+                }
+            }
             Thread.sleep(500)
             step {
                 val decor = activity.window.decorView
@@ -99,6 +124,29 @@ class MathSmokeRunner : Instrumentation() {
                 activity.toggleCompare()
                 check(active().panePage==null)
             }
+            // Use an app-owned pending download. No changes to the user's visible documents.
+            val resolver = targetContext.contentResolver
+            val uri = checkNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                android.content.ContentValues().apply {
+                    put("_display_name", "verify-${System.nanoTime()}.ggb")
+                    put("mime_type", "application/vnd.geogebra.file")
+                    put("is_pending", 1)
+                }))
+            try {
+                checkNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
+                val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(uri,"application/vnd.geogebra.file").setPackage(targetContext.packageName)
+                check(viewIntent.resolveActivity(targetContext.packageManager) != null)
+                step { callActivityOnNewIntent(activity,viewIntent) }
+                val until = SystemClock.elapsedRealtime()+8000
+                var loaded = false
+                while (!loaded && SystemClock.elapsedRealtime()<until) {
+                    Thread.sleep(100)
+                    step { loaded = active().referenceTarget().geogebras.singleOrNull()?.ggbFileName == hash }
+                }
+                check(loaded) { "ACTION_VIEW failed to import original GGB" }
+                step { activity.onUndo(); check(active().referenceTarget().geogebras.isEmpty()) }
+            } finally { resolver.delete(uri,null,null) }
         } finally { runOnMainSync { activity.finish() }; temp.deleteRecursively() }
     }
 

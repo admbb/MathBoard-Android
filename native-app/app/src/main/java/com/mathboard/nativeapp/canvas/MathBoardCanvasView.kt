@@ -1898,11 +1898,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
             for (card in page.geogebras) {
                 val r = openRect(card)
+                val scale = cardScale(card)
                 p.color = 0xffe2ebff.toInt()
-                canvas.drawRoundRect(r,22f,22f,p)
+                canvas.drawRoundRect(r,22f*scale,22f*scale,p)
                 p.color = 0xff2452a1.toInt()
-                p.textSize = 19f
-                canvas.drawText("打开 GeoGebra ↗",r.left+14,r.top+29,p)
+                p.textSize = 19f * scale
+                canvas.drawText("打开 GeoGebra ↗",r.left+14*scale,r.top+29*scale,p)
             }
             canvas.restore()
         }
@@ -2062,7 +2063,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
         }
 
-        private fun openRect(g: GeoGebraCard) = RectF(g.x+g.width-192,g.y+g.height-56,g.x+g.width-10,g.y+g.height-10)
+        private fun cardScale(g: GeoGebraCard) = minOf(1f, g.width / 220f, g.height / 180f).coerceAtLeast(0f)
+
+        private fun openRect(g: GeoGebraCard): RectF {
+            val scale = cardScale(g)
+            val right = g.x + g.width
+            val bottom = g.y + g.height
+            return RectF(right - 192 * scale, bottom - 56 * scale, right - 10 * scale, bottom - 10 * scale)
+        }
 
         private fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme) {
             // 1. Imported Images & Dynamic Geometry Snapshots
@@ -2088,15 +2096,22 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 canvas.save()
                 canvas.clipRect(r)
                 p.style = Paint.Style.FILL
-                p.textSize = 20f
+                val scale = cardScale(g)
+                p.textSize = 18f * scale
+                val label = android.text.TextUtils.ellipsize(g.title, android.text.TextPaint(p),
+                    (r.width()-65*scale).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.MIDDLE).toString()
+                val badge = RectF(r.left+8*scale,r.top+6*scale,r.left+scale*49+p.measureText(label),r.top+34*scale)
+                p.color = 0xffeef0ff.toInt()
+                canvas.drawRoundRect(badge,14*scale,14*scale,p)
                 p.color = 0xff464587.toInt()
-                canvas.drawText("⬡  "+g.title,r.left+14,r.top+28,p)
+                canvas.drawText("⬡",r.left+15*scale,r.top+26*scale,p)
+                canvas.drawText(label,r.left+38*scale,r.top+26*scale,p)
                 val bmp = decodeCachedBitmap("ggb_"+g.ggbFileName,g.previewBase64)
-                if (bmp == null) canvas.drawText("GeoGebra",r.centerX()-50,r.centerY(),p)
+                if (bmp == null) canvas.drawText("GeoGebra",r.centerX()-50*scale,r.centerY(),p)
                 else {
                     val m = android.graphics.Matrix()
                     m.setRectToRect(RectF(0f,0f,bmp.width.toFloat(),bmp.height.toFloat()),
-                        RectF(r.left+8,r.top+34,r.right-8,r.bottom-58),android.graphics.Matrix.ScaleToFit.CENTER)
+                        RectF(r.left+8*scale,r.top+36*scale,r.right-8*scale,r.bottom-58*scale),android.graphics.Matrix.ScaleToFit.CENTER)
                     canvas.drawBitmap(bmp,m,p)
                 }
                 canvas.restore()

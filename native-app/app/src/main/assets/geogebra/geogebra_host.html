@@ -94,7 +94,9 @@
     }
 
     let generation = 0;
-    function mountGeoGebra(mode, initialBase64) {
+    let loadingFile = false;
+    function mountGeoGebra(mode, initialBase64, loaded) {
+      loadingFile = false;
       const epoch = ++generation;
       currentMode = mode || "graphing";
       api = null;
@@ -131,6 +133,7 @@
           api = instance;
           if (st) st.style.display = "none";
           notify("ready", currentMode);
+          if (loaded) loaded();
           flushPending();
         }
       };
@@ -159,21 +162,41 @@
     }
 
     window.MathBoardGeo = {
-      loadGgbWithMode: function (mode, b64) {
-        if (mode === currentMode && api) {
-          api.setBase64(b64, function(){ notify("ready", currentMode); });
+      loadGgbWithMode: function (mode, b64, previewToken) {
+        pendingActions.length = 0;
+        function loaded() {
+          if (previewToken) {
+            try { notify("card_preview_" + previewToken, api.getPNGBase64(1, false, 150)); }
+            catch (e) { notify("error", String(e)); }
+          }
+        }
+        if (mode === currentMode && api && !loadingFile) {
+          const epoch = ++generation;
+          loadingFile = true;
+          try {
+            api.setBase64(b64, function () {
+              if (epoch !== generation) return;
+              loadingFile = false;
+              notify("ready", currentMode);
+              loaded();
+            });
+          } catch (e) {
+            api = null;
+            notify("error", String(e));
+          }
         } else {
-          mountGeoGebra(mode, b64);
+          mountGeoGebra(mode, b64, loaded);
         }
       },
       exportGgbAndPreview: function (tag) {
-        if (!api) { notify("error", "GeoGebra 尚未加载完成"); return; }
+        if (!api || loadingFile) { notify("error", "GeoGebra 尚未加载完成"); return; }
         const source = api;
+        const epoch = generation;
         const mode = currentMode;
         try {
           source.getBase64(function (b64) {
             try {
-              if (source !== api) return;
+              if (source !== api || epoch !== generation) return;
               const png = source.getPNGBase64(1.0, false, 150);
               notify(tag, JSON.stringify({ mode: mode, b64: b64 || "", png: png || "" }));
             } catch (e) { notify("error", "导出预览失败：" + (e.message || e)); }

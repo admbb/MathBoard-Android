@@ -126,18 +126,31 @@ class GeoGebraSidebarController(
     val editing = androidx.compose.runtime.mutableStateOf<com.mathboard.nativeapp.model.GeoGebraCard?>(null)
     var cardRequest: (Boolean) -> Unit = {}
     var cardResponse: ((String, String) -> Unit)? = null
+    private var session = 0L
+    private var exportId = 0L
+    var onPreview: (com.mathboard.nativeapp.model.GeoGebraCard, String) -> Unit = { _, _ -> }
+
+    fun exitCard() {
+        session++
+        exportId++
+        editing.value = null
+        cardResponse = null
+    }
+
     fun openCard(card: com.mathboard.nativeapp.model.GeoGebraCard, bytes: ByteArray) {
+        session++
+        exportId++
         editing.value = card
         onRequestOpenWindow()
         currentMode = card.appMode
         onModeChanged(currentMode)
         val data = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        evalJs("window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(currentMode)},'$data')")
+        evalJs("window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(currentMode)},'$data',${if (card.previewBase64.isBlank()) session else 0})")
     }
 
     fun exportCard(update: Boolean) {
         val tag = if (update) "ggb_card_update" else "ggb_card_insert"
-        evalJs("window.MathBoardGeo.exportGgbAndPreview('$tag')")
+        evalJs("window.MathBoardGeo.exportGgbAndPreview('${tag}_${++exportId}')")
     }
 
     fun requestImportGgb() {
@@ -149,14 +162,14 @@ class GeoGebraSidebarController(
     }
 
     fun setMode(mode: String) {
-        editing.value = null
+        exitCard()
         currentMode = mode
         onModeChanged(mode)
         evalJs("window.MathBoardGeo && window.MathBoardGeo.setMode(${JSONObject.quote(mode)})")
     }
 
     fun loadBuiltinTemplate(tpl: BuiltinTemplate) {
-        editing.value = null
+        exitCard()
         currentMode = tpl.mode
         onModeChanged(tpl.mode)
         evalJs(
@@ -165,7 +178,7 @@ class GeoGebraSidebarController(
     }
 
     fun loadCustomTemplate(tpl: CustomTemplate) {
-        editing.value = null
+        exitCard()
         currentMode = tpl.mode
         onModeChanged(tpl.mode)
         evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(tpl.mode)}, ${JSONObject.quote(tpl.b64)})")
@@ -196,11 +209,13 @@ class GeoGebraSidebarController(
         }
     }
 
-    fun loadGgbBytes(bytes: ByteArray) {
-        editing.value = null
+    fun loadGgbBytes(bytes: ByteArray, mode: String) {
+        exitCard()
+        currentMode = mode
+        onModeChanged(mode)
         onRequestOpenWindow()
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbBase64(${JSONObject.quote(b64)})")
+        evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(mode)}, ${JSONObject.quote(b64)})")
     }
 
     fun loadCustomTemplates(): List<CustomTemplate> {
@@ -260,8 +275,9 @@ class GeoGebraSidebarController(
         fun onEvent(type: String, payload: String) {
             mainHandler.post {
                 when (type) {
-                    "ggb_card_update", "ggb_card_insert" -> cardResponse?.invoke(type,payload)
-                    "ready" -> if (editing.value?.previewBase64?.isEmpty() == true) cardRequest(true)
+                    "ggb_card_update_$exportId", "ggb_card_insert_$exportId" ->
+                        cardResponse?.invoke(type.substringBeforeLast('_'),payload)
+                    "card_preview_$session" -> editing.value?.let { onPreview(it,payload) }
                     "png" -> {
                         onInsertPngToCanvas(payload)
                         Toast.makeText(context, "已将高清 GeoGebra 图像插入画布", Toast.LENGTH_SHORT).show()

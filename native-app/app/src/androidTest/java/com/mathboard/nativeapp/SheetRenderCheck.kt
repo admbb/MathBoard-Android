@@ -99,7 +99,15 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                     check(files.store(changed) != hash && files.read(hash).contentEquals(bytes))
                     File(frame.context.cacheDir,"changed.ggb").writeBytes(changed)
                     File(frame.context.cacheDir,"changed.preview").writeText(files.compressPreview(android.util.Base64.decode(updated.getString("png"),0)))
-                    main { controller.openCard(card,files.read(hash)) }
+                    val previews = java.util.concurrent.ArrayBlockingQueue<String>(2)
+                    main {
+                        controller.onPreview = { target, png -> previews.offer(target.id + ":" + png) }
+                        controller.openCard(card.copy(id="stale",previewBase64=""), changed)
+                        controller.openCard(card.copy(id="latest",previewBase64=""), files.read(hash))
+                    }
+                    val result = checkNotNull(previews.poll(20,java.util.concurrent.TimeUnit.SECONDS)) { "missing preview" }
+                    check(result.startsWith("latest:") && previews.isEmpty())
+                    check(files.compressPreview(android.util.Base64.decode(result.substringAfter(':'),0)).isNotBlank())
                     val deadline = System.currentTimeMillis()+10000
                     while (js("api.exists('A') && !api.exists('C')") != "true") {
                         check(System.currentTimeMillis() < deadline) { "Original GGB changed" }

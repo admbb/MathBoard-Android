@@ -542,7 +542,7 @@ private fun GeoGebraWindowContent(
             controller.editing.value?.let { card ->
                 Text(card.title.take(20), maxLines = 1)
                 GeoActionChip(Icons.Rounded.BookmarkAdd, "保存回卡片", primary = true) { controller.cardRequest(true) }
-                GeoActionChip(Icons.Rounded.Close, "退出编辑") { controller.editing.value = null }
+                GeoActionChip(Icons.Rounded.Close, "退出编辑") { controller.exitCard() }
             }
             GeoActionChip(Icons.Rounded.AddPhotoAlternate, "插入 GGB 卡片") { controller.cardRequest(false) }
             GeoActionChip(Icons.Rounded.LibraryBooks, "模板库") { onShowTemplates() }
