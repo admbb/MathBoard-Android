@@ -65,7 +65,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
         p.color = 0xff464587.toInt()
         canvas.drawText("⬡",r.left+15*scale,r.top+26*scale,p)
         canvas.drawText(label,r.left+38*scale,r.top+26*scale,p)
-        val bmp = decodeCachedBitmap("ggb_"+g.ggbFileName,g.previewBase64)
+        val bmp = decodeCachedBitmap("ggb_${g.ggbFileName}_${g.previewBase64.hashCode()}", g.previewBase64)
         if (bmp == null) canvas.drawText("GeoGebra",r.centerX()-50*scale,r.centerY(),p)
         else {
             val m = android.graphics.Matrix()

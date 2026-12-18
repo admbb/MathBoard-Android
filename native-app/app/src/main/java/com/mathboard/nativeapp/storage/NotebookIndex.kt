@@ -17,10 +17,12 @@ internal class NotebookIndex(private val dir:File) {
     private var entries: JSONObject? = null
 
     private val saved = mutableMapOf<String,BookSummary>()
+    @Synchronized
     fun updated(doc:NotebookDoc) {
         saved[doc.id] = doc.summary()
     }
 
+    @Synchronized
     fun list(): List<BookSummary> {
         val old = entries ?: runCatching { JSONObject(index.readText()) }.getOrNull()
         val next = JSONObject()

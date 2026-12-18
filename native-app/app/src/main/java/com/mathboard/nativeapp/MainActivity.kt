@@ -651,7 +651,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onStop() {
-        flushWrites()
+        if (!flushWrites()) android.util.Log.w("NotebookWrites", "Save still pending after 3 seconds")
         uiState.desk.stop()
         super.onStop()
     }

@@ -24,7 +24,30 @@ class MathSmokeRunner : Instrumentation() {
         start()
     }
 
+    private fun checkPreviewRefresh() {
+        val page = NotePage()
+        val card = GeoGebraCard(x=0f, y=0f, title="preview", ggbFileName="same-file")
+        page.geogebras.add(card)
+        val theme = NotebookDoc().paperTheme
+        val target = Bitmap.createBitmap(440, 300, Bitmap.Config.ARGB_8888)
+        val source = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        try {
+            for (color in listOf(android.graphics.Color.RED, android.graphics.Color.BLUE, android.graphics.Color.RED)) {
+                source.eraseColor(color)
+                val out = java.io.ByteArrayOutputStream()
+                check(source.compress(Bitmap.CompressFormat.PNG, 100, out))
+                card.previewBase64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                com.mathboard.nativeapp.canvas.renderAllContent(Canvas(target), page, theme)
+                check(target.getPixel(220, 140) == color) { "Stale GeoGebra preview" }
+            }
+        } finally {
+            source.recycle()
+            target.recycle()
+        }
+    }
+
     private fun checkWorkspace() {
+        checkPreviewRefresh()
         val intent = android.content.Intent(targetContext, MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         val activity = startActivitySync(intent) as MainActivity
@@ -69,7 +92,7 @@ class MathSmokeRunner : Instrumentation() {
                 activity.changePane(0,0,null,true)
                 activity.copyAcross(false)
                 check(active().referenceTarget() === book.pages[7] && active().hasSelection())
-                activity.flushWrites()
+                check(activity.flushWrites())
                 check(storage.summaries().single().count == 8)
                 check(storage.listNotebooks().single().pages.count { it.geogebras.isNotEmpty() } == 2)
                 activity.swapPanes()
@@ -155,7 +178,7 @@ class MathSmokeRunner : Instrumentation() {
                 check(loaded) { "ACTION_VIEW failed to import original GGB" }
                 step { activity.onUndo(); check(active().referenceTarget().geogebras.isEmpty()) }
             } finally { resolver.delete(uri,null,null) }
-        } finally { runOnMainSync { activity.flushWrites(); activity.finish() }; temp.deleteRecursively() }
+        } finally { runOnMainSync { check(activity.flushWrites()); activity.finish() }; temp.deleteRecursively() }
     }
 
     private fun checkCanvas() {

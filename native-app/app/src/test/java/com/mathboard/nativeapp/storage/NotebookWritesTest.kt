@@ -4,6 +4,8 @@ import com.mathboard.nativeapp.model.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class NotebookWritesTest {
     private val timers = mutableSetOf<Runnable>()
@@ -23,8 +25,35 @@ class NotebookWritesTest {
     }, { timers.remove(it) }, { events.add(it) })
 
     private fun drain() {
-        queue.flush()
+        assertTrue(queue.flush())
         while (true) (posted.poll() ?: return).run()
+    }
+
+    @Test(timeout = 5000) fun timeoutLeavesWorkerRunningAndPreservesOrder() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val log = ConcurrentLinkedQueue<String>()
+        val slow = NotebookWrites({
+            started.countDown()
+            check(release.await(4, TimeUnit.SECONDS))
+            log.add(it.title)
+        }, { log.add("delete") }, { emptyList() }, { task, delay ->
+            if (delay > 0) task.run() else posted.add(task)
+        }, {}, { log.add(it) })
+        val book = NotebookDoc(title="first")
+        slow.request(book)
+        try {
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            book.title = "second"
+            slow.request(book)
+            slow.delete(book.id)
+            assertFalse(slow.flush(30))
+            assertTrue(log.isEmpty())
+        } finally {
+            release.countDown()
+        }
+        assertTrue(slow.flush())
+        assertEquals(listOf("first", "second", "delete"), log.toList())
     }
 
     @Test fun burstAndTwoDocuments() {

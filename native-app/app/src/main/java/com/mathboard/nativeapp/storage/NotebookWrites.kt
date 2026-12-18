@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import com.mathboard.nativeapp.model.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -25,8 +26,20 @@ internal class NotebookWrites(
     private val deleted = ConcurrentHashMap.newKeySet<String>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
     private val revision = AtomicLong()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var tail: Job? = null
+    // One FIFO across Activity recreation. Only queued work captures a repository.
+    private object DiskQueue {
+        private val tasks = Channel<() -> Unit>(Channel.UNLIMITED)
+        private val worker = CoroutineScope(Dispatchers.IO).launch {
+            for (task in tasks) task()
+        }
+
+        fun enqueue(task: () -> Unit) {
+            check(worker.isActive)
+            tasks.trySend(task).getOrThrow()
+        }
+    }
+
+    private var tail: CompletableDeferred<Unit>? = null
 
     fun beginSession(repository: NotebookRepository, id: String) {
         submit { repository.beginSession(id) }
@@ -45,11 +58,13 @@ internal class NotebookWrites(
     private fun post(action: () -> Unit) = schedule(Runnable(action), 0L)
 
     private fun submit(work: ()->Unit) {
-        val previous = tail
-        tail = scope.launch {
-            previous?.join()
+        val done = CompletableDeferred<Unit>()
+        tail = done
+        DiskQueue.enqueue {
             try { work() } catch (e: Exception) {
                 post { error(e.message ?: "笔记保存失败") }
+            } finally {
+                done.complete(Unit)
             }
         }
     }
@@ -89,10 +104,13 @@ internal class NotebookWrites(
         submit { remove(id) }
     }
 
-    fun flush() {
+    /** True means the queue drained, including attempts that reported a save error.
+     * Timing out never cancels an in-flight disk operation. */
+    fun flush(timeoutMillis: Long = 3_000L): Boolean {
         failed.toList().forEach { id -> if (id !in dirty) latest[id]?.let(::request) }
         dirty.values.toList().forEach { cancel(it); it.run() }
-        val last = tail
-        if (last != null) runBlocking { last.join() }
+        val last = tail ?: return true
+        if (last.isCompleted) return true
+        return runBlocking { withTimeoutOrNull(timeoutMillis) { last.await() } != null }
     }
 }

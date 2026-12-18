@@ -25,6 +25,29 @@ class NotebookIndexTest {
         assertTrue(NotebookIndex(dir).list().isEmpty())
     }
 
+    @Test(timeout = 10000) fun concurrentReadAndUpdatesPreserveEverySummary() {
+        val index = NotebookIndex(temp.root)
+        val docs = List(12) { NotebookDoc(title="book-$it") }
+        for (doc in docs) temp.root.resolve(doc.id+".json").writeText(NotebookJson.toJson(doc).toString())
+        index.list()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val tasks = docs.map { doc ->
+                pool.submit {
+                    repeat(4) {
+                        doc.title = "revision-$it"
+                        index.updated(doc)
+                        assertEquals(docs.size, index.list().size)
+                    }
+                }
+            }
+            tasks.forEach { it.get() }
+            assertEquals(docs.map { it.summary() }.toSet(), NotebookIndex(temp.root).list().toSet())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     @Test fun updateSameLengthAndTimestamp() {
         val doc = NotebookDoc(title="abc")
         val index = NotebookIndex(temp.root)
