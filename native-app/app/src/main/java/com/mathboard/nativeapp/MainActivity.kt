@@ -444,6 +444,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onCanvasContact() {
         uiState.activeToolSettingsTarget = null
+        if (!uiState.quickWheelPinned) { uiState.quickWheelExpanded = false; uiState.quickWheelSettings = false }
         if (!uiState.wheelPinned) { uiState.wheelExpanded = false; uiState.wheelSettings = false }
         if (uiState.insertOpen && !uiState.insertPinned) uiState.insertOpen = false
         if (uiState.insertWide && !uiState.insertPinned && uiState.activeSheet in setOf(

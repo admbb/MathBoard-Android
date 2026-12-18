@@ -93,6 +93,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                                     Box(Modifier.padding(14.dp, 10.dp)) { GeminiTopBar(state, actions) }
                                     CanvasToolDock(state, actions)
                                     BrushWheel(state, actions)
+                                    QuickActionWheel(state, actions)
                                 } else RustCalcSheet(state, actions)
                             }
                         }
@@ -121,6 +122,12 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                     if (tool != null) check(state.activeToolSettingsTarget == tool) { "Bubble dismissed itself: $tool" }
                     val name = tool?.name ?: "math"
                     snapshot(name)
+                    if (tool == ToolType.PEN) {
+                        main { state.quickWheelExpanded = true }
+                        Thread.sleep(500)
+                        snapshot("quick-wheel")
+                        main { state.quickWheelExpanded = false }
+                    }
                     main {
                         if (tool == null) {
                             val time = android.os.SystemClock.uptimeMillis()
