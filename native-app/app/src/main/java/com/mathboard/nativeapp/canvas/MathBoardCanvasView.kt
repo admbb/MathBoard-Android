@@ -147,6 +147,25 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var outsideDown = false
     private var strokeEndedAtEdge = false
     private var eraserChanged = false
+    internal var inkRenderer: InkRendererAdapter? = null
+        set(value) {
+            if (field !== value) endPreview()
+            field = value
+        }
+    private var frontVisible = false
+    private fun endPreview() {
+        if (frontVisible) inkRenderer?.clear()
+        frontVisible = false
+    }
+
+    private fun preview(event: MotionEvent) {
+        val stroke = activeStroke ?: return
+        if (readOnlyReferenceMode || event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS ||
+            !stroke.tool.isHandwriting || (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) return
+        val rendered = inkRenderer?.update(this, stroke, predictedPoint, offsetX, offsetY, zoom, pageBoundary != null) == true
+        if (!rendered) endPreview()
+        frontVisible = rendered
+    }
     private var activeStroke: InkStroke? = null
     private var activeStrokeSnapped: Boolean = false
     private var preSnapStroke: InkStroke? = null
@@ -161,6 +180,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         preSnapStroke = st.copy(points = st.points.toMutableList())
         st.points.clear()
         st.points.addAll(recognized.points)
+        endPreview()
         activeStrokeSnapped = true
         predictedPoint = null
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -226,6 +246,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun resetContact() {
+        endPreview()
         stopPull()
         removeCallbacks(holdSnapRunnable)
         contactPage = null
@@ -957,6 +978,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
+        if (action != MotionEvent.ACTION_MOVE || event.pointerCount > 1) endPreview()
         // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
         if (action == MotionEvent.ACTION_DOWN) {
             stopPull()
@@ -1123,12 +1145,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 holdAnchorY = event.y
                 removeCallbacks(holdSnapRunnable)
                 predictedPoint = null
+                preview(event)
                 invalidate()
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (effectiveTool == ToolType.ERASER || isSideButtonErasing) {
+                    endPreview()
                     for (h in 0 until event.historySize) {
                         eraseAtScreenPoint(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
                     }
@@ -1141,6 +1165,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 val cur = recordSamples(stroke, event)
                 if (strokeEndedAtEdge || stroke.tool.isGeometry ||
                     (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) {
+                    endPreview()
                     invalidate()
                     return true
                 }
@@ -1170,6 +1195,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         predEvent.recycle()
                     }
                 }
+                preview(event)
                 invalidate()
                 return true
             }
@@ -1876,6 +1902,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        endPreview()
         staticPage.release()
         super.onDetachedFromWindow()
     }
@@ -1919,7 +1946,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         if (doc.mode != CanvasMode.A4_PAGED) renderInfiniteGrid(canvas, theme)
         staticPage.draw(canvas, viewPage(), doc, pdfBgBitmap, renderStatic)
-        activeStroke?.let {
+        if (!frontVisible || !canvas.isHardwareAccelerated) activeStroke?.let {
             val saved = canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
             drawSingleStroke(canvas, it, predictedPoint)

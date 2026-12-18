@@ -408,13 +408,21 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onSelectTool(tool: ToolType) = selectTool(tool)
 
+    internal var frontInk: com.mathboard.nativeapp.canvas.InkRendererAdapter? = null
     override fun onStart() {
         super.onStart()
         workspace.resume()
+        if (frontInk == null) {
+            frontInk = runCatching { com.mathboard.nativeapp.canvas.FrontInk(rootFrame) }.getOrNull()
+        }
+        if (!canvasView.readOnlyReferenceMode) canvasView.inkRenderer = frontInk
         uiState.desk.start()
     }
 
     override fun onStop() {
+        canvasView.inkRenderer = null
+        frontInk?.release()
+        frontInk = null
         if (!flushWrites()) android.util.Log.w("NotebookWrites", "Save still pending after 3 seconds")
         uiState.desk.stop()
         super.onStop()

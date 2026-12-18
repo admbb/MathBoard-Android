@@ -82,6 +82,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     // 240Hz S Pen motion prediction (Zero WebView on main handwriting canvas)
+    implementation("androidx.graphics:graphics-core:1.0.4")
     implementation("androidx.input:input-motionprediction:1.0.0")
 
     // WebViewAssetLoader for 100% offline bundled GeoGebra 2D/3D/Graphing/Classic engine
