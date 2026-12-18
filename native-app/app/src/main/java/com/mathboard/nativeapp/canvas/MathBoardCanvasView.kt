@@ -145,6 +145,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var eraserChanged = false
     private var activeStroke: InkStroke? = null
     private var activeStrokeSnapped: Boolean = false
+    private var preSnapStroke: InkStroke? = null
     private var holdAnchorX: Float = 0f
     private var holdAnchorY: Float = 0f
     private val holdSnapRunnable = Runnable {
@@ -153,6 +154,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (st.tool != ToolType.PEN && st.tool != ToolType.PENCIL) return@Runnable
         val recognized = SmartShapeRecognizer.recognize(st.points) ?: return@Runnable
         if (recognized.points.any { !onPaper(it.x,it.y) }) return@Runnable
+        preSnapStroke = st.copy(points = st.points.toMutableList())
         st.points.clear()
         st.points.addAll(recognized.points)
         activeStrokeSnapped = true
@@ -225,6 +227,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         outsideDown = false
         activeStroke = null
         activeStrokeSnapped = false
+        preSnapStroke = null
         predictedPoint = null
         strokeEndedAtEdge = false
         isPanning = false
@@ -918,6 +921,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     points = mutableListOf(wp)
                 )
                 activeStrokeSnapped = false
+                preSnapStroke = null
                 holdAnchorX = event.x
                 holdAnchorY = event.y
                 removeCallbacks(holdSnapRunnable)
@@ -985,6 +989,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 var stroke = activeStroke
                 val wasSnapped = activeStrokeSnapped
+                val originalStroke = preSnapStroke
+                preSnapStroke = null
                 activeStroke = null
                 activeStrokeSnapped = false
                 predictedPoint = null
@@ -1000,6 +1006,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     }
                     val page = doc.currentPage()
                     pushUndoSnapshot(page)
+                    if (wasSnapped && originalStroke != null) {
+                        page.strokes.add(originalStroke)
+                        pushUndoSnapshot(page)
+                        page.strokes.removeAt(page.strokes.lastIndex)
+                    }
                     page.strokes.add(stroke)
                     notifyHistoryAndSave()
                 }
@@ -1010,6 +1021,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 removeCallbacks(holdSnapRunnable)
                 activeStroke = null
                 activeStrokeSnapped = false
+                preSnapStroke = null
                 predictedPoint = null
                 isSideButtonErasing = false
                 erasingNow = false
