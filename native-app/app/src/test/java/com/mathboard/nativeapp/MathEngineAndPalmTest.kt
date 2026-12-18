@@ -19,6 +19,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MathEngineAndPalmTest {
+    @Test fun rejectsUnsupportedCharacters() {
+        assertTrue(runCatching { MathExpressionEngine.parse("2=x") }.exceptionOrNull() is IllegalArgumentException)
+    }
 
     @Test
     fun parseAndEvaluateWithImplicitMultiplication() {

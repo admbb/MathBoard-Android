@@ -13,6 +13,7 @@ class GraphCalculationTest {
     }
 
     @Test fun rangeChecks() {
+        assertTrue(runCatching { GraphCalculation.bounds(listOf("1")) }.exceptionOrNull() is IllegalArgumentException)
         for (invalid in listOf("NaN", "3", "a", "Infinity", "-1E100")) {
             assertTrue(runCatching { GraphCalculation.bounds(listOf(invalid, "2", "-5", "5")) }.isFailure)
         }

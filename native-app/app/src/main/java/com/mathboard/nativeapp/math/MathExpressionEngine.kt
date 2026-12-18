@@ -314,7 +314,8 @@ object MathExpressionEngine {
                     raw.add(c.toString())
                     i++
                 }
-                else -> i++
+                c.isWhitespace() -> i++
+                else -> throw IllegalArgumentException("公式包含不支持的符号：$c")
             }
         }
         // Insert implicit multiplication: 2x -> 2*x, 2(x+1) -> 2*(x+1), xsin(x) -> x*sin(x), )( -> )*(

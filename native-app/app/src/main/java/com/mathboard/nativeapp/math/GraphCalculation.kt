@@ -35,6 +35,7 @@ internal object GraphCalculation {
         .round(MathContext(10)).stripTrailingZeros().toPlainString()
 
     fun bounds(inputs: List<String>): List<Double> {
+        require(inputs.size == 4) { "请输入四个坐标范围" }
         val bounds = inputs.map { raw ->
             requireNotNull(raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() && kotlin.math.abs(it) <= 1e8 }) {
                 "坐标范围请输入 ±1 亿以内的数字"
