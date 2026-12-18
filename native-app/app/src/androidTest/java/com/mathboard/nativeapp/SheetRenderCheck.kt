@@ -127,7 +127,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
         val display = ctx.getSystemService(DisplayManager::class.java).createVirtualDisplay(
             "MathBoard UI test", 2120, 1280, 320, output.surface,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
-        val prefs = ctx.getSharedPreferences("canvas_tools", 0)
+        val prefs = com.mathboard.nativeapp.storage.SettingsRepository(ctx).tools
         val saved = prefs.getString("dock_edge", null)
         prefs.edit().putString("dock_edge", "BOTTOM").apply()
         try {
@@ -332,7 +332,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         }
                         val clip = runBlocking { SourcePage(uri,0).render(ctx.contentResolver,2048,NormalizedRegion(0f,0f,.5f,.25f),true,true) }
                         check(clip.width==1125 && clip.height==750 && clip.getPixel(0,0)==0)
-                        val ref = ctx.getSharedPreferences("references",0)
+                        val ref = com.mathboard.nativeapp.storage.PreferenceStores.ordinary(ctx).section("references")
                         val old = ref.getString("pdf",null)
                         val folder = ref.getBoolean("folder",false)
                         val treeOld = ref.getString("tree",null)

@@ -1,7 +1,7 @@
 package com.mathboard.nativeapp.network
 
 import android.content.Context
-import android.content.SharedPreferences
+import com.mathboard.nativeapp.storage.PreferenceBank
 import android.graphics.Bitmap
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 class OnlineOcrClient(context: Context) {
 
     private val appContext: Context = context.applicationContext
-    private val prefs: SharedPreferences? by lazy { runCatching { SecurePreferences.open(appContext, "mathboard_native_ocr_keystore") }.getOrNull() }
+    private val prefs: PreferenceBank.Section? by lazy { runCatching { SecureCredentialStore.open(appContext).section("cloud") }.getOrNull() }
     val secureStorageAvailable: Boolean get() = prefs != null
     private val revision = androidx.compose.runtime.mutableIntStateOf(0)
     private val httpClient: OkHttpClient = OkHttpClient.Builder()

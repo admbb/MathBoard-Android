@@ -5,11 +5,13 @@ import android.net.Uri
 
 /** Keep the existing keys and persisted SAF grants across upgrades. */
 internal class SettingsRepository(context: Context) {
-    val sync = context.getSharedPreferences("mathboard_lan_sync", Context.MODE_PRIVATE)
-    val general = context.getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
-    val tools = context.getSharedPreferences("canvas_tools", Context.MODE_PRIVATE)
-    val windows = context.getSharedPreferences("mathboard_window_layouts_v1", Context.MODE_PRIVATE)
-    private val teaching = context.getSharedPreferences("assistant_teaching", Context.MODE_PRIVATE)
+    private val bank = PreferenceStores.ordinary(context)
+    val state get() = bank.state
+    val sync = bank.section("mathboard_lan_sync")
+    val general = bank.section("mathboard_prefs")
+    val tools = bank.section("canvas_tools")
+    val windows = bank.section("mathboard_window_layouts_v1")
+    private val teaching = bank.section("assistant_teaching")
 
     var stage: String?
         get() = teaching.getString("stage", null)
@@ -27,7 +29,7 @@ internal class SettingsRepository(context: Context) {
         get() = tools.getBoolean("quick_wheel_labels", true)
         set(value) { tools.edit().putBoolean("quick_wheel_labels", value).apply() }
 
-    private val references = context.getSharedPreferences("references", Context.MODE_PRIVATE)
+    private val references = bank.section("references")
 
     var folder: Boolean
         get() = references.getBoolean("folder", false)

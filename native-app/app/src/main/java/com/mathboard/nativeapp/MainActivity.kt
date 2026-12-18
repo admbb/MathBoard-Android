@@ -203,6 +203,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
+        lifecycleScope.launch(Dispatchers.IO) {
+            PreferenceStores.ordinary(applicationContext)
+            runCatching { com.mathboard.nativeapp.network.SecureCredentialStore.open(applicationContext) }
+        }
         NativeMathRenderer.initFonts(this)
 
         repository = NotebookRepository(applicationContext)

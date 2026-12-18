@@ -69,7 +69,7 @@ class OrcaLanRpcClient(context: Context) {
         val scope: String = ""
     )
 
-    private val prefs = runCatching { SecurePreferences.orca(context.applicationContext, PREFS_NAME) }.getOrNull()
+    private val prefs = runCatching { SecureCredentialStore.open(context).section("orca") }.getOrNull()
     val secureStorageAvailable get() = prefs != null
     private val wsHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
@@ -837,7 +837,6 @@ class OrcaLanRpcClient(context: Context) {
             }
         }
 
-        private const val PREFS_NAME = "mathboard_orca_lan_v1"
 
         private val CLIENT_CAPABILITIES = listOf(
             "agent-session.structured.v1",
