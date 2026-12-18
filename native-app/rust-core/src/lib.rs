@@ -204,6 +204,9 @@ pub fn hit_test_polyline(pts: &[f32], ex: f32, ey: f32, radius: f32) -> bool {
 // ============================================================================
 
 fn convert_latex_expr(src: &str) -> Result<String, String> {
+    if src.len() > 8192 || src.matches('{').count() > 128 {
+        return Err("LaTeX input too complex".into());
+    }
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0usize;
 
@@ -964,12 +967,28 @@ pub fn solve_roots_str(raw: &str) -> Result<Vec<f64>, String> {
 // 4. Exported JNI Entry Points for com.mathboard.nativeapp.rust.RustMathCore
 // ============================================================================
 
+fn ffi_guard<T>(fallback: impl FnOnce() -> T, work: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| fallback())
+}
+
+unsafe fn empty_float_array(env: *mut JNIEnv) -> jfloatArray {
+    if env.is_null() { return std::ptr::null_mut(); }
+    ((**env).NewFloatArray)(env, 0)
+}
+
+unsafe fn empty_double_array(env: *mut JNIEnv) -> jdoubleArray {
+    if env.is_null() { return std::ptr::null_mut(); }
+    ((**env).NewDoubleArray)(env, 0)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeEngineInfo(
     env: *mut JNIEnv,
     _cls: jclass,
 ) -> jstring {
-    rust_to_jstring(env, "Rust 3.1 · ARM64")
+    ffi_guard(|| rust_to_jstring(env, ""), || {
+        rust_to_jstring(env, "Rust 3.1 · ARM64")
+    })
 }
 
 #[no_mangle]
@@ -979,24 +998,26 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeSm
     points: jfloatArray,
     auto_straighten: jboolean,
 ) -> jfloatArray {
-    if env.is_null() || points.is_null() {
-        return std::ptr::null_mut();
-    }
-    let funcs = &**env;
-    let len = (funcs.GetArrayLength)(env, points) as usize;
-    let ptr = (funcs.GetFloatArrayElements)(env, points, std::ptr::null_mut());
-    if ptr.is_null() {
-        return std::ptr::null_mut();
-    }
-    let slice = std::slice::from_raw_parts(ptr, len);
-    let smoothed = smooth_stroke_points(slice, auto_straighten != 0);
-    (funcs.ReleaseFloatArrayElements)(env, points, ptr, 2); // JNI_ABORT
+    ffi_guard(|| empty_float_array(env), || {
+        if env.is_null() || points.is_null() {
+            return std::ptr::null_mut();
+        }
+        let funcs = &**env;
+        let len = (funcs.GetArrayLength)(env, points) as usize;
+        let ptr = (funcs.GetFloatArrayElements)(env, points, std::ptr::null_mut());
+        if ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let slice = std::slice::from_raw_parts(ptr, len);
+        let smoothed = smooth_stroke_points(slice, auto_straighten != 0);
+        (funcs.ReleaseFloatArrayElements)(env, points, ptr, 2); // JNI_ABORT
 
-    let out_arr = (funcs.NewFloatArray)(env, smoothed.len() as jsize);
-    if !out_arr.is_null() && !smoothed.is_empty() {
-        (funcs.SetFloatArrayRegion)(env, out_arr, 0, smoothed.len() as jsize, smoothed.as_ptr());
-    }
-    out_arr
+        let out_arr = (funcs.NewFloatArray)(env, smoothed.len() as jsize);
+        if !out_arr.is_null() && !smoothed.is_empty() {
+            (funcs.SetFloatArrayRegion)(env, out_arr, 0, smoothed.len() as jsize, smoothed.as_ptr());
+        }
+        out_arr
+    })
 }
 
 #[no_mangle]
@@ -1008,23 +1029,25 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeHi
     ey: jfloat,
     radius: jfloat,
 ) -> jboolean {
-    if env.is_null() || xy_points.is_null() {
-        return 0;
-    }
-    let funcs = &**env;
-    let len = (funcs.GetArrayLength)(env, xy_points) as usize;
-    let ptr = (funcs.GetFloatArrayElements)(env, xy_points, std::ptr::null_mut());
-    if ptr.is_null() {
-        return 0;
-    }
-    let slice = std::slice::from_raw_parts(ptr, len);
-    let hit = hit_test_polyline(slice, ex, ey, radius);
-    (funcs.ReleaseFloatArrayElements)(env, xy_points, ptr, 2);
-    if hit {
-        1
-    } else {
-        0
-    }
+    ffi_guard(|| 0, || {
+        if env.is_null() || xy_points.is_null() {
+            return 0;
+        }
+        let funcs = &**env;
+        let len = (funcs.GetArrayLength)(env, xy_points) as usize;
+        let ptr = (funcs.GetFloatArrayElements)(env, xy_points, std::ptr::null_mut());
+        if ptr.is_null() {
+            return 0;
+        }
+        let slice = std::slice::from_raw_parts(ptr, len);
+        let hit = hit_test_polyline(slice, ex, ey, radius);
+        (funcs.ReleaseFloatArrayElements)(env, xy_points, ptr, 2);
+        if hit {
+            1
+        } else {
+            0
+        }
+    })
 }
 
 #[no_mangle]
@@ -1033,11 +1056,13 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeLa
     _cls: jclass,
     latex: jstring,
 ) -> jstring {
-    let raw = jstring_to_rust(env, latex);
-    match latex_to_geogebra_commands(&raw) {
-        Ok(cmds) => rust_to_jstring(env, &cmds.join("\n")),
-        Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
-    }
+    ffi_guard(|| rust_to_jstring(env, ""), || {
+        let raw = jstring_to_rust(env, latex);
+        match latex_to_geogebra_commands(&raw) {
+            Ok(cmds) => rust_to_jstring(env, &cmds.join("\n")),
+            Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
+        }
+    })
 }
 
 #[no_mangle]
@@ -1049,9 +1074,11 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeCa
     a: jdouble,
     b: jdouble,
 ) -> jstring {
-    let raw = jstring_to_rust(env, expr);
-    let result = calculate(&raw, op, a, b).unwrap_or_else(|err| format!("ERR:{err}"));
-    rust_to_jstring(env, &result)
+    ffi_guard(|| rust_to_jstring(env, ""), || {
+        let raw = jstring_to_rust(env, expr);
+        let result = calculate(&raw, op, a, b).unwrap_or_else(|err| format!("ERR:{err}"));
+        rust_to_jstring(env, &result)
+    })
 }
 
 #[no_mangle]
@@ -1060,14 +1087,16 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeDe
     _cls: jclass,
     expr: jstring,
 ) -> jstring {
-    let raw = jstring_to_rust(env, expr);
-    match parse_math(&raw) {
-        Ok(ast) => {
-            let d = simplify_math(&diff_raw(&ast, "x"));
-            rust_to_jstring(env, &format_expr(&d))
+    ffi_guard(|| rust_to_jstring(env, ""), || {
+        let raw = jstring_to_rust(env, expr);
+        match parse_math(&raw) {
+            Ok(ast) => {
+                let d = simplify_math(&diff_raw(&ast, "x"));
+                rust_to_jstring(env, &format_expr(&d))
+            }
+            Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
         }
-        Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
-    }
+    })
 }
 
 #[no_mangle]
@@ -1078,11 +1107,13 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeDe
     a: jdouble,
     b: jdouble,
 ) -> jdouble {
-    let raw = jstring_to_rust(env, expr);
-    match parse_math(&raw) {
-        Ok(ast) => integrate(&ast, a, b),
-        Err(_) => f64::NAN,
-    }
+    ffi_guard(|| f64::NAN, || {
+        let raw = jstring_to_rust(env, expr);
+        match parse_math(&raw) {
+            Ok(ast) => integrate(&ast, a, b),
+            Err(_) => f64::NAN,
+        }
+    })
 }
 
 #[no_mangle]
@@ -1091,18 +1122,20 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeSo
     _cls: jclass,
     equation: jstring,
 ) -> jstring {
-    let raw = jstring_to_rust(env, equation);
-    match solve_roots_str(&raw) {
-        Ok(roots) => {
-            let joined = roots
-                .into_iter()
-                .map(format_num)
-                .collect::<Vec<_>>()
-                .join(", ");
-            rust_to_jstring(env, &joined)
+    ffi_guard(|| rust_to_jstring(env, ""), || {
+        let raw = jstring_to_rust(env, equation);
+        match solve_roots_str(&raw) {
+            Ok(roots) => {
+                let joined = roots
+                    .into_iter()
+                    .map(format_num)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                rust_to_jstring(env, &joined)
+            }
+            Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
         }
-        Err(e) => rust_to_jstring(env, &format!("ERR:{}", e)),
-    }
+    })
 }
 
 #[no_mangle]
@@ -1114,26 +1147,28 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeSa
     x_max: jdouble,
     samples: jint,
 ) -> jdoubleArray {
-    if env.is_null() || !(2..=16385).contains(&samples) {
-        return std::ptr::null_mut();
-    }
-    let funcs = &**env;
-    let raw = jstring_to_rust(env, expr);
-    let ast = match parse_math(&raw) {
-        Ok(a) => a,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let n = samples as usize;
-    let mut ys = Vec::with_capacity(n);
-    for i in 0..n {
-        let x = x_min + (x_max - x_min) * (i as f64) / ((n - 1) as f64);
-        ys.push(eval_math(&ast, x));
-    }
-    let out_arr = (funcs.NewDoubleArray)(env, n as jsize);
-    if !out_arr.is_null() {
-        (funcs.SetDoubleArrayRegion)(env, out_arr, 0, n as jsize, ys.as_ptr());
-    }
-    out_arr
+    ffi_guard(|| empty_double_array(env), || {
+        if env.is_null() || !(2..=16385).contains(&samples) {
+            return std::ptr::null_mut();
+        }
+        let funcs = &**env;
+        let raw = jstring_to_rust(env, expr);
+        let ast = match parse_math(&raw) {
+            Ok(a) => a,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let n = samples as usize;
+        let mut ys = Vec::with_capacity(n);
+        for i in 0..n {
+            let x = x_min + (x_max - x_min) * (i as f64) / ((n - 1) as f64);
+            ys.push(eval_math(&ast, x));
+        }
+        let out_arr = (funcs.NewDoubleArray)(env, n as jsize);
+        if !out_arr.is_null() {
+            (funcs.SetDoubleArrayRegion)(env, out_arr, 0, n as jsize, ys.as_ptr());
+        }
+        out_arr
+    })
 }
 
 // ============================================================================
@@ -1143,6 +1178,17 @@ pub unsafe extern "C" fn Java_com_mathboard_nativeapp_rust_RustMathCore_nativeSa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panic_and_input_limits() {
+        assert_eq!(ffi_guard(|| 42, || panic!("guard")), 42);
+        assert!(parse_math(&"(".repeat(50000)).is_err());
+        assert!(parse_math(&"1+".repeat(20000)).is_err());
+        assert!(convert_latex_expr(&"{".repeat(2000)).is_err());
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!eval_math(&parse_math("x+1").unwrap(), bad).is_finite());
+        }
+    }
 
     #[test]
     fn test_smooth_and_auto_straighten() {

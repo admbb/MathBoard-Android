@@ -37,7 +37,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
         style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.parseColor("#94A3B8")
     }
     for (im in page.images) {
-        val bmp = decodeCachedBitmap("img_${im.id}", im.imageBase64)
+        val bmp = decodeCachedBitmap("img_${im.id}_${im.imageBase64.hashCode()}", im.imageBase64)
         val rect = RectF(im.x, im.y, im.x + im.width, im.y + im.height)
         if (bmp != null) canvas.drawBitmap(bmp, null, rect, null)
         canvas.drawRect(rect, cardBorder)
@@ -140,7 +140,7 @@ private fun drawVideoCard(canvas: Canvas, v: VideoCard, theme: PaperTheme) {
     canvas.drawRoundRect(rect, 14f, 14f, border)
 
     val thumbRect = RectF(v.x + 12f, v.y + 12f, v.x + v.width - 12f, v.y + v.height - 76f)
-    val bmp = decodeCachedBitmap("vid_${v.id}", v.coverBase64)
+    val bmp = decodeCachedBitmap("vid_${v.id}_${v.coverBase64.hashCode()}", v.coverBase64)
     if (bmp != null) {
         canvas.drawBitmap(bmp, null, thumbRect, null)
     } else {

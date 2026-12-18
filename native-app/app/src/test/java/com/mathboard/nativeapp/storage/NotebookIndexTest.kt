@@ -30,7 +30,7 @@ class NotebookIndexTest {
         val docs = List(12) { NotebookDoc(title="book-$it") }
         for (doc in docs) temp.root.resolve(doc.id+".json").writeText(NotebookJson.toJson(doc).toString())
         index.list()
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
         try {
             val tasks = docs.map { doc ->
                 pool.submit {

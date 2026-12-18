@@ -69,8 +69,11 @@ class OrcaLanRpcClient(context: Context) {
         val scope: String = ""
     )
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = runCatching { SecurePreferences.orca(context.applicationContext, PREFS_NAME) }.getOrNull()
+    val secureStorageAvailable get() = prefs != null
     private val wsHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket stays open
         .pingInterval(20, TimeUnit.SECONDS)
@@ -109,7 +112,9 @@ class OrcaLanRpcClient(context: Context) {
             }.isSuccess
         }
 
-    fun getConfig(): LanConfig = LanConfig(
+    fun getConfig(): LanConfig {
+        val prefs = prefs ?: return LanConfig()
+        return LanConfig(
         host = prefs.getString("host", "").orEmpty(),
         port = prefs.getInt("port", 6768).coerceIn(1, 65535),
         deviceToken = prefs.getString("device_token", "").orEmpty(),
@@ -118,7 +123,10 @@ class OrcaLanRpcClient(context: Context) {
         preferredWorktree = prefs.getString("preferred_worktree", "").orEmpty()
     )
 
+    }
+
     fun saveConfig(config: LanConfig) {
+        val prefs = checkNotNull(prefs) { "无法打开安全存储" }
         require(config.isConfigured)
         if (config == getConfig()) return
         resetSession()
@@ -513,6 +521,11 @@ class OrcaLanRpcClient(context: Context) {
             v2Session?.openText(frameB64) ?: decryptFrame(frameB64, legacySharedKey)
 
         val request = Request.Builder().url(cfg.wsUrl).build()
+        require(request.url.host.equals(cfg.host.trim().removeSurrounding("[", "]"), true) &&
+            request.url.port == cfg.port && request.url.username.isEmpty() && request.url.password.isEmpty()) { "主机地址无效" }
+        require(android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(request.url.host)) {
+            "该地址未获局域网直连授权，请使用已配置的内网主机或 .local / .ts.net 地址"
+        }
         val ws = wsHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 // Always initiate Orca Mobile E2EE v2 (avoids "使用旧版加密" warning on desktop Orca)

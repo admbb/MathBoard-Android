@@ -14,8 +14,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:resizeableActivity="true"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MathBoardNative"
-        android:usesCleartextTraffic="true">
+        android:theme="@style/Theme.MathBoardNative">
 
         <meta-data
             android:name="com.samsung.android.keepalive.density"

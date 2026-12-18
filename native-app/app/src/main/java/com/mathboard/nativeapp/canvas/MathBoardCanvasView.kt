@@ -258,6 +258,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
+        staticPage.dirty()
         resetContact()
         doc = document
         pdfBgBitmap = pdfBitmap
@@ -273,6 +274,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun updatePdfBackground(pdfBitmap: Bitmap?) {
+        staticPage.dirty()
         pdfBgBitmap = pdfBitmap
         invalidate()
     }
@@ -320,6 +322,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun scaleSelection(factor: Float) {
+        staticPage.dirty()
         if (readOnlyReferenceMode) return
         if (!hasSelection() || !factor.isFinite() || factor <= 0f) return
         val page = viewPage()
@@ -599,6 +602,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     internal fun historyGgbKeys() = (undoStack + redoStack).flatMap { it.geogebras }.map { it.ggbFileName }.toSet()
 
     internal fun invalidatePeerHistory() {
+        staticPage.dirty()
         undoStack.clear()
         redoStack.clear()
         clearSelection()
@@ -1506,6 +1510,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun moveSelectionBy(requestX: Float, requestY: Float) {
+        staticPage.dirty()
         val (dx, dy) = selectionDelta(requestX, requestY)
         if (dx == 0f && dy == 0f) return
         val page = viewPage()
@@ -1834,6 +1839,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     pushUndoSnapshot(page)
                     eraserChanged = true
                 }
+                staticPage.dirty()
                 iterator.remove()
                 pieces.forEach(iterator::add)
             }
@@ -1850,9 +1856,56 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun notifyHistoryAndSave() {
+        staticPage.dirty()
         listener?.onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
         listener?.onDocumentMutated()
         invalidate()
+    }
+
+    private val staticPage = StaticPageCache()
+    private val renderStatic: (Canvas) -> Unit = ::drawCommitted
+    private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val lassoLoop = Path()
+    private val hFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff0b57d0.toInt() }
+    private val hStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE }
+
+    internal fun invalidatePageContent() {
+        staticPage.dirty()
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        staticPage.release()
+        super.onDetachedFromWindow()
+    }
+
+    private fun drawCommitted(canvas: Canvas) {
+        val theme = doc.paperTheme
+        val page = viewPage()
+        if (doc.mode == CanvasMode.A4_PAGED) {
+            canvas.drawRoundRect(10f, 14f, A4_WIDTH + 10f, A4_HEIGHT + 14f, 8f, 8f, shadowPaint)
+            renderPageToCanvas(canvas, page, theme, pdfBgBitmap, drawA4Bounds = true)
+        } else {
+            renderAllContent(canvas, page, theme)
+        }
+
+        if (page.geogebras.isNotEmpty()) {
+            canvas.save()
+            if (pageBoundary != null) canvas.clipRect(pageRect)
+            val p = badgePaint
+            for (card in page.geogebras) {
+                val r = openRect(card)
+                val scale = cardScale(card)
+                p.color = 0xffe2ebff.toInt()
+                canvas.drawRoundRect(r,22f*scale,22f*scale,p)
+                p.color = 0xff2452a1.toInt()
+                p.textSize = 19f * scale
+                canvas.drawText("打开 GeoGebra ↗",r.left+14*scale,r.top+29*scale,p)
+            }
+            canvas.restore()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -1865,34 +1918,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
         canvas.translate(offsetX, offsetY)
         canvas.scale(zoom, zoom)
 
-        val page = viewPage()
-        if (doc.mode == CanvasMode.A4_PAGED) {
-            canvas.drawRoundRect(RectF(10f, 14f, A4_WIDTH + 10f, A4_HEIGHT + 14f), 8f, 8f, shadowPaint)
-            renderPageToCanvas(canvas, page, theme, pdfBgBitmap, drawA4Bounds = true)
-        } else {
-            renderInfiniteGrid(canvas, theme)
-            renderAllContent(canvas, page, theme)
-        }
-
-        if (page.geogebras.isNotEmpty()) {
-            canvas.save()
-            if (pageBoundary != null) canvas.clipRect(pageRect)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            for (card in page.geogebras) {
-                val r = openRect(card)
-                val scale = cardScale(card)
-                p.color = 0xffe2ebff.toInt()
-                canvas.drawRoundRect(r,22f*scale,22f*scale,p)
-                p.color = 0xff2452a1.toInt()
-                p.textSize = 19f * scale
-                canvas.drawText("打开 GeoGebra ↗",r.left+14*scale,r.top+29*scale,p)
-            }
-            canvas.restore()
-        }
+        if (doc.mode != CanvasMode.A4_PAGED) renderInfiniteGrid(canvas, theme)
+        staticPage.draw(canvas, viewPage(), doc, pdfBgBitmap, renderStatic)
         activeStroke?.let {
             val saved = canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
-            drawSingleStroke(canvas, it, predictedPoint)
+            drawSingleStroke(canvas, it, predictedPoint, activePaint)
             canvas.restoreToCount(saved)
         }
 
@@ -1900,7 +1931,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (lassoPathPoints.size >= 2) {
             val a = lassoPathPoints.first()
             val b = lassoPathPoints.last()
-            val lp = Path().apply {
+            val lp = lassoLoop.apply {
+                rewind()
                 if (lassoMode == LassoMode.RECTANGLE) {
                     addRect(min(a.x,b.x),min(a.y,b.y),max(a.x,b.x),max(a.y,b.y),Path.Direction.CW)
                 } else {
@@ -1919,8 +1951,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             canvas.drawRoundRect(b, 12f, 12f, selBoxFill)
             canvas.drawRoundRect(b, 12f, 12f, lassoPaint)
             val handleR = max(11f, 13f / zoom)
-            val hFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B57D0"); style = Paint.Style.FILL }
-            val hStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = max(2.5f, 3f / zoom) }
+            hStroke.strokeWidth = max(2.5f, 3f / zoom)
             if (!readOnlyReferenceMode) {
                 fun corner(x: Float, y: Float) {
                     canvas.drawCircle(x, y, handleR, hFill)
@@ -1956,7 +1987,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun renderInfiniteGrid(canvas: Canvas, theme: PaperTheme) {
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.ruleColor; strokeWidth = 1f / zoom }
+        gridPaint.apply { color = theme.ruleColor; strokeWidth = 1f / zoom }
         val step = 64f
         val left = ((-offsetX) / zoom / step).toInt() * step - step
         val top = ((-offsetY) / zoom / step).toInt() * step - step
@@ -2054,11 +2085,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
             BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         }
 
-        internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?) {
+        internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, brush: Paint = Paint()) {
             val pts = stroke.points
             if (pts.isEmpty()) return
 
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val paint = brush.apply {
+                reset()
+                isAntiAlias = true
                 color = stroke.color
                 alpha = stroke.alpha
                 style = Paint.Style.STROKE

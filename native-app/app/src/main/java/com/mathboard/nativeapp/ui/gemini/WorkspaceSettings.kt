@@ -372,7 +372,10 @@ internal fun SettingsSheet(
                                 }
                             }
                         }) { Text(if (lanTesting) "连接中…" else "测试并获取列表") }
-                        Button(enabled = cfg.isConfigured && !lanTesting, onClick = {
+                        if (!orcaLanClient.secureStorageAvailable) {
+                            Text("无法打开安全存储。请解锁设备并重启应用，配对信息不会以明文保存。", color = MaterialTheme.colorScheme.error)
+                        }
+                        Button(enabled = orcaLanClient.secureStorageAvailable && cfg.isConfigured && !lanTesting, onClick = {
                             orcaLanClient.saveConfig(cfg)
                             ocrClient.setActiveProvider("orca_lan")
                             state.activeSheet = null

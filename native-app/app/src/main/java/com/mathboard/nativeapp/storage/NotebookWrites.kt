@@ -26,12 +26,13 @@ internal class NotebookWrites(
     private val deleted = ConcurrentHashMap.newKeySet<String>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
     private val revision = AtomicLong()
-    // One FIFO across Activity recreation. Only queued work captures a repository.
-    private object DiskQueue {
+    private class DiskQueue {
         private val tasks = Channel<() -> Unit>(Channel.UNLIMITED)
         private val worker = CoroutineScope(Dispatchers.IO).launch {
             for (task in tasks) task()
         }
+
+        fun close() { tasks.close() }
 
         fun enqueue(task: () -> Unit) {
             check(worker.isActive)
@@ -39,6 +40,7 @@ internal class NotebookWrites(
         }
     }
 
+    private val diskQueue = DiskQueue()
     private var tail: CompletableDeferred<Unit>? = null
 
     fun beginSession(repository: NotebookRepository, id: String) {
@@ -60,7 +62,7 @@ internal class NotebookWrites(
     private fun submit(work: ()->Unit) {
         val done = CompletableDeferred<Unit>()
         tail = done
-        DiskQueue.enqueue {
+        diskQueue.enqueue {
             try { work() } catch (e: Exception) {
                 post { error(e.message ?: "笔记保存失败") }
             } finally {
@@ -102,6 +104,12 @@ internal class NotebookWrites(
         latest.remove(id)
         failed.remove(id)
         submit { remove(id) }
+    }
+
+    // A closed channel still drains buffered saves. Do not wait twice after an onStop timeout.
+    fun close() {
+        if (dirty.isNotEmpty() || failed.isNotEmpty()) flush()
+        diskQueue.close()
     }
 
     /** True means the queue drained, including attempts that reported a save error.

@@ -1,0 +1,3 @@
+
+native-app/gradlew text eol=lf
+native-app/rust-core/*.sh text eol=lf

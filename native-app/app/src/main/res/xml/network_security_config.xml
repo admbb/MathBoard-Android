@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Allow direct LAN/Tailscale ws:// connections to Orca (protected by NaCl Box E2EE); all cloud endpoints remain HTTPS. -->
-    <base-config cleartextTrafficPermitted="true">
-        <trust-anchors>
-            <certificates src="system" />
-        </trust-anchors>
-    </base-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Exact classroom IP plus local discovery and private tailnet names. No IP wildcards. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>localhost</domain>
+        <domain>127.0.0.1</domain>
+        <domain>192.168.100.82</domain>
+        <domain includeSubdomains="true">local</domain>
+        <domain includeSubdomains="true">ts.net</domain>
+    </domain-config>
 </network-security-config>

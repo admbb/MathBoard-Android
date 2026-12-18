@@ -657,6 +657,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onDestroy() {
+        writes.close()
         uiState.desk.stop()
         super.onDestroy()
     }
@@ -1617,6 +1618,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     // =========================================================================
 
     override fun onDocumentMutated() {
+        canvasView.invalidatePageContent()
         uiState.compare?.let {
             val peer = paneBoard(1-it.active.ordinal)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()

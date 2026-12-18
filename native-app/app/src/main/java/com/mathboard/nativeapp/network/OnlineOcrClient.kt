@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.util.Base64
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -27,7 +25,7 @@ import java.util.concurrent.TimeUnit
 class OnlineOcrClient(context: Context) {
 
     private val appContext: Context = context.applicationContext
-    private val prefs: SharedPreferences? by lazy { runCatching { createSecurePrefs(appContext) }.getOrNull() }
+    private val prefs: SharedPreferences? by lazy { runCatching { SecurePreferences.open(appContext, "mathboard_native_ocr_keystore") }.getOrNull() }
     val secureStorageAvailable: Boolean get() = prefs != null
     private val revision = androidx.compose.runtime.mutableIntStateOf(0)
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -158,18 +156,6 @@ class OnlineOcrClient(context: Context) {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val SYSTEM_PROMPT = "Transcribe only mathematical formulas into clean standard LaTeX without markdown fences or explanations."
         private const val USER_PROMPT = "Output only the LaTeX formula."
-
-        private fun createSecurePrefs(context: Context): SharedPreferences {
-            val name = "mathboard_native_ocr_keystore"
-            val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-            return EncryptedSharedPreferences.create(
-                context,
-                name,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        }
 
         fun validateHttpsPublicUrl(raw: String): okhttp3.HttpUrl {
             val u = raw.trim().toHttpUrlOrNull() ?: throw IllegalArgumentException("API 地址无效")
