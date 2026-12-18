@@ -2,6 +2,7 @@ package com.mathboard.nativeapp.storage
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
@@ -39,6 +40,7 @@ class NotebookRepository(private val context: Context) {
         val docs = files.mapNotNull { runCatching { NotebookJson.fromJson(JSONObject(it.readText())) }.getOrNull() }
             .sortedByDescending { it.updatedAt }
         return if (docs.isEmpty()) {
+            check(files.isEmpty()) { "笔记文件无法读取，原文件已保留，请从备份恢复" }
             val initial = NotebookDoc()
             save(initial)
             listOf(initial)
@@ -47,14 +49,36 @@ class NotebookRepository(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun save(doc: NotebookDoc) {
         doc.updatedAt = System.currentTimeMillis()
         val target = File(dir, "${doc.id}.json")
-        val tmp = File(dir, "${doc.id}.json.tmp")
-        tmp.writeText(NotebookJson.toJson(doc).toString())
-        if (!tmp.renameTo(target)) {
-            target.writeText(tmp.readText())
-            tmp.delete()
+        val payload = NotebookJson.toJson(doc).toString().toByteArray(Charsets.UTF_8)
+        if (target.isFile) {
+            // Never replace the last good backup with a damaged primary file.
+            check(runCatching { NotebookJson.fromJson(JSONObject(target.readText())) }.isSuccess) {
+                "笔记原文件损坏，已保留文件及备份，请先恢复"
+            }
+            val backup = AtomicFile(File(dir, "${doc.id}.previous"))
+            val stream = backup.startWrite()
+            try {
+                target.inputStream().use { it.copyTo(stream) }
+                stream.fd.sync()
+                backup.finishWrite(stream)
+            } catch (failure: Exception) {
+                backup.failWrite(stream)
+                throw failure
+            }
+        }
+        val atomic = AtomicFile(target)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(payload)
+            stream.fd.sync()
+            atomic.finishWrite(stream)
+        } catch (failure: Exception) {
+            atomic.failWrite(stream)
+            throw failure
         }
     }
 
