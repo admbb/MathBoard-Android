@@ -148,7 +148,7 @@ class GeoGebraSidebarController(
     fun loadCustomTemplate(tpl: CustomTemplate) {
         currentMode = tpl.mode
         onModeChanged(tpl.mode)
-        evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbBase64(${JSONObject.quote(tpl.b64)})")
+        evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(tpl.mode)}, ${JSONObject.quote(tpl.b64)})")
     }
 
     fun saveCustomTemplate(name: String) {

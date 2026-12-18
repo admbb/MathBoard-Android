@@ -156,6 +156,26 @@
     }
 
     window.MathBoardGeo = {
+      loadGgbWithMode: function (mode, b64) {
+        if (mode === currentMode && api) {
+          api.setBase64(b64);
+        } else {
+          mountGeoGebra(mode, b64);
+        }
+      },
+      exportGgbAndPreview: function (tag) {
+        if (!api) { notify("error", "GeoGebra 尚未加载完成"); return; }
+        const source = api;
+        const mode = currentMode;
+        try {
+          source.getBase64(function (b64) {
+            try {
+              const png = source.getPNGBase64(1.0, false, 150);
+              notify(tag, JSON.stringify({ mode: mode, b64: b64 || "", png: png || "" }));
+            } catch (e) { notify("error", "导出预览失败：" + (e.message || e)); }
+          });
+        } catch (e) { notify("error", "导出 .ggb 失败：" + (e.message || e)); }
+      },
       setMode: function (mode) {
         mountGeoGebra(mode, null);
       },
