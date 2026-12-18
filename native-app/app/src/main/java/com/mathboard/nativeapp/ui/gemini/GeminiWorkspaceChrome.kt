@@ -475,8 +475,11 @@ fun GeminiWorkspaceOverlay(
             }
             if (sideSheet && !isAiFullscreen && !state.focusMode && currentSheet != null) {
                 Surface(
-                    modifier = Modifier.align(Alignment.CenterEnd).statusBarsPadding().navigationBarsPadding()
-                        .imePadding().padding(top = 64.dp, bottom = 10.dp, end = 10.dp)
+                    modifier = Modifier.align(if (currentSheet == WorkspaceSheet.RENAME_DOC) Alignment.CenterStart else Alignment.CenterEnd)
+                        .statusBarsPadding().navigationBarsPadding()
+                        .imePadding().padding(top = 64.dp, bottom = 10.dp,
+                            start = if (currentSheet == WorkspaceSheet.RENAME_DOC) 10.dp else 0.dp,
+                            end = if (currentSheet == WorkspaceSheet.RENAME_DOC) 0.dp else 10.dp)
                         .fillMaxHeight().width(if (currentSheet == WorkspaceSheet.RUST_CALC) 520.dp else 420.dp)
                         .onGloballyPositioned { state.sideSheetBounds = it.boundsInRoot() },
                     shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp
