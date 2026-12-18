@@ -101,7 +101,12 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
             .offset { IntOffset((end - pagerWidth).coerceAtLeast(0f).roundToInt(), pagerY.coerceAtLeast(0f).roundToInt()) }
             .onSizeChanged { pagerSize = it })
 
-        val railHeight = (if (edge == DockEdge.RIGHT) pagerY - gap else h).coerceAtLeast(0f)
+        val wheelVisible = state.wheelExpanded && state.activeTool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER)
+        val railHeight = (when {
+            edge == DockEdge.RIGHT -> pagerY - gap
+            edge == DockEdge.LEFT && wheelVisible -> h - with(density) { 205.dp.toPx() }
+            else -> h
+        }).coerceAtLeast(0f)
         val slot = if (vertical) with(density) {
             // 44 dp for grip and insets, 3 dividers, 14 tool buttons. Scroll on smaller screens.
             ((railHeight.toDp() - 65.dp) / 14).coerceIn(32.dp, 40.dp)

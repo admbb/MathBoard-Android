@@ -92,6 +92,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                                 else if (tool != null) Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.padding(14.dp, 10.dp)) { GeminiTopBar(state, actions) }
                                     CanvasToolDock(state, actions)
+                                    BrushWheel(state, actions)
                                 } else RustCalcSheet(state, actions)
                             }
                         }
@@ -157,7 +158,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                             main { check(state.activeToolSettingsTarget == null) }
                             snapshot("before-$edge")
                             val (px, py) = when (edge) {
-                                "TOP" -> 721f to 178f
+                                "TOP" -> 700f to 70f
                                 "LEFT" -> 70f to 390f
                                 "RIGHT" -> 2050f to 375f
                                 else -> 721f to 1210f
@@ -175,7 +176,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         }
                         drag(467f, 1210f, 56f, 610f, "LEFT")
                         drag(70f, 172f, 1060f, 150f, "TOP")
-                        drag(467f, 178f, 2060f, 650f, "RIGHT")
+                        drag(447f, 70f, 2060f, 650f, "RIGHT")
                         drag(2050f, 172f, 1040f, 1230f, "BOTTOM")
                         main { state.activeToolSettingsTarget = null }
                         Thread.sleep(150)

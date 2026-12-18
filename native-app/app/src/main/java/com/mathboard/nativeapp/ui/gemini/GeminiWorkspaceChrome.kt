@@ -437,6 +437,7 @@ fun GeminiWorkspaceOverlay(
 
             if (!state.focusMode && !isAiFullscreen) {
                 CanvasToolDock(state, actions)
+                BrushWheel(state, actions)
             }
 
             androidx.compose.animation.AnimatedVisibility(

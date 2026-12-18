@@ -39,7 +39,7 @@ internal object ToolPresets {
 }
 
 @Composable
-internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, wheelSettings: Boolean = false) {
     val tool = state.activeTool
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -52,7 +52,7 @@ internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                 Segments(listOf("整笔", "局部"), state.eraserMode.ordinal) {
                     actions.onChangeEraserMode(EraserMode.entries[it])
                 }
-                SizeDots(ToolPresets.eraser, state.eraserRadius, actions::onChangeEraserRadius)
+                if (wheelSettings) SizeDots(ToolPresets.eraser, state.eraserRadius, actions::onChangeEraserRadius)
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .toggleable(state.eraserHighlighterOnly, role = Role.Switch, onValueChange = actions::onToggleEraserHighlighterOnly)
                     .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -70,7 +70,7 @@ internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                     ChoiceCycle("压感", listOf("轻", "中", "强"), listOf(.35f, .85f, 1f),
                         state.penPressureSensitivity, actions::onChangePenPressure)
                 }
-                SizeDots(ToolPresets.ink, state.activeWidth, actions::onChangeWidth)
+                if (wheelSettings) SizeDots(ToolPresets.ink, state.activeWidth, actions::onChangeWidth)
             }
             ToolType.PENCIL -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -83,7 +83,7 @@ internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                         actions.onTogglePencilTilt(!state.pencilTiltShading)
                     }
                 }
-                SizeDots(ToolPresets.pencil, state.activeWidth, actions::onChangeWidth)
+                if (wheelSettings) SizeDots(ToolPresets.pencil, state.activeWidth, actions::onChangeWidth)
             }
             ToolType.HIGHLIGHTER -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -95,7 +95,7 @@ internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                     ChoiceCycle("浓度", listOf("浅", "中", "深"), listOf(60, 92, 145),
                         state.highlighterAlpha, actions::onChangeHighlighterAlpha)
                 }
-                SizeDots(ToolPresets.marker, state.highlighterWidth, actions::onChangeHighlighterWidth)
+                if (wheelSettings) SizeDots(ToolPresets.marker, state.highlighterWidth, actions::onChangeHighlighterWidth)
             }
             ToolType.LASER -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -124,7 +124,7 @@ internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                 }
             }
         }
-        if (tool.isHandwriting || tool.isGeometry || tool == ToolType.LASER) {
+        if ((wheelSettings && tool.isHandwriting) || tool.isGeometry || tool == ToolType.LASER) {
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .55f), thickness = .6.dp)
             Swatches(state, actions)
         }
