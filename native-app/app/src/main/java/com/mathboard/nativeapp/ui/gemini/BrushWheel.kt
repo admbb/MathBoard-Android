@@ -106,6 +106,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                             if (tool == ToolType.ERASER) actions.onChangeEraserMode(EraserMode.entries[i])
                             else actions.onSelectColor(palette[i])
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            state.wheelSettings = false
                             if (!state.wheelPinned) state.wheelExpanded = false
                         }.semantics { contentDescription = if (tool == ToolType.ERASER) EraserMode.entries[i].label else "颜色 ${i + 1}" },
                         contentAlignment = Alignment.Center) {

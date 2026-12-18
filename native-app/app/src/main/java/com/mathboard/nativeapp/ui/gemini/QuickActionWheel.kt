@@ -105,7 +105,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                                 .semantics { contentDescription = item.label }, verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.End) {
                                 if (showLabels) Text(item.label, fontSize = 12.sp, maxLines = 1,
-                                    fontWeight = FontWeight.Medium, color = Color(0xff243a55))
+                                    fontWeight = FontWeight.Medium, color = scheme.onSurface)
                                 Spacer(Modifier.width(4.dp))
                                 Box(Modifier.size(34.dp).border(1.dp, scheme.outlineVariant, CircleShape)
                                     .background(scheme.surfaceContainerLow, CircleShape), contentAlignment = Alignment.Center) {
@@ -120,12 +120,12 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                         }, modifier = Modifier.align(Alignment.TopEnd).size(42.dp).systemGestureExclusion()
                             .background(if (state.quickWheelPinned) scheme.primary else scheme.surfaceContainerHigh, CircleShape)) {
                             Icon(Icons.Rounded.PushPin, if (state.quickWheelPinned) "取消固定快捷转盘" else "固定快捷转盘",
-                                tint = if (state.quickWheelPinned) scheme.onPrimary else Color(0xff243a55))
+                                tint = if (state.quickWheelPinned) scheme.onPrimary else scheme.onSurfaceVariant)
                         }
                         Box(Modifier.align(Alignment.BottomEnd)) {
                             IconButton(onClick = { state.quickWheelSettings = !state.quickWheelSettings },
                                 modifier = Modifier.size(42.dp).systemGestureExclusion().background(scheme.surfaceContainerHigh, CircleShape)) {
-                                Icon(Icons.Rounded.Settings, "快捷转盘设置", tint = Color(0xff243a55))
+                                Icon(Icons.Rounded.Settings, "快捷转盘设置", tint = scheme.onSurfaceVariant)
                             }
                             DropdownMenu(expanded = state.quickWheelSettings, onDismissRequest = { state.quickWheelSettings = false }) {
                                 DropdownMenuItem(text = { Text(if (labels) "隐藏文字标签" else "显示文字标签") },
@@ -152,7 +152,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                 }, shape = CircleShape, color = scheme.surfaceContainerLow, shadowElevation = 4.dp) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(if (state.quickWheelExpanded) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline,
-                        if (state.quickWheelExpanded) "收起快捷转盘" else "展开快捷转盘", tint = Color(0xff243a55))
+                        if (state.quickWheelExpanded) "收起快捷转盘" else "展开快捷转盘", tint = scheme.onSurfaceVariant)
                 }
             }
         }
