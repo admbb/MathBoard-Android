@@ -545,6 +545,40 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
+    internal fun exportSelectionPayload(): SelectionPayload? {
+        val b = selectionBounds ?: return null
+        val page = doc.currentPage()
+        val selected = NotePage(
+            strokes = page.strokes.filter { it.id in selectedStrokeIds }.toMutableList(),
+            formulas = page.formulas.filter { it.id in selectedFormulaIds }.toMutableList(),
+            texts = page.texts.filter { it.id in selectedTextIds }.toMutableList(),
+            graphs = page.graphs.filter { it.id in selectedGraphIds }.toMutableList(),
+            videos = page.videos.filter { it.id in selectedVideoIds }.toMutableList(),
+            images = page.images.filter { it.id in selectedImageIds }.toMutableList()
+        )
+        return SelectionPayload.fromPage(selected, SelectionPayload.Bounds(b.left, b.top, b.right, b.bottom))
+    }
+
+    internal fun importSelectionPayload(payload: SelectionPayload) {
+        require(payload.geogebras.isEmpty()) { "暂不支持复制 GeoGebra 卡片" }
+        val center = screenToWorld(width / 2f, height / 2f, .5f, 0f)
+        val added = payload.place(center.x, center.y,
+            if (pageBoundary != null) A4_WIDTH else null,
+            if (pageBoundary != null) A4_HEIGHT else null)
+        val page = doc.currentPage()
+        pushUndoSnapshot(page)
+        clearSelection()
+        page.strokes.addAll(added.strokes); selectedStrokeIds.addAll(added.strokes.map { it.id })
+        page.formulas.addAll(added.formulas); selectedFormulaIds.addAll(added.formulas.map { it.id })
+        page.texts.addAll(added.texts); selectedTextIds.addAll(added.texts.map { it.id })
+        page.graphs.addAll(added.graphs); selectedGraphIds.addAll(added.graphs.map { it.id })
+        page.videos.addAll(added.videos); selectedVideoIds.addAll(added.videos.map { it.id })
+        page.images.addAll(added.images); selectedImageIds.addAll(added.images.map { it.id })
+        recomputeSelectionBounds()
+        listener?.onSelectionChanged(selectionBounds != null)
+        notifyHistoryAndSave()
+    }
+
     fun undo() {
         if (undoStack.isEmpty()) return
         val page = doc.currentPage()
