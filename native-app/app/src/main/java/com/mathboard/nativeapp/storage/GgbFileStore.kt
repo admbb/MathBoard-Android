@@ -22,8 +22,7 @@ internal class GgbFileStore(private val directory: File) {
     }
 
     fun store(bytes: ByteArray): String {
-        require(bytes.size in 1..MAX_BYTES) { "GGB 文件大小超出限制" }
-        validateZip(bytes)
+        validate(bytes)
         val key = digest(bytes)
         check(directory.isDirectory || directory.mkdirs()) { "无法创建 GGB 存储目录" }
         val target = File(directory, key)
@@ -37,6 +36,11 @@ internal class GgbFileStore(private val directory: File) {
             check(temp.renameTo(target) || (target.exists() && digest(target.readBytes()) == key)) { "GGB 文件保存失败" }
         } finally { temp.delete() }
         return key
+    }
+
+    fun validate(bytes: ByteArray) {
+        require(bytes.size in 1..MAX_BYTES) { "GGB 文件大小超出限制" }
+        validateZip(bytes)
     }
 
     fun read(key: String): ByteArray {

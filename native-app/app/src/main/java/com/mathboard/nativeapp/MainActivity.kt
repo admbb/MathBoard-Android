@@ -1091,7 +1091,21 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     private fun importGgbFromUri(uri: Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("无法读取 .ggb")
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(65536)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= com.mathboard.nativeapp.storage.GgbFileStore.MAX_BYTES) { "GGB 文件不能超过 32 MB" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw IllegalStateException("无法读取 .ggb")
+                // Validate ZIP entries before handing untrusted bytes to the WebView.
+                repository.ggbStore.validate(bytes)
                 withContext(Dispatchers.Main) {
                     geoGebraSidebar.loadGgbBytes(bytes)
                     uiState.geoGebraOpen = true
