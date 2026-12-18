@@ -16,6 +16,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -83,9 +86,13 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                 if (expanded) {
                     Box(Modifier.fillMaxSize()) {
                         val background = scheme.surfaceContainerLow.copy(alpha = .96f)
+                        val outline = scheme.outlineVariant
                         Canvas(Modifier.fillMaxSize()) {
-                            val r = size.height / 2
-                            drawArc(background, 90f, 180f, true, Offset(size.width - r, 0f), Size(r * 2, r * 2))
+                            val r = size.height / 2 - 22.dp.toPx()
+                            val bounds = Size(r * 2, r * 2)
+                            val origin = Offset(size.width - r, size.height / 2 - r)
+                            drawArc(outline, 90f, 180f, false, origin, bounds, style = Stroke(44.dp.toPx(), cap = StrokeCap.Round))
+                            drawArc(background, 90f, 180f, false, origin, bounds, style = Stroke(42.dp.toPx(), cap = StrokeCap.Round))
                         }
                         items.forEachIndexed { index, item ->
                             val angle = Math.toRadians(-70.0 + 140.0 * index / (items.size - 1))
@@ -100,20 +107,24 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                                 if (showLabels) Text(item.label, fontSize = 12.sp, maxLines = 1,
                                     fontWeight = FontWeight.Medium, color = Color(0xff243a55))
                                 Spacer(Modifier.width(4.dp))
-                                Icon(item.icon, null, Modifier.size(22.dp), tint = Color(0xff243a55))
+                                Box(Modifier.size(34.dp).border(1.dp, scheme.outlineVariant, CircleShape)
+                                    .background(scheme.surfaceContainerLow, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(item.icon, null, Modifier.size(19.dp), tint = scheme.onSurfaceVariant)
+                                }
                                 Spacer(Modifier.width(8.dp))
                             }
                         }
                         IconButton(onClick = {
                             state.quickWheelPinned = !state.quickWheelPinned
                             prefs.edit().putBoolean("quick_wheel_pinned", state.quickWheelPinned).apply()
-                        }, modifier = Modifier.align(Alignment.TopEnd).size(42.dp).systemGestureExclusion()) {
+                        }, modifier = Modifier.align(Alignment.TopEnd).size(42.dp).systemGestureExclusion()
+                            .background(if (state.quickWheelPinned) scheme.primary else scheme.surfaceContainerHigh, CircleShape)) {
                             Icon(Icons.Rounded.PushPin, if (state.quickWheelPinned) "取消固定快捷转盘" else "固定快捷转盘",
-                                tint = if (state.quickWheelPinned) scheme.primary else Color(0xff243a55))
+                                tint = if (state.quickWheelPinned) scheme.onPrimary else Color(0xff243a55))
                         }
                         Box(Modifier.align(Alignment.BottomEnd)) {
                             IconButton(onClick = { state.quickWheelSettings = !state.quickWheelSettings },
-                                modifier = Modifier.size(42.dp).systemGestureExclusion()) {
+                                modifier = Modifier.size(42.dp).systemGestureExclusion().background(scheme.surfaceContainerHigh, CircleShape)) {
                                 Icon(Icons.Rounded.Settings, "快捷转盘设置", tint = Color(0xff243a55))
                             }
                             DropdownMenu(expanded = state.quickWheelSettings, onDismissRequest = { state.quickWheelSettings = false }) {
@@ -128,7 +139,9 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                     }
                 }
             }
-            Surface(modifier = Modifier.align(Alignment.CenterEnd).size(46.dp).systemGestureExclusion()
+            Surface(modifier = Modifier.align(Alignment.CenterEnd)
+                .offset(x = if (state.quickWheelExpanded) 20.dp else 0.dp)
+                .size(if (state.quickWheelExpanded) 76.dp else 46.dp).systemGestureExclusion()
                 .clip(CircleShape).clickable {
                     if (state.quickWheelExpanded && state.quickWheelPinned) {
                         state.quickWheelPinned = false
@@ -136,9 +149,9 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                     }
                     state.quickWheelSettings = false
                     state.quickWheelExpanded = !state.quickWheelExpanded
-                }, shape = CircleShape, color = scheme.surfaceContainerHigh, shadowElevation = 4.dp) {
+                }, shape = CircleShape, color = scheme.surfaceContainerLow, shadowElevation = 4.dp) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(if (state.quickWheelExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
+                    Icon(if (state.quickWheelExpanded) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline,
                         if (state.quickWheelExpanded) "收起快捷转盘" else "展开快捷转盘", tint = Color(0xff243a55))
                 }
             }

@@ -16,9 +16,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,25 +69,27 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
             }
         } else {
             Box(Modifier.size(200.dp).systemGestureExclusion()) {
-                val surface = theme.surfaceContainerLow
+                val surface = theme.surfaceContainerLow.copy(alpha = .97f)
                 val outline = theme.outlineVariant
                 Canvas(Modifier.fillMaxSize()) {
-                    drawArc(surface, 270f, 90f, true, topLeft = Offset(-size.width, 0f),
-                        size = Size(size.width * 2, size.height * 2))
-                    drawArc(outline, 270f, 90f, false, topLeft = Offset(-size.width, 0f),
-                        size = Size(size.width * 2, size.height * 2), style = Stroke(1.dp.toPx()))
+                    val inset = 30.dp.toPx()
+                    val r = size.width - inset
+                    val bounds = Size(r * 2, r * 2)
+                    val origin = Offset(-r, size.height - r)
+                    drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(38.dp.toPx(), cap = StrokeCap.Round))
+                    drawArc(surface, 270f, 90f, false, origin, bounds, style = Stroke(36.dp.toPx(), cap = StrokeCap.Round))
                 }
                 @Composable fun endpoint(x: Float, y: Float, label: String, action: () -> Unit,
                                           icon: @Composable () -> Unit) {
                     Box(Modifier.offset(x.dp, y.dp).size(36.dp).clip(CircleShape)
-                        .background(theme.surfaceContainerHigh).clickable(onClick = action)
+                        .background(if (label == "取消固定圆盘") theme.primary else theme.surfaceContainerHigh).clickable(onClick = action)
                         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { icon() }
                 }
                 endpoint(2f, 0f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
                     state.wheelPinned = !state.wheelPinned
                     prefs.edit().putBoolean("wheel_pinned", state.wheelPinned).apply()
                 }) { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp),
-                    if (state.wheelPinned) theme.primary else theme.onSurfaceVariant) }
+                    if (state.wheelPinned) theme.onPrimary else theme.onSurfaceVariant) }
                 endpoint(160f, 162f, "画笔设置", { state.wheelSettings = !state.wheelSettings }) {
                     Icon(Icons.Rounded.Settings, null, Modifier.size(18.dp), theme.onSurfaceVariant)
                 }
@@ -109,9 +113,9 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     }
                 }
                 var dragValue by remember(tool) { mutableFloatStateOf(currentSize) }
-                Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 12.dp)
-                    .size(108.dp, 78.dp).clip(RoundedCornerShape(18.dp))
-                    .background(theme.surfaceContainerHigh)
+                Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)
+                    .size(100.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+                    .background(theme.surfaceContainerLow)
                     .pointerInput(tool) {
                         detectDragGestures(onDragStart = { dragValue = when (tool) {
                             ToolType.ERASER -> state.eraserRadius
