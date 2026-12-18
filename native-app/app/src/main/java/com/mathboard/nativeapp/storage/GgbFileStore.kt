@@ -124,7 +124,7 @@ internal class GgbFileStore(private val directory: File) {
         val keys = blobs.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            require(keyPattern.matches(key)) { "无效的 GGB 文件标识" }
+            require(keyPattern.matches(key) && key in referenced) { "备份包含未引用的 GGB 文件" }
             val encoded = blobs.getString(key)
             require(encoded.length <= ((MAX_BYTES + 2) / 3) * 4) { "GGB 文件过大" }
             val bytes = Base64.getDecoder().decode(encoded)
@@ -148,6 +148,7 @@ internal class GgbFileStore(private val directory: File) {
         var construction = false
         var count = 0
         var unpacked = 0L
+        val buffer = ByteArray(8192)
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -159,7 +160,6 @@ internal class GgbFileStore(private val directory: File) {
                     construction = true
                 }
                 require(++count <= 4096) { "GGB 条目过多" }
-                val buffer = ByteArray(8192)
                 while (true) {
                     val n = zip.read(buffer)
                     if (n < 0) break
@@ -171,8 +171,10 @@ internal class GgbFileStore(private val directory: File) {
             }
         }
         require(construction) { "文件中没有 GeoGebra 构造" }
-        val root = header.toString("UTF-8").substringAfter("<geogebra","").substringBefore('>')
-        return Regex("""\bapp\s*=\s*["'](geometry|3d|graphing)["']""")
+        val root = Regex("""^\uFEFF?\s*(?:<\?xml\s[^>]*>\s*)?(?:<!--(?:(?!-->).)*+-->\s*)*+<geogebra(?=[\s/>])([^>]*)>""",
+            RegexOption.DOT_MATCHES_ALL).find(header.toString("UTF-8"))?.groupValues?.get(1)
+            ?: throw IllegalArgumentException("无效的 GeoGebra 构造头")
+        return Regex("""\bapp\s*=\s*["'](geometry|3d|graphing|classic)["']""")
             .find(root)?.groupValues?.get(1) ?: "graphing"
     }
 }

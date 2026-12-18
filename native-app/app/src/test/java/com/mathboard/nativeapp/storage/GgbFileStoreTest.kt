@@ -14,9 +14,21 @@ class GgbFileStoreTest {
     private fun zip(name: String, content: String = "test"): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use {
-            if (name == "geogebra_thumbnail.png") { it.putNextEntry(ZipEntry("geogebra.xml")); it.write(1); it.closeEntry() }
+            if (name == "geogebra_thumbnail.png") { it.putNextEntry(ZipEntry("geogebra.xml")); it.write("<geogebra/>".toByteArray()); it.closeEntry() }
             it.putNextEntry(ZipEntry(name)); it.write(content.toByteArray()); it.closeEntry() }
         return out.toByteArray()
+    }
+
+    @Test fun rejectImpostorConstruction() {
+        val dir = Files.createTempDirectory("ggb-invalid").toFile()
+        try {
+            val store = GgbFileStore(dir)
+            for (invalid in listOf("test", "<geogebraFake/>", "<other><geogebra/></other>", "<geogebra")) {
+                assertThrows(IllegalArgumentException::class.java) { store.store(zip("geogebra.xml", invalid)) }
+            }
+            assertTrue(dir.listFiles()!!.isEmpty())
+            assertEquals("classic", store.validate(zip("geogebra.xml", "\uFEFF<!-- export -->\n<geogebra app='classic'/>")))
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun sizeModeAndPruning() {
@@ -42,7 +54,7 @@ class GgbFileStoreTest {
     @Test fun backupRoundTripAndValidation() {
         val source = GgbFileStore(Files.createTempDirectory("ggb-source").toFile())
         val destination = GgbFileStore(Files.createTempDirectory("ggb-dest").toFile())
-        val bytes = zip("geogebra.xml")
+        val bytes = zip("geogebra.xml", "<geogebra/>")
         assertTrue(runCatching { source.store(zip("random.txt")) }.isFailure)
         assertNull(source.thumbnailBytes(bytes))
         assertArrayEquals("test".toByteArray(), source.thumbnailBytes(zip("geogebra_thumbnail.png")))
