@@ -439,6 +439,7 @@ fun GeminiWorkspaceOverlay(
                 CanvasToolDock(state, actions)
                 BrushWheel(state, actions)
                 QuickActionWheel(state, actions)
+                DeskOverlay(state)
             }
 
             androidx.compose.animation.AnimatedVisibility(

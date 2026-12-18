@@ -40,9 +40,9 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
     val colors = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxWidth < 460.dp
+        val compact = maxWidth < 530.dp
         val button = Modifier.size(if (compact) 32.dp else 38.dp)
-        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = maxWidth - if (compact) 144.dp else 210.dp)
+        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = (maxWidth - if (compact) 208.dp else 286.dp).coerceAtLeast(80.dp))
             .onGloballyPositioned { state.topLeftBounds = it.boundsInRoot() }) {
             IconButton({ state.showBookshelfDrawer = true }, button) {
                 Icon(Icons.AutoMirrored.Rounded.MenuBook, "书架", Modifier.size(21.dp))
@@ -84,6 +84,18 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 IconButton(click, button.clip(CircleShape)
                     .background(if (selected) colors.primaryContainer else Color.Transparent)
                     .semantics { contentDescription = title; this.selected = selected }) { icon() }
+            }
+            val d = state.desk
+            action("资料预览", d.expanded, {
+                d.open = true
+                d.expanded = !d.expanded
+                d.panel = false
+                state.insertOpen = false
+                state.activeToolSettingsTarget = null
+            }) { Icon(Icons.Rounded.FolderOpen, "PDF 与图片文件夹", Modifier.size(21.dp)) }
+            action("演播投屏", d.panel, { d.panel = !d.panel }) {
+                Icon(Icons.Rounded.Cast, "投屏", Modifier.size(20.dp), if(d.frozen || d.black) Color(0xffd78110)
+                    else if(d.live) Color(0xff009768) else colors.onSurface)
             }
             action("AI", state.showGeminiAi, {
                 if (state.showGeminiAi) {

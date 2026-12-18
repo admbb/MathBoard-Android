@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -80,10 +82,11 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
         }
     }
     val theme = MaterialTheme.colorScheme
-    Box(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 4.dp, bottom = 4.dp)) {
-        Crossfade(targetState = state.wheelExpanded, label = "brush wheel") { expanded ->
+    Box(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = if (state.desk.expanded) state.desk.width + 16.dp else 0.dp)) {
+        Crossfade(targetState = state.wheelExpanded && !state.desk.expanded, label = "brush wheel") { expanded ->
         if (!expanded) {
-            Surface(Modifier.size(48.dp).systemGestureExclusion().clip(CircleShape).clickable { state.wheelExpanded = true }
+            Surface(Modifier.size(48.dp).systemGestureExclusion().clip(CircleShape).clickable { if (state.desk.expanded) state.desk.retract()
+                state.wheelExpanded = true }
                 .semantics { contentDescription = "展开画笔圆盘" }, shape = CircleShape,
                 color = theme.surfaceContainerLow, shadowElevation = 5.dp) {
                 Box(contentAlignment = Alignment.Center) {
@@ -96,29 +99,29 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                 val surface = theme.surfaceContainerLow.copy(alpha = .97f)
                 val outline = theme.outlineVariant
                 Canvas(Modifier.fillMaxSize()) {
-                    val r = 150.dp.toPx()
+                    val r = 196.dp.toPx()
                     val bounds = Size(r * 2, r * 2)
-                    val origin = Offset(18.dp.toPx() - r, 182.dp.toPx() - r)
+                    val origin = Offset(0f - r, size.height - r)
                     drawArc(surface, 270f, 90f, true, origin, bounds)
                     drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(1.dp.toPx()))
-                    val inner = 108.dp.toPx()
-                    val innerOrigin = Offset(18.dp.toPx() - inner, 182.dp.toPx() - inner)
+                    val inner = 148.dp.toPx()
+                    val innerOrigin = Offset(0f - inner, size.height - inner)
                     drawArc(theme.surface.copy(alpha = .96f), 270f, 90f, true, innerOrigin, Size(inner * 2, inner * 2))
                     drawArc(outline.copy(alpha = .55f), 270f, 90f, false, innerOrigin, Size(inner * 2, inner * 2), style = Stroke(1.dp.toPx()))
                 }
                 @Composable fun endpoint(x: Float, y: Float, label: String, action: () -> Unit,
                                           icon: @Composable () -> Unit) {
-                    Box(Modifier.offset(x.dp, y.dp).size(36.dp).systemGestureExclusion().clip(CircleShape)
-                        .background(if (label == "取消固定圆盘") theme.primary else theme.surfaceContainerHigh).clickable(onClick = action)
+                    Box(Modifier.offset(x.dp, y.dp).size(30.dp).systemGestureExclusion().clip(CircleShape)
+                        .background(if (label == "取消固定圆盘") Color(0xff4271c7) else theme.surfaceContainerHigh).clickable(onClick = action)
                         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { icon() }
                 }
-                endpoint(0f, 14f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
+                endpoint(6f, 14f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
                     state.wheelPinned = !state.wheelPinned
                     if (!state.wheelPinned) state.wheelExpanded = false
                     prefs.edit().putBoolean("wheel_pinned", state.wheelPinned).apply()
-                }) { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp),
-                    if (state.wheelPinned) theme.onPrimary else theme.onSurfaceVariant) }
-                endpoint(150f, 164f, "画笔设置", { state.wheelSettings = !state.wheelSettings }) {
+                }) { Icon(if(state.wheelPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, null, Modifier.size(17.dp).rotate(if(state.wheelPinned) 0f else 45f),
+                    if (state.wheelPinned) Color.White else theme.onSurfaceVariant) }
+                endpoint(155f, 164f, "画笔设置", { state.wheelSettings = !state.wheelSettings }) {
                     Icon(Icons.Rounded.Settings, null, Modifier.size(18.dp), theme.onSurfaceVariant)
                 }
                 val count = if (tool == ToolType.ERASER) 2 else palette.size
@@ -127,11 +130,11 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     val x = point.x
                     val y = point.y
                     val selected = if (tool == ToolType.ERASER) state.eraserMode.ordinal == i else palette[i] == state.activeColor
-                    val dotSize = if (selected) 32f else 27f
+                    val dotSize = if (selected) 30f else 23f
                     Box(Modifier.offset((x - dotSize / 2).dp, (y - dotSize / 2).dp).size(dotSize.dp)
                         .clip(CircleShape).background(if (tool == ToolType.ERASER) theme.surfaceContainerHigh else Color(palette[i]))
-                        .border(if (selected) 2.dp else 1.dp, if (selected) theme.primary else theme.outlineVariant, CircleShape)
-                        .border(if (selected) 3.dp else 0.dp, if (selected) Color.White else Color.Transparent, CircleShape)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else theme.outlineVariant, CircleShape)
+                        .then(if (selected) Modifier.border(1.5.dp, theme.primary, CircleShape).padding(1.5.dp).border(2.dp, Color.White, CircleShape) else Modifier)
                         .clickable {
                             if (tool == ToolType.ERASER) actions.onChangeEraserMode(EraserMode.entries[i])
                             else actions.onSelectColor(palette[i])
@@ -170,15 +173,21 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     Icon(if (tool == ToolType.ERASER) Icons.Rounded.AutoFixNormal else Icons.Rounded.Edit,
                         null, Modifier.size(20.dp), tint = if (tool == ToolType.ERASER) theme.onSurface else Color(state.activeColor))
                     Text("${"%.1f".format(displayed)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    LinearProgressIndicator(
-                        progress = { ((currentSize - sizeRange.start) / (sizeRange.endInclusive - sizeRange.start)).coerceIn(0f, 1f) },
-                        modifier = Modifier.padding(top = 6.dp).width(62.dp).height(3.dp),
-                    )
+                    val fraction = ((currentSize-sizeRange.start)/(sizeRange.endInclusive-sizeRange.start)).coerceIn(0f,1f)
+                    Canvas(Modifier.width(78.dp).height(19.dp)) {
+                        val end = Offset(size.width,center.y)
+                        val thumb = Offset(size.width*fraction,center.y)
+                        drawLine(theme.outlineVariant, Offset(0f,center.y),end,3.dp.toPx(),StrokeCap.Round)
+                        drawLine(theme.onSurfaceVariant, Offset(0f,center.y),thumb,3.dp.toPx(),StrokeCap.Round)
+                        drawCircle(theme.outline,6.dp.toPx(),thumb)
+                        drawCircle(theme.surface,5.dp.toPx(),thumb)
+                    }
+                    Text("左右滑动调节粗细",fontSize=9.sp,lineHeight=12.sp,color=theme.onSurfaceVariant)
                 }
             }
         }
         }
-        AnimatedVisibility(state.wheelExpanded && state.wheelSettings, enter = fadeIn(), exit = fadeOut(),
+        AnimatedVisibility(!state.desk.expanded && state.wheelExpanded && state.wheelSettings, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomStart)
                 .offset(x = (availableWidth - 280.dp).coerceIn(0.dp, 200.dp))
                 .width(minOf(272.dp, (availableWidth - 16.dp).coerceAtLeast(1.dp))).heightIn(max = 340.dp)) {

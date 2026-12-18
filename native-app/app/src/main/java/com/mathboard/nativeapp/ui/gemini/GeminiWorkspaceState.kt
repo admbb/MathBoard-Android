@@ -43,6 +43,7 @@ enum class WorkspaceSheet {
 }
 
 class GeminiWorkspaceState {
+    internal val desk = com.mathboard.nativeapp.feature.presentation.Studio()
     internal var wheelPreferencesLoaded = false
     internal var quickWheelPreferencesLoaded = false
     var quickWheelExpanded by mutableStateOf(false)

@@ -30,6 +30,9 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.ui.gemini.*
 import java.io.File
+import com.mathboard.nativeapp.feature.reference.*
+import com.mathboard.nativeapp.feature.presentation.*
+import kotlinx.coroutines.*
 
 /** Render only the test process's own Compose views on a private display. No screen capture permission. */
 internal class SheetRenderCheck(private val runner: Instrumentation) {
@@ -94,6 +97,9 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                                     CanvasToolDock(state, actions)
                                     BrushWheel(state, actions)
                                     QuickActionWheel(state, actions)
+                                    androidx.compose.runtime.CompositionLocalProvider(
+                                        androidx.activity.compose.LocalActivityResultRegistryOwner provides actions
+                                    ) { DeskOverlay(state) }
                                 } else RustCalcSheet(state, actions)
                             }
                         }
@@ -113,7 +119,12 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                     fun snapshot(name: String) = main {
                         check(view.width > 0 && view.height > 0)
                         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                        frame.draw(Canvas(bitmap))
+                        // Draw the board directly to bypass FrameLayout's stale software snapshot of the hardware layer.
+                        val target=Canvas(bitmap)
+                        frame.getChildAt(0).draw(target)
+                        view.draw(target)
+                        if(name=="reference") check(bitmap.getPixel(1000,500)==bitmap.getPixel(1900,500)
+                            && bitmap.getPixel(1450,500)!=bitmap.getPixel(1900,500)) { "Page left edge hidden under panel" }
                         File(ctx.cacheDir, "$name.png").outputStream().use {
                             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                         }
@@ -131,7 +142,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         }
                         Thread.sleep(500)
                         snapshot("quick-wheel")
-                        main { state.quickWheelExpanded = false }
+                        main { state.quickWheelExpanded = false; state.wheelExpanded = false }
                     }
                     main {
                         if (tool == null) {
@@ -193,6 +204,88 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         main { state.activeToolSettingsTarget = null }
                         Thread.sleep(150)
                         snapshot("workspace")
+                        val sample = File(ctx.cacheDir,"reference-test.pdf")
+                        val pdf = android.graphics.pdf.PdfDocument()
+                        try {
+                            repeat(3) { i ->
+                                val p = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(540,720,i+1).create())
+                                p.canvas.drawText("y = x² + ${i+1}",70f,135f,android.graphics.Paint().apply { textSize=36f })
+                                pdf.finishPage(p)
+                            }
+                            sample.outputStream().use { pdf.writeTo(it) }
+                        } finally { pdf.close() }
+                        val uri = android.net.Uri.fromFile(sample)
+                        val clip = runBlocking { SourcePage(uri,0).render(ctx.contentResolver,2048,NormalizedRegion(0f,0f,.5f,.25f),true,true) }
+                        check(clip.width==1125 && clip.height==750 && clip.getPixel(0,0)==0)
+                        val ref = ctx.getSharedPreferences("references",0)
+                        val old = ref.getString("pdf",null)
+                        val folder = ref.getBoolean("folder",false)
+                        val treeOld = ref.getString("tree",null)
+                        val tree = android.provider.DocumentsContract.buildTreeDocumentUri(ctx.packageName+".referencecheck","sample")
+                        val rows = runBlocking { scanReferenceFolder(ctx.contentResolver,tree) }
+                        check(rows.size==200 && rows[1].name=="题2.png")
+                        val sampleImage = runBlocking { SourcePage(rows.first().uri).render(ctx.contentResolver,2048,NormalizedRegion(0f,0f,.5f,.5f)) }
+                        check(sampleImage.width==760 && sampleImage.height==460)
+                        val scope = MainScope()
+                        try {
+                            ref.edit().putString("pdf",uri.toString()).putBoolean("folder",false).apply()
+                            main {
+                                state.desk.activity=ctx
+                                state.desk.scope=scope
+                                state.desk.board=frame.getChildAt(0) as MathBoardCanvasView
+                                state.desk.open=true
+                                state.desk.expanded=true
+                            }
+                            Thread.sleep(950)
+                            snapshot("reference")
+                            check(state.desk.source?.pdfIndex==0)
+                            val receiver = ImageReader.newInstance(1280,720,PixelFormat.RGBA_8888,4)
+                            var latest: Bitmap? = null
+                            receiver.setOnImageAvailableListener({ reader ->
+                                reader.acquireLatestImage()?.use { img ->
+                                    val plane=img.planes[0]
+                                    latest=Bitmap.createBitmap(plane.rowStride/4,720,Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
+                                }
+                            }, android.os.Handler(android.os.Looper.getMainLooper()))
+                            val second = ctx.getSystemService(DisplayManager::class.java).createVirtualDisplay(
+                                "Audience check",1280,720,240,receiver.surface,DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
+                            try {
+                                main {
+                                    state.desk.displays=listOf(second.display)
+                                    state.desk.show(Feed.BOTH,second.display)
+                                    state.desk.panel=true
+                                }
+                                Thread.sleep(800)
+                                check(state.desk.live && state.desk.resolution.isNotBlank())
+                                snapshot("cast-controls")
+                                val before = requireNotNull(latest)
+                                File(ctx.cacheDir,"audience.png").outputStream().use { before.compress(Bitmap.CompressFormat.PNG,100,it) }
+                                check(before.getPixel(260,360)!=android.graphics.Color.BLACK)
+                                main { state.desk.frozen=true; state.desk.select(SourcePage(uri,1)) }
+                                Thread.sleep(150)
+                                check(before.sameAs(latest))
+                                main { state.desk.black=true; state.desk.refresh() }
+                                Thread.sleep(150)
+                                check(latest!!.getPixel(260,360)==android.graphics.Color.BLACK)
+                                main { state.desk.black=false; state.desk.frozen=false; state.desk.show(Feed.BOARD,second.display) }
+                                Thread.sleep(200)
+                            } finally {
+                                main { state.desk.disconnect(); state.desk.panel=false }
+                                second.release()
+                                receiver.close()
+                            }
+                            main { state.desk.open=false }
+                            Thread.sleep(300)
+                            ref.edit().putString("tree",tree.toString()).putBoolean("folder",true).apply()
+                            main { state.desk.open=true; state.desk.expanded=true }
+                            Thread.sleep(1000)
+                            check(state.desk.source?.uri==rows.first().uri)
+                            snapshot("gallery")
+                        } finally {
+                            main { state.desk.open=false; state.desk.retract() }
+                            scope.cancel()
+                            ref.edit().putString("pdf",old).putString("tree",treeOld).putBoolean("folder",folder).apply()
+                        }
                         main { settings.value = true }
                         Thread.sleep(600)
                         snapshot("notebook-settings")

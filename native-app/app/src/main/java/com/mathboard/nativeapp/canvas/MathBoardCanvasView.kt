@@ -272,14 +272,22 @@ class MathBoardCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    private var referenceInset = 0f
+    internal fun reserveReference(px:Float) {
+        if (px == referenceInset) return
+        offsetX += (px-referenceInset)/2f
+        referenceInset=px
+        invalidate()
+    }
+
     fun fitPageToView() {
         if (width <= 0 || height <= 0) return
         val marginX = width * 0.06f
         val marginY = height * 0.13f
-        val availW = (width - marginX * 2f).coerceAtLeast(200f)
+        val availW = (width - referenceInset - marginX * 2f).coerceAtLeast(200f)
         val availH = (height - marginY * 2f).coerceAtLeast(200f)
         zoom = min(availW / A4_WIDTH, availH / A4_HEIGHT).coerceIn(0.35f, 2.5f)
-        offsetX = (width - A4_WIDTH * zoom) / 2f
+        offsetX = (width + referenceInset - A4_WIDTH * zoom) / 2f
         offsetY = (height - A4_HEIGHT * zoom) / 2f
         hasFittedOnce = true
         listener?.onZoomChanged((zoom * 100f).toInt())
@@ -608,6 +616,38 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.images.add(ImageCard(x = 120f, y = y, width = width, height = height, imageBase64 = base64Png))
         listener?.onDocumentMutated()
         invalidate()
+    }
+
+    internal fun insertReference(png:String, aspect:Float, left:Float) {
+        val w = minOf(620f, 800f*aspect, (width-left)*.75f/zoom, height*.7f*aspect/zoom)
+        if (w <= 0) return
+        val h = w/aspect
+        val x = ((width+left)/2-offsetX)/zoom-w/2
+        val y = (height/2-offsetY)/zoom-h/2
+        val card = ImageCard(x=if(pageBoundary==null) x else x.coerceIn(0f,A4_WIDTH-w),
+            y=if(pageBoundary==null) y else y.coerceIn(0f,A4_HEIGHT-h),width=w,height=h,imageBase64=png)
+        clearSelection()
+        doc.currentPage().images.add(card)
+        selectedImageIds.add(card.id)
+        recomputeSelectionBounds()
+        notifyHistoryAndSave()
+    }
+
+    internal fun referenceTarget() = doc.currentPage()
+    internal var onAudienceFrame: (() -> Unit)? = null
+    internal fun drawAudience(c:Canvas,w:Float,h:Float,policy:com.mathboard.nativeapp.feature.presentation.ViewportPolicy) {
+        val a4 = pageBoundary != null
+        val t = com.mathboard.nativeapp.feature.presentation.projectionTransform(A4_WIDTH,A4_HEIGHT,w,h,
+            if(a4) policy else com.mathboard.nativeapp.feature.presentation.ViewportPolicy.FOLLOW_PRESENTER,
+            ((width+referenceInset)/2f-offsetX)/zoom,(height/2f-offsetY)/zoom,zoom*minOf(w/width.coerceAtLeast(1),h/height.coerceAtLeast(1)))
+        c.save()
+        c.translate(t.translateX,t.translateY)
+        c.scale(t.scale,t.scale)
+        if(a4) c.clipRect(pageRect) else c.drawColor(doc.paperTheme.pageColor)
+        renderPageToCanvas(c,doc.currentPage(),doc.paperTheme,pdfBgBitmap,a4)
+        activeStroke?.let { drawSingleStroke(c,it,null) }
+        renderLaserTrail(c)
+        c.restore()
     }
 
     fun exportCurrentPageBitmap(): Bitmap {
@@ -1645,6 +1685,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        onAudienceFrame?.invoke()
         val theme = doc.paperTheme
         canvas.drawColor(theme.deskColor)
 

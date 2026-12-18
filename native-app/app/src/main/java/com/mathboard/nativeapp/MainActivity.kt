@@ -218,6 +218,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             listener = this@MainActivity
         }
         rootFrame.addView(canvasView)
+        uiState.desk.activity = this
+        uiState.desk.scope = lifecycleScope
+        uiState.desk.board = canvasView
+        uiState.desk.recognize = { recognizeBitmap(it, uiState.useLocalFormulaOcr) }
 
         // 2. 100% Offline Bundled GeoGebra 5.4 Controller (hosted inside Gemini-style GeoGebraWindowHost!)
         geoGebraSidebar = GeoGebraSidebarController(
@@ -442,7 +446,23 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         applyTool()
     }
 
+    override fun onStart() {
+        super.onStart()
+        uiState.desk.start()
+    }
+
+    override fun onStop() {
+        if (!uiState.desk.choosing) uiState.desk.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        uiState.desk.stop()
+        super.onDestroy()
+    }
+
     override fun onCanvasContact() {
+        uiState.desk.panel = false
         uiState.activeToolSettingsTarget = null
         uiState.quickWheelSettings = false
         uiState.wheelSettings = false
@@ -639,7 +659,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             else if (targeted) "正在识别选区公式…" else "正在识别当前页手写公式…",
             Toast.LENGTH_SHORT
         ).show()
-        val bmp = canvasView.exportInkOnlyForOcrBitmap()
+        recognizeBitmap(canvasView.exportInkOnlyForOcrBitmap(),useLocal)
+    }
+
+    private fun recognizeBitmap(bmp:Bitmap,useLocal:Boolean) {
         lifecycleScope.launch {
             try {
                 val latex = if (useLocal) {
