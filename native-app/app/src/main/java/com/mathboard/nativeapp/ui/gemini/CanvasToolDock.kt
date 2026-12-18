@@ -38,14 +38,14 @@ internal val ToolType.dockKey get() = if (isGeometry) ToolType.ARROW else this
 @Composable
 internal fun CanvasToolDock(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("canvas_tools", 0) }
+    val prefs = remember(context) { com.mathboard.nativeapp.storage.SettingsRepository(context) }
     var savedEdge by remember { mutableStateOf(DockEdge.entries.find {
-        it.name == prefs.getString("dock_edge", null)
+        it.name == prefs.dockEdge
     } ?: DockEdge.BOTTOM) }
     key(savedEdge,state.compare != null) {
         DockLayout(state, actions, if (state.compare != null && savedEdge == DockEdge.TOP) DockEdge.BOTTOM else savedEdge) { next ->
             savedEdge = next
-            prefs.edit().putString("dock_edge", next.name).apply()
+            prefs.dockEdge = next.name
         }
     }
 }

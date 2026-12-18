@@ -47,10 +47,10 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
     val tool = state.activeTool
     if (tool !in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER)) return
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("canvas_tools", 0) }
+    val prefs = remember(context) { com.mathboard.nativeapp.storage.SettingsRepository(context) }
     LaunchedEffect(state) {
         if (!state.wheelPreferencesLoaded) {
-            state.wheelPinned = prefs.getBoolean("wheel_pinned", false)
+            state.wheelPinned = prefs.brushPinned
             state.wheelExpanded = state.wheelPinned
             state.wheelPreferencesLoaded = true
         }
@@ -118,7 +118,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                 endpoint(6f, 14f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
                     state.wheelPinned = !state.wheelPinned
                     if (!state.wheelPinned) state.wheelExpanded = false
-                    prefs.edit().putBoolean("wheel_pinned", state.wheelPinned).apply()
+                    prefs.brushPinned = state.wheelPinned
                 }) { Icon(if(state.wheelPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, null, Modifier.size(17.dp).rotate(if(state.wheelPinned) 0f else 45f),
                     if (state.wheelPinned) Color.White else theme.onSurfaceVariant) }
                 endpoint(155f, 164f, "画笔设置", { state.wheelSettings = !state.wheelSettings }) {

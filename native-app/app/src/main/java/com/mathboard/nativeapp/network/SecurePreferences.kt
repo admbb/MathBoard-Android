@@ -17,7 +17,15 @@ internal object SecurePreferences {
     @Synchronized fun orca(context: Context, name: String): SharedPreferences {
         val old = context.getSharedPreferences(name, Context.MODE_PRIVATE)
         val secure = open(context, name + "_encrypted")
-        migratePairing(old.all, secure.contains("device_token"), { values ->
+        val stored = secure.contains("device_token")
+        if (stored && old.contains("device_token")) {
+            // A failed Android commit may have updated memory only. Verify decryption and
+            // complete a durable encrypted write before retrying plaintext removal.
+            check(!secure.getString("device_token", null).isNullOrBlank())
+            check(!secure.getString("server_pubkey_b64", null).isNullOrBlank())
+            check(secure.edit().putLong("migration_check", System.nanoTime()).commit())
+        }
+        migratePairing(old.all, stored, { values ->
             val edit = secure.edit()
             values.forEach { (key, value) ->
                 when (value) {

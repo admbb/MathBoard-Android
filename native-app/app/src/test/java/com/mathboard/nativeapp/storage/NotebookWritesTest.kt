@@ -24,6 +24,8 @@ class NotebookWritesTest {
         }
     }, { timers.remove(it) }, { events.add(it) })
 
+    @org.junit.After fun releaseQueue() = queue.close()
+
     private fun drain() {
         assertTrue(queue.flush())
         while (true) (posted.poll() ?: return).run()
@@ -53,6 +55,7 @@ class NotebookWritesTest {
             release.countDown()
         }
         assertTrue(slow.flush())
+        slow.close()
         assertEquals(listOf("first", "second", "delete"), log.toList())
     }
 

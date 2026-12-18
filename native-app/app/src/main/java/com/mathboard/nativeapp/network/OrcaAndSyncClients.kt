@@ -211,10 +211,11 @@ class OrcaAiClient(
 
 class LanSyncClient(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences("mathboard_lan_sync", Context.MODE_PRIVATE)
+    private val prefs = com.mathboard.nativeapp.storage.SettingsRepository(context.applicationContext).sync
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build()
 
     fun getServerUrl(): String = prefs.getString("sync_url", "https://") ?: "https://"

@@ -3,9 +3,9 @@
     <base-config cleartextTrafficPermitted="false" />
     <!-- Exact classroom IP plus local discovery and private tailnet names. No IP wildcards. -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain>localhost</domain>
-        <domain>127.0.0.1</domain>
-        <domain>192.168.100.82</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">192.168.100.82</domain>
         <domain includeSubdomains="true">local</domain>
         <domain includeSubdomains="true">ts.net</domain>
     </domain-config>

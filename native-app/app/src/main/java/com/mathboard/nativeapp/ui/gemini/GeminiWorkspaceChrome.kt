@@ -161,7 +161,7 @@ import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
-import com.mathboard.nativeapp.ui.NotabilityTokens
+import com.mathboard.nativeapp.ui.TeachingPalette
 import kotlinx.coroutines.launch
 
 /**
@@ -955,7 +955,7 @@ private fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
 
         // Curated swatches with Notability-style white checkmark + quick-slot management
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(NotabilityTokens.curatedSwatches) { _, c ->
+            itemsIndexed(TeachingPalette.curatedSwatches) { _, c ->
                 val sel = c == state.activeColor
                 Box(
                     contentAlignment = Alignment.Center,

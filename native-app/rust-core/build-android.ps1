@@ -10,8 +10,9 @@ try {
     cargo build --locked --manifest-path "$PSScriptRoot/Cargo.toml" --target-dir $TargetDir --target aarch64-linux-android --release
     if ($LASTEXITCODE) { throw 'ARM64 build failed' }
     $lib = "$TargetDir/aarch64-linux-android/release/libmathboard_core.so"
-    & "$bin/llvm-readelf.exe" -l $lib | Select-String 'LOAD'
-    if ($LASTEXITCODE) { throw 'ELF validation failed' }
+    $loads = & "$bin/llvm-readelf.exe" -lW $lib | Select-String '^\s*LOAD\s'
+    $loads
+    if ($LASTEXITCODE -or !$loads -or ($loads | Where-Object { $_.Line -notmatch '0x4000\s*$' })) { throw 'Expected 16 KB alignment' }
     Copy-Item -LiteralPath $lib -Destination "$PSScriptRoot/../app/src/main/jniLibs/arm64-v8a/"
 } finally {
     $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $oldLinker

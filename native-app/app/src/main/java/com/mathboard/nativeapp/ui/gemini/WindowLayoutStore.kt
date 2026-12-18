@@ -7,7 +7,6 @@ import android.content.Context
  * for Orca AI, GeoGebra, and the Video Player windows so they reopen exactly where left off.
  */
 object WindowLayoutStore {
-    private const val PREFS = "mathboard_window_layouts_v1"
 
     data class SavedBounds(
         val mode: AiWindowMode,
@@ -28,7 +27,7 @@ object WindowLayoutStore {
         defaultFloatW: Float,
         defaultFloatH: Float
     ): SavedBounds {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = com.mathboard.nativeapp.storage.SettingsRepository(context).windows
         val modeName = sp.getString("${key}_mode", defaultMode.name) ?: defaultMode.name
         val mode = runCatching { AiWindowMode.valueOf(modeName) }.getOrDefault(defaultMode)
         return SavedBounds(
@@ -55,7 +54,7 @@ object WindowLayoutStore {
         bubbleOffsetX: Float,
         bubbleOffsetY: Float
     ) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        com.mathboard.nativeapp.storage.SettingsRepository(context).windows.edit()
             .putString("${key}_mode", mode.name)
             .putFloat("${key}_dock_w", dockedWidthDp)
             .putFloat("${key}_float_w", floatingWidthDp)

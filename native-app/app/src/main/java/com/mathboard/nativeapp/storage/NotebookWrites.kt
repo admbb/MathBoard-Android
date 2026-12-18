@@ -25,14 +25,25 @@ internal class NotebookWrites(
     private val latest = ConcurrentHashMap<String, NotebookDoc>()
     private val deleted = ConcurrentHashMap.newKeySet<String>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
+    private val generations = mutableMapOf<String, Long>()
     private val revision = AtomicLong()
     private class DiskQueue {
+        companion object {
+            // The replacement Activity must not overtake work still draining after a timeout.
+            @Volatile private var draining: Job? = null
+        }
+        private var previous = draining
         private val tasks = Channel<() -> Unit>(Channel.UNLIMITED)
         private val worker = CoroutineScope(Dispatchers.IO).launch {
+            previous?.join()
+            previous = null
             for (task in tasks) task()
         }
 
-        fun close() { tasks.close() }
+        fun close() {
+            draining = worker
+            tasks.close()
+        }
 
         fun enqueue(task: () -> Unit) {
             check(worker.isActive)
@@ -73,7 +84,8 @@ internal class NotebookWrites(
 
     fun request(doc: NotebookDoc) {
         if (doc.id in deleted) return
-        revision.incrementAndGet()
+        val version = revision.incrementAndGet()
+        generations[doc.id] = version
         doc.updatedAt = System.currentTimeMillis()
         latest[doc.id] = doc
         dirty.remove(doc.id)?.let { cancel(it) }
@@ -85,8 +97,10 @@ internal class NotebookWrites(
                     save(frozen)
                     failed.remove(doc.id)
                     post {
-                        if (latest[doc.id] === doc && doc.updatedAt == frozen.updatedAt && !dirty.containsKey(doc.id))
+                        if (generations[doc.id] == version) {
                             latest.remove(doc.id)
+                            generations.remove(doc.id)
+                        }
                     }
                 } catch (e: Exception) {
                     failed.add(doc.id)
@@ -99,6 +113,7 @@ internal class NotebookWrites(
     }
 
     fun delete(id: String) {
+        generations.remove(id)
         deleted.add(id)
         dirty.remove(id)?.let { cancel(it) }
         latest.remove(id)
@@ -112,10 +127,14 @@ internal class NotebookWrites(
         diskQueue.close()
     }
 
+    fun retryFailed() {
+        failed.toList().forEach { id -> if (id !in dirty) latest[id]?.let(::request) }
+    }
+
     /** True means the queue drained, including attempts that reported a save error.
      * Timing out never cancels an in-flight disk operation. */
     fun flush(timeoutMillis: Long = 3_000L): Boolean {
-        failed.toList().forEach { id -> if (id !in dirty) latest[id]?.let(::request) }
+        retryFailed()
         dirty.values.toList().forEach { cancel(it); it.run() }
         val last = tail ?: return true
         if (last.isCompleted) return true

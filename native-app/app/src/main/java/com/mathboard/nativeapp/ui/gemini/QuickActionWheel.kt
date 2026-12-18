@@ -45,11 +45,11 @@ private data class QuickItem(val label: String, val action: () -> Unit)
 @Composable
 internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("canvas_tools", 0) }
-    var labels by remember { mutableStateOf(prefs.getBoolean("quick_wheel_labels", true)) }
+    val prefs = remember(context) { com.mathboard.nativeapp.storage.SettingsRepository(context) }
+    var labels by remember { mutableStateOf(prefs.quickLabels) }
     LaunchedEffect(state) {
         if (!state.quickWheelPreferencesLoaded) {
-            state.quickWheelPinned = prefs.getBoolean("quick_wheel_pinned", false)
+            state.quickWheelPinned = prefs.quickPinned
             state.quickWheelExpanded = state.quickWheelPinned
             state.quickWheelPreferencesLoaded = true
         }
@@ -97,7 +97,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
         state.quickWheelPinned = value
         state.quickWheelExpanded = value
         state.quickWheelSettings = false
-        prefs.edit().putBoolean("quick_wheel_pinned", value).apply()
+        prefs.quickPinned = value
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val space = (maxHeight - 148.dp).coerceAtLeast(0.dp)
@@ -191,7 +191,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                         DropdownMenuItem(text = { Text(if (labels) "隐藏文字标签" else "显示文字标签") },
                             onClick = {
                                 labels = !labels
-                                prefs.edit().putBoolean("quick_wheel_labels", labels).apply()
+                                prefs.quickLabels = labels
                                 state.quickWheelSettings = false
                             })
                     }

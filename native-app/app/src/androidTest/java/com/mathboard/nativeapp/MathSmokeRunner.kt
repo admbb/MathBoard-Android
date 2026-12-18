@@ -73,7 +73,7 @@ class MathSmokeRunner : Instrumentation() {
         try {
             step {
                 field("repository").set(activity,storage)
-                field("currentDoc").set(activity,book)
+                activity.currentDoc = book
                 activity.toggleCompare()
                 val studio = (field("uiState").get(activity) as com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceState).desk
                 val right = active()
@@ -550,6 +550,7 @@ class MathSmokeRunner : Instrumentation() {
             canvasError?.let { throw it }
             NotebookArtworkCheck.run(targetContext)
             SheetRenderCheck(this).run()
+            checkStaticPage()
             checkWorkspace()
             RustMathCore.engineInfo() + " GGB offline + split UI OK · Artwork PDF / backup / overscroll / four dock drags OK · A4 boundary / eraser entry / drag / clip / mode / pages OK · tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
         }

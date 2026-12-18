@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mathboard.nativeapp.model.*
-import com.mathboard.nativeapp.ui.NotabilityTokens
+import com.mathboard.nativeapp.ui.TeachingPalette
 import kotlin.math.abs
 
 internal object ToolPresets {
@@ -188,7 +188,7 @@ private fun Swatches(state: GeminiWorkspaceState, actions: GeminiWorkspaceAction
     val palette = when (tool) {
         ToolType.HIGHLIGHTER -> ToolPresets.markerColors
         ToolType.LASER -> ToolPresets.laserColors
-        else -> state.quickColors + listOf(-1) + NotabilityTokens.curatedSwatches
+        else -> state.quickColors + listOf(-1) + TeachingPalette.curatedSwatches
     }
     val options = (palette + selectedColor).distinct()
     val colors = MaterialTheme.colorScheme

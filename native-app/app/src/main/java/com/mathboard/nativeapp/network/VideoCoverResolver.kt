@@ -33,6 +33,7 @@ class VideoCoverResolver {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(false)
         .build()
 
     suspend fun resolveToCard(rawInput: String, timestampNote: String): VideoCard = withContext(Dispatchers.IO) {

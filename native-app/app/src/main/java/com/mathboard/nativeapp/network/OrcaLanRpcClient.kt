@@ -115,14 +115,13 @@ class OrcaLanRpcClient(context: Context) {
     fun getConfig(): LanConfig {
         val prefs = prefs ?: return LanConfig()
         return LanConfig(
-        host = prefs.getString("host", "").orEmpty(),
-        port = prefs.getInt("port", 6768).coerceIn(1, 65535),
-        deviceToken = prefs.getString("device_token", "").orEmpty(),
-        serverPublicKeyB64 = prefs.getString("server_pubkey_b64", "").orEmpty(),
-        preferredAgent = prefs.getString("preferred_agent", "").orEmpty(),
-        preferredWorktree = prefs.getString("preferred_worktree", "").orEmpty()
-    )
-
+            host = prefs.getString("host", "").orEmpty(),
+            port = prefs.getInt("port", 6768).coerceIn(1, 65535),
+            deviceToken = prefs.getString("device_token", "").orEmpty(),
+            serverPublicKeyB64 = prefs.getString("server_pubkey_b64", "").orEmpty(),
+            preferredAgent = prefs.getString("preferred_agent", "").orEmpty(),
+            preferredWorktree = prefs.getString("preferred_worktree", "").orEmpty()
+        )
     }
 
     fun saveConfig(config: LanConfig) {
@@ -983,6 +982,7 @@ class OrcaLanRpcClient(context: Context) {
             if (v != 2 || endpoint.isEmpty() || deviceToken.isEmpty() || publicKeyB64.isEmpty()) return null
 
             val epUri = runCatching { URI(endpoint) }.getOrNull() ?: return null
+            if (!epUri.scheme.equals("ws", true) || epUri.userInfo != null) return null
             val host = epUri.host?.takeIf { it.isNotBlank() } ?: return null
             val port = if (epUri.port in 1..65535) epUri.port else 6768
 

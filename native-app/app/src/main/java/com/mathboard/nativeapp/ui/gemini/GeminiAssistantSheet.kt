@@ -163,8 +163,8 @@ internal fun GeminiAssistantScreen(
 ) {
     GeminiComposeTheme(darkTheme = darkTheme) {
         val context = LocalContext.current
-        val prefs = remember(context) { context.getSharedPreferences("assistant_teaching", Context.MODE_PRIVATE) }
-        var stage by remember(prefs) { mutableStateOf(TeachingStage.restore(prefs.getString("stage", null))) }
+        val prefs = remember(context) { com.mathboard.nativeapp.storage.SettingsRepository(context) }
+        var stage by remember(prefs) { mutableStateOf(TeachingStage.restore(prefs.stage)) }
         val scope = chat.scope
         val listState = chat.scroll
         val messages = chat.messages
@@ -652,7 +652,7 @@ internal fun GeminiAssistantScreen(
                             onStage = { next ->
                                 if (stage != next) {
                                     stage = next
-                                    prefs.edit().putString("stage", next.name).apply()
+                                    prefs.stage = next.name
                                     orcaClient.resetSession()
                                 }
                             },

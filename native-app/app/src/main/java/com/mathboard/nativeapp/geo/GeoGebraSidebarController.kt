@@ -34,6 +34,7 @@ class GeoGebraSidebarController(
     private val onRequestExportGgb: (base64Ggb: String) -> Unit,
     private val onOpenOfflineGeoFallback: () -> Unit,
     private val onRequestOpenWindow: () -> Unit = {},
+    val editing: androidx.compose.runtime.MutableState<com.mathboard.nativeapp.model.GeoGebraCard?> = androidx.compose.runtime.mutableStateOf(null),
     private val onModeChanged: (String) -> Unit = {}
 ) {
 
@@ -123,7 +124,6 @@ class GeoGebraSidebarController(
         evalJs("window.MathBoardGeo && window.MathBoardGeo.exportGgbBase64('ggb_export')")
     }
 
-    val editing = androidx.compose.runtime.mutableStateOf<com.mathboard.nativeapp.model.GeoGebraCard?>(null)
     var cardRequest: (Boolean) -> Unit = {}
     var cardResponse: ((String, String) -> Unit)? = null
     private var session = 0L

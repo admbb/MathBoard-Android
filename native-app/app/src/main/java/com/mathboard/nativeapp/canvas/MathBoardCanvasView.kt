@@ -1782,7 +1782,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val beamW = laserRadius * 0.44f / zoom
 
         if (laserMode == LaserMode.TRAIL && laserTrail.size >= 2) {
-            val list = laserTrail.toList()
+            val list = laserTrail
             for (i in 1 until list.size) {
                 val p0 = list[i - 1]
                 val p1 = list[i]
@@ -1866,7 +1866,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val renderStatic: (Canvas) -> Unit = ::drawCommitted
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lassoLoop = Path()
     private val hFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff0b57d0.toInt() }
     private val hStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE }
@@ -1923,7 +1922,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         activeStroke?.let {
             val saved = canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
-            drawSingleStroke(canvas, it, predictedPoint, activePaint)
+            drawSingleStroke(canvas, it, predictedPoint)
             canvas.restoreToCount(saved)
         }
 
@@ -2085,11 +2084,38 @@ class MathBoardCanvasView @JvmOverloads constructor(
             BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         }
 
-        internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, brush: Paint = Paint()) {
+        // Export may run concurrently with the presenter. Scratch objects belong to the rendering thread.
+        private class StrokeBrush {
+            val paint = Paint()
+            val fill = Paint()
+            val rect = RectF()
+            val path = Path()
+            private var dashUnit = 0f
+            private var dash: DashPathEffect? = null
+            fun dashed(unit: Float): DashPathEffect {
+                if (unit != dashUnit) {
+                    dash = DashPathEffect(floatArrayOf(unit * 4, unit * 3), 0f)
+                    dashUnit = unit
+                }
+                return dash!!
+            }
+            private var tint = 0
+            private var filter: PorterDuffColorFilter? = null
+            fun graphite(color: Int): PorterDuffColorFilter {
+                if (filter == null || tint != color) {
+                    filter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+                    tint = color
+                }
+                return filter!!
+            }
+        }
+        private val brushes = ThreadLocal.withInitial { StrokeBrush() }
+        internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?) {
+            val brush = brushes.get()!!
             val pts = stroke.points
             if (pts.isEmpty()) return
 
-            val paint = brush.apply {
+            val paint = brush.paint.apply {
                 reset()
                 isAntiAlias = true
                 color = stroke.color
@@ -2105,11 +2131,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 val b = pts.last()
                 if (stroke.dashed) {
                     val unit = stroke.width.coerceAtLeast(2f)
-                    paint.pathEffect = DashPathEffect(floatArrayOf(unit * 4, unit * 3), 0f)
+                    paint.pathEffect = brush.dashed(unit)
                 }
                 if (stroke.tool.canFill) {
-                    val rect = RectF(min(a.x,b.x), min(a.y,b.y), max(a.x,b.x), max(a.y,b.y))
-                    val path = Path().apply {
+                    val rect = brush.rect.apply { set(min(a.x,b.x), min(a.y,b.y), max(a.x,b.x), max(a.y,b.y)) }
+                    val path = brush.path.apply {
+                        rewind()
                         when (stroke.tool) {
                             ToolType.RECT -> addRect(rect, Path.Direction.CW)
                             ToolType.OVAL -> addOval(rect, Path.Direction.CW)
@@ -2122,7 +2149,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         }
                     }
                     if (stroke.filled) {
-                        val fill = Paint(paint).apply {
+                        val fill = brush.fill.apply {
+                            set(paint)
                             style = Paint.Style.FILL
                             pathEffect = null
                             alpha = stroke.alpha / 5
@@ -2134,7 +2162,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     // The renderer, lasso and eraser share the exact same arrowheads and axes.
                     for (edge in stroke.outlines()) {
                         if (edge.size == 3) paint.pathEffect = null
-                        val path = Path()
+                        val path = brush.path.apply { rewind() }
                         path.moveTo(edge.first().x, edge.first().y)
                         for (i in 1 until edge.size) path.lineTo(edge[i].x, edge[i].y)
                         canvas.drawPath(path, paint)
@@ -2147,7 +2175,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 paint.style = Paint.Style.FILL
                 if (stroke.tool == ToolType.PENCIL) {
                     paint.shader = graphiteGrainShader
-                    paint.colorFilter = PorterDuffColorFilter(stroke.color, PorterDuff.Mode.SRC_IN)
+                    paint.colorFilter = brush.graphite(stroke.color)
                 }
                 canvas.drawCircle(pts[0].x, pts[0].y, stroke.width * 0.5f, paint)
                 return
@@ -2155,7 +2183,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
             if (stroke.tool == ToolType.HIGHLIGHTER) {
                 paint.strokeCap = Paint.Cap.SQUARE
-                val path = Path().apply { moveTo(pts[0].x, pts[0].y) }
+                val path = brush.path.apply { rewind(); moveTo(pts[0].x, pts[0].y) }
                 for (i in 1 until pts.size) {
                     val prev = pts[i - 1]; val cur = pts[i]
                     path.quadTo(prev.x, prev.y, (prev.x + cur.x) / 2f, (prev.y + cur.y) / 2f)
@@ -2169,7 +2197,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             // Authentic Graphite Pencil: paper-tooth grain texture + pressure darkness + S Pen tilt shading!
             if (stroke.tool == ToolType.PENCIL) {
                 paint.shader = graphiteGrainShader
-                paint.colorFilter = PorterDuffColorFilter(stroke.color, PorterDuff.Mode.SRC_IN)
+                paint.colorFilter = brush.graphite(stroke.color)
                 val baseAlpha = stroke.alpha.coerceIn(70, 245)
                 for (i in 1 until pts.size + (if (predicted == null) 0 else 1)) {
                     val p0 = pts[i - 1]
