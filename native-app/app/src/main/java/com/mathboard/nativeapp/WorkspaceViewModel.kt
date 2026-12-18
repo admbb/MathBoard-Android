@@ -7,9 +7,41 @@ import com.mathboard.nativeapp.model.*
 import com.mathboard.nativeapp.storage.*
 import com.mathboard.nativeapp.ui.gemini.SplitCompareState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.*
+
+internal sealed interface WorkspaceEvent {
+    data class Tool(val tool:ToolType):WorkspaceEvent
+    data object Undo:WorkspaceEvent
+    data object Redo:WorkspaceEvent
+    data object Compare:WorkspaceEvent
+    data object Swap:WorkspaceEvent
+    data class Copy(val whole:Boolean):WorkspaceEvent
+    data class Select(val doc:NotebookDoc):WorkspaceEvent
+    data class Geo(val update:Boolean):WorkspaceEvent
+    data class Pane(val index:Int,val delta:Int,val book:NotebookDoc?,val lock:Boolean):WorkspaceEvent
+}
+internal data class WorkspaceUiState(val id:String, val index:Int, val title:String,
+    val side:SplitCompareState.Side?, val tool:ToolType, val leftId:String?, val rightId:String?)
+
 
 /** Only IDs and page indices belong in the state bundle. Never store a View or bitmap here. */
 internal class WorkspaceViewModel(private val state: SavedStateHandle) : ViewModel() {
+    private val flow = MutableStateFlow<WorkspaceUiState?>(null)
+    val ui = flow.asStateFlow()
+
+    fun publish(tool:ToolType) {
+        val split = comparison
+        flow.value = WorkspaceUiState(currentDoc.id, currentDoc.activePageIndex,currentDoc.title,
+            split?.active,tool,split?.left?.doc?.id,split?.right?.doc?.id)
+    }
+
+    // Host owns the Views. Never retain its effect handler after this dispatch.
+    fun onEvent(event:WorkspaceEvent, effect:(WorkspaceEvent)->ToolType) {
+        if ((event is WorkspaceEvent.Copy || event is WorkspaceEvent.Swap ||
+             event is WorkspaceEvent.Pane) && comparison == null) return
+        publish(effect(event))
+    }
+
     lateinit var currentDoc: NotebookDoc
     var comparison: SplitCompareState? = null
     val editing = mutableStateOf<GeoGebraCard?>(null)

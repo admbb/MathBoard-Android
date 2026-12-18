@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp
 
 import com.mathboard.nativeapp.storage.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
@@ -279,7 +280,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             onModeChanged = { mode -> uiState.geoGebraMode = mode }
         )
 
-        geoGebraSidebar.cardRequest = ::saveGeoCard
+        geoGebraSidebar.cardRequest = { dispatch(WorkspaceEvent.Geo(it)) }
         geoGebraSidebar.onPreview = { card, png ->
             lifecycleScope.launch {
                 val preview = withContext(Dispatchers.IO) {
@@ -317,6 +318,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             setContent {
+                val active = workspace.ui.collectAsStateWithLifecycle().value
+                androidx.compose.runtime.LaunchedEffect(active?.id, active?.title) { active?.let { this@MainActivity.title = it.title } }
                 if (geometryOpen.value) DynamicGeometryDialog.Content(uiState.isDarkUi, { geometryOpen.value = false }) { b64, w, h ->
                     if (!canvasView.readOnlyReferenceMode) canvasView.addImageCard(b64, w, h)
                 }
@@ -371,6 +374,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     internal fun syncUiStateFromDoc() {
+        workspace.publish(uiState.activeTool)
         val page = currentDoc.currentPage()
         uiState.design = currentDoc.design
         uiState.docTitle = currentDoc.title
@@ -395,10 +399,25 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     internal var splitRow: android.widget.LinearLayout? = null
     internal val jobs get() = workspace.backgrounds
 
-    override fun toggleCompare() = performToggleCompare()
-    override fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean) = performChangePane(i, delta, book, lock)
-    override fun swapPanes() = performSwapPanes()
-    override fun copyAcross(whole:Boolean) = performCopyAcross(whole)
+    private fun dispatch(input:WorkspaceEvent):Unit = workspace.onEvent(input) { event ->
+        when(event) {
+            WorkspaceEvent.Compare -> performToggleCompare()
+            WorkspaceEvent.Undo -> undo()
+            WorkspaceEvent.Redo -> redo()
+            WorkspaceEvent.Swap -> performSwapPanes()
+            is WorkspaceEvent.Select -> selectNotebook(event.doc)
+            is WorkspaceEvent.Tool -> selectTool(event.tool)
+            is WorkspaceEvent.Copy -> performCopyAcross(event.whole)
+            is WorkspaceEvent.Geo -> saveGeoCard(event.update)
+            is WorkspaceEvent.Pane -> performChangePane(event.index,event.delta,event.book,event.lock)
+        }
+        uiState.activeTool
+    }
+
+    override fun toggleCompare() = dispatch(WorkspaceEvent.Compare)
+    override fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean) = dispatch(WorkspaceEvent.Pane(i,delta,book,lock))
+    override fun swapPanes() = dispatch(WorkspaceEvent.Swap)
+    override fun copyAcross(whole:Boolean) = dispatch(WorkspaceEvent.Copy(whole))
 
     internal var backgroundJob: kotlinx.coroutines.Job?
         get() = workspace.background
@@ -406,7 +425,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     internal val toolPrefs by lazy { settings.tools }
 
-    override fun onSelectTool(tool: ToolType) = selectTool(tool)
+    override fun onSelectTool(tool: ToolType) = dispatch(WorkspaceEvent.Tool(tool))
 
     internal var frontInk: com.mathboard.nativeapp.canvas.InkRendererAdapter? = null
     override fun onStart() {
@@ -474,8 +493,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onSelectPaperStyle(style: PaperStyle) = selectPaperStyle(style)
     override fun onApplyTemplate() = applyTemplate()
     override fun onSelectPaperTheme(theme: PaperTheme) = selectPaperTheme(theme)
-    override fun onUndo() = undo()
-    override fun onRedo() = redo()
+    override fun onUndo() = dispatch(WorkspaceEvent.Undo)
+    override fun onRedo() = dispatch(WorkspaceEvent.Redo)
     override fun onResetZoom() = resetZoom()
     override fun onToggleBookmark() = toggleBookmark()
     override fun onNavigatePage(delta: Int) = navigatePage(delta)
@@ -578,7 +597,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onCurrentNotebook(): NotebookDoc = currentDoc
 
-    override fun onSelectNotebook(doc: NotebookDoc) = selectNotebook(doc)
+    override fun onSelectNotebook(doc: NotebookDoc) = dispatch(WorkspaceEvent.Select(doc))
     override fun onCreateNotebook(count: Int) = createNotebook(count)
     override suspend fun onDuplicateNotebook(docId: String) = duplicateNotebook(docId)
     override fun onDeleteNotebook(docId: String) = deleteNotebook(docId)
