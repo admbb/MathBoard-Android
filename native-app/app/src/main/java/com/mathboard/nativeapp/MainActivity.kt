@@ -254,6 +254,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             }
         }
         uiState.desk.board = canvasView
+        uiState.desk.previewNote = ::renderReferenceNote
         uiState.desk.recognize = { recognizeBitmap(it, uiState.useLocalFormulaOcr) }
 
         // 2. 100% Offline Bundled GeoGebra 5.4 Controller (hosted inside Gemini-style GeoGebraWindowHost!)

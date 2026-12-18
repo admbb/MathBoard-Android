@@ -38,11 +38,13 @@ internal fun WorkspacePill(modifier: Modifier = Modifier, content: @Composable R
 @Composable
 internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     val colors = MaterialTheme.colorScheme
+    var tools by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val inline = maxWidth >= 620.dp
         val compact = maxWidth < 530.dp
         val button = Modifier.size(if (compact) 32.dp else 38.dp)
-        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = (maxWidth - if (compact) 208.dp else 286.dp).coerceAtLeast(80.dp))
+        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = (maxWidth - if (compact) 180.dp else if (tools && maxWidth >= 620.dp) 370.dp else 250.dp).coerceAtLeast(80.dp))
             .onGloballyPositioned { state.topLeftBounds = it.boundsInRoot() }) {
             IconButton({ state.showBookshelfDrawer = true }, button) {
                 Icon(Icons.AutoMirrored.Rounded.MenuBook, "书架", Modifier.size(21.dp))
@@ -86,16 +88,36 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                     .semantics { contentDescription = title; this.selected = selected }) { icon() }
             }
             val d = state.desk
-            action("资料预览", d.expanded, {
+
+            fun preview() {
                 d.open = true
                 d.expanded = !d.expanded
                 d.panel = false
                 state.insertOpen = false
                 state.activeToolSettingsTarget = null
-            }) { Icon(Icons.Rounded.FolderOpen, "PDF 与图片文件夹", Modifier.size(21.dp)) }
-            action("演播投屏", d.panel, { d.panel = !d.panel }) {
-                Icon(Icons.Rounded.Cast, "投屏", Modifier.size(20.dp), if(d.frozen || d.black) Color(0xffd78110)
-                    else if(d.live) Color(0xff009768) else colors.onSurface)
+            }
+            val castTint = when {
+                d.frozen || d.black -> Color(0xffd78110)
+                d.live -> Color(0xff009768)
+                else -> colors.onSurface
+            }
+            Box {
+                action(if (tools) "收起预览、投屏、对照" else "展开预览、投屏、对照",
+                    tools || d.expanded || d.panel, { tools = !tools }) {
+                    Icon(if(tools) Icons.Rounded.KeyboardDoubleArrowRight else Icons.Rounded.KeyboardDoubleArrowLeft,
+                        null, Modifier.size(20.dp), castTint)
+                }
+                if(!inline) DropdownMenu(tools,{tools=false}) {
+                    DropdownMenuItem({Text("资料预览")},{tools=false;preview()},leadingIcon={Icon(Icons.Rounded.FolderOpen,null)})
+                    DropdownMenuItem({Text("演播投屏")},{tools=false;d.panel=!d.panel},leadingIcon={Icon(Icons.Rounded.Cast,null,tint=castTint)})
+                    DropdownMenuItem({Text("左右对照")},{tools=false;actions.toggleCompare()},leadingIcon={Icon(Icons.Rounded.ViewWeek,null)})
+                }
+            }
+            if (inline && tools) {
+                action("资料预览",d.expanded,::preview) { Icon(Icons.Rounded.FolderOpen,null,Modifier.size(21.dp)) }
+                action("演播投屏",d.panel,{d.panel=!d.panel}) { Icon(Icons.Rounded.Cast,null,Modifier.size(20.dp),castTint) }
+                action("左右对照",false,actions::toggleCompare) { Icon(Icons.Rounded.ViewWeek,null,Modifier.size(21.dp)) }
+                VerticalDivider(Modifier.height(18.dp).padding(horizontal=3.dp))
             }
             action("AI", state.showGeminiAi, {
                 if (state.showGeminiAi) {
@@ -122,9 +144,6 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                         }
                     }
                 }
-            }
-            if (!compact) action("左右对照", false, actions::toggleCompare) {
-                Icon(Icons.Rounded.ViewWeek, null, Modifier.size(21.dp))
             }
             action("书签", state.isBookmarked, actions::onToggleBookmark) {
                 Icon(if (state.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,

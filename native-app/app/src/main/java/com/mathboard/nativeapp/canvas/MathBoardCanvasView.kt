@@ -772,12 +772,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    internal fun insertReference(png:String, aspect:Float, left:Float) {
+    internal fun insertReference(png:String, aspect:Float, panelLeft:Float, panelRight:Float) {
         if (readOnlyReferenceMode) return
-        val w = minOf(620f, 800f*aspect, (width-left)*.75f/zoom, height*.7f*aspect/zoom)
+        val rightGap = width-panelRight
+        val available = maxOf(panelLeft,rightGap).takeIf { it > width*.2f } ?: width.toFloat()
+        val center = if (rightGap >= panelLeft) width-available/2 else available/2
+        val w = minOf(620f, 800f*aspect, available*.75f/zoom, height*.7f*aspect/zoom)
         if (w <= 0) return
         val h = w/aspect
-        val x = ((width+left)/2-offsetX)/zoom-w/2
+        val x = (center-offsetX)/zoom-w/2
         val y = (height/2-offsetY)/zoom-h/2
         val card = ImageCard(x=if(pageBoundary==null) x else x.coerceIn(0f,A4_WIDTH-w),
             y=if(pageBoundary==null) y else y.coerceIn(0f,A4_HEIGHT-h),width=w,height=h,imageBase64=png)

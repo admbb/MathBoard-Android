@@ -19,7 +19,10 @@ internal class Studio {
     var choosing = false
     var open by mutableStateOf(false)
     var expanded by mutableStateOf(false)
-    var width by mutableStateOf(0.dp)
+    var previewLeft = 0f
+    var previewRight = 0f
+    var showNotes by mutableStateOf(false)
+    lateinit var previewNote: suspend (String,Int) -> Bitmap
     var panel by mutableStateOf(false)
     var displays by mutableStateOf(emptyList<Display>())
     var feed by mutableStateOf(Feed.BOARD)

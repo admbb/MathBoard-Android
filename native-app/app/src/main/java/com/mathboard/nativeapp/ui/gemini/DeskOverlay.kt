@@ -101,7 +101,6 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
     var clean by remember { mutableStateOf(prefs.clean) }
     var region by remember { mutableStateOf<NormalizedRegion?>(null) }
     var jump by remember { mutableStateOf(false) }
-    val fraction = d.externalFraction
     val index = if(folder) images.indexOfFirst { it.uri==selected }.coerceAtLeast(0) else pdfList.firstVisibleItemIndex
     val count = if(folder) images.size else pages
     val page = if(folder) images.getOrNull(index)?.let { SourcePage(it.uri,revision=it.modified+refresh) }
@@ -146,13 +145,12 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
             if(isActive) { error="无法读取资料，请重新选择并授权"; if(folder) images=emptyList() else pages=0 }
         }
     }
-    LaunchedEffect(page,comparing) { d.select(if(comparing) null else page); region=null }
+    LaunchedEffect(page,comparing,d.showNotes) { d.select(if(comparing || d.showNotes) null else page); region=null }
     DisposableEffect(d) { onDispose { d.select(null); d.board.reserveReference(0f); scope.launch(NonCancellable) { d.pages.release() } } }
     fun go(i:Int) {
         if(i !in 0 until count) return
         if(folder) selected=images[i].uri else scope.launch { pdfList.scrollToItem(i) }
     }
-    val density = LocalDensity.current
     fun insert(src:SourcePage,area:NormalizedRegion=fullPage,ocr:Boolean=false) {
         if(busy) return
         busy=true
@@ -167,7 +165,7 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
                         check(b.compress(b.referenceFormat(),88,buf))
                         Base64.encodeToString(buf.toByteArray(),Base64.NO_WRAP)
                     }
-                    if(oldPage===d.board.referenceTarget()) d.board.insertReference(data,b.width.toFloat()/b.height,with(density){d.width.toPx()})
+                    if(oldPage===d.board.referenceTarget()) d.board.insertReference(data,b.width.toFloat()/b.height,d.previewLeft,d.previewRight)
                     else hint("页面已切换，请重新插入")
                 }
             } catch(e:Exception) { if(isActive) hint("摘录失败，请刷新或重新授权") }
@@ -176,111 +174,130 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
     }
 
     if (comparing) return
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        val limit=if(maxWidth<620.dp) (maxWidth-48.dp).coerceAtLeast(1.dp) else maxWidth*.52f
-        val w=if(maxWidth<620.dp) limit else (maxWidth*fraction).coerceIn(320.dp,limit)
-        val occupied = if(d.expanded) with(density){(w+10.dp).toPx()} else 0f
-        LaunchedEffect(w,occupied) {
-            d.width=w+10.dp
-            d.board.reserveReference(occupied)
-        }
-        val total=constraints.maxWidth.toFloat()
-        AnimatedVisibility(d.expanded,enter=slideInHorizontally { -it },exit=slideOutHorizontally { -it }) {
-            Row(Modifier.padding(start=10.dp,top=64.dp,bottom=12.dp).fillMaxHeight(),verticalAlignment=Alignment.CenterVertically) {
-                Surface(Modifier.width(w).fillMaxHeight(),shape=RoundedCornerShape(20.dp),shadowElevation=8.dp,
-                    border=if(d.live && d.feed!=Feed.BOARD) BorderStroke(2.dp,signal) else null) {
-                    Column(Modifier.padding(horizontal=8.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            if(actions!=null) FilterChip(false,actions::toggleCompare,{Text("笔记")})
-                            listOf("PDF",if(w<410.dp)"图库" else "图片文件夹").forEachIndexed { i,s ->
-                                FilterChip(folder==(i==1),{
-                                    d.folder=i==1
-                                    crop=false
-                                },{Text(s)})
-                            }
-                            Spacer(Modifier.weight(1f))
-                            IconButton({d.retract()}) {Icon(Icons.Rounded.FirstPage,"缩进")}
-                            IconButton({d.open=false; d.retract()}) {Icon(Icons.Rounded.Close,"关闭资料")}
-                        }
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            TextButton({choose()},Modifier.weight(1f)) {
-                                Text(uri?.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
-                                    ?: if(folder)"选择图片文件夹" else "选择 PDF",maxLines=1,overflow=TextOverflow.Ellipsis)
-                                Icon(Icons.Rounded.ArrowDropDown,null)
-                            }
-                            if(folder){
-                                IconButton({recent=!recent}) {Icon(if(recent) Icons.Rounded.Schedule else Icons.Rounded.SortByAlpha,"切换名称或时间排序")}
-                                IconButton({refresh++}) {Icon(Icons.Rounded.Refresh,"刷新")}
-                                IconButton({single=!single}) {Icon(if(single) Icons.Rounded.GridView else Icons.Rounded.Image,"网格或单图")}
-                            }
-                        }
-                        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if(error.isNotEmpty()) Text(error)
-                        if(page!=null) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
-                                IconButton({go(index-1)},enabled=index>0){Icon(Icons.Rounded.ChevronLeft,"上一页")}
-                                TextButton({jump=true}) { Text("${index+1}/$count") }
-                                IconButton({go(index+1)},enabled=index+1<count){Icon(Icons.Rounded.ChevronRight,"下一页")}
-                                FilterChip(crop,{crop=!crop; single=true; region=null},{Text("框选")})
-                                FilterChip(clean,{ clean=!clean; prefs.clean=clean },{Text("去白底")})
-                            }
-                            if(jump) {
-                                var num by remember { mutableStateOf("") }
-                                Row {
-                                    OutlinedTextField(num,{num=it.filter(Char::isDigit)},Modifier.weight(1f),singleLine=true)
-                                    TextButton({go((num.toIntOrNull()?:0)-1);jump=false}) {Text("跳转")}
-                                }
-                            }
-                            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                TextButton({insert(page,region?:fullPage)},enabled=!busy) {Text(if(region!=null)"插入选区" else if(folder)"整图插入" else "整页插入")}
-                                TextButton({insert(page,region?:fullPage,true)},enabled=!busy) {Text("Σ 转公式")}
-                                if(crop) Text("单指或笔框选 · 双指缩放",fontSize=11.sp)
-                            }
-                            if(folder && !single) LazyVerticalGrid(GridCells.Fixed(2),state=grid) {
-                                items(images,key={it.uri.toString()}) { item ->
-                                    val src=SourcePage(item.uri,revision=item.modified+refresh)
-                                    Column(Modifier.padding(3.dp).border(1.dp,if(selected==item.uri) Color(0xff1976ff) else Color.LightGray,RoundedCornerShape(12.dp))
-                                        .clickable {selected=item.uri;single=true}.padding(5.dp)) {
-                                        Box {
-                                            Preview(d.pages,src,true,false,null){}
-                                            IconButton({insert(src)},Modifier.align(Alignment.TopEnd).background(Color.White, RoundedCornerShape(20.dp))) {
-                                                Icon(Icons.Rounded.Add,"整图插入",tint=Color(0xff1455c6))
-                                            }
-                                        }
-                                        Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=12.sp)
-                                    }
-                                }
-                            } else if(folder) Box(Modifier.verticalScroll(rememberScrollState())) {
-                                Preview(d.pages,page,false,crop,region){region=it}
-                            } else LazyColumn(state=pdfList,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                                items(pages) { n ->
-                                    Preview(d.pages,SourcePage(page.uri,n),false,crop && n==index,if(n==index)region else null){ region=it }
-                                }
-                            }
-                        }
+    var bookId by remember { mutableStateOf<String?>(null) }
+    var bookIndex by remember { mutableIntStateOf(0) }
+    val tab=when { d.showNotes -> 0;folder -> 2;else -> 1 }
+    val progress=when { d.showNotes -> "P."+(bookIndex+1); count==0 -> "—";folder -> (index+1).toString()+"/"+count;else -> "P."+(index+1) }
+    ReferenceWindow(d,signal,tab,progress,{ next ->
+        d.showNotes = next==0
+        if(next!=0) d.folder=next==2
+        crop=false
+        region=null
+        jump=false
+    }) {
+        if (d.showNotes && actions!=null) {
+            NotePreview(d,actions,bookId,bookIndex) { id,n -> bookId=id; bookIndex=n }
+        } else {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                TextButton({choose()},Modifier.weight(1f)) {
+                    Text(uri?.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                        ?: if(folder)"选择图片文件夹" else "选择 PDF",maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Icon(Icons.Rounded.ArrowDropDown,null)
+                }
+                if(folder){
+                    IconButton({recent=!recent}) {Icon(if(recent) Icons.Rounded.Schedule else Icons.Rounded.SortByAlpha,"切换名称或时间排序")}
+                    IconButton({refresh++}) {Icon(Icons.Rounded.Refresh,"刷新")}
+                    IconButton({single=!single}) {Icon(if(single) Icons.Rounded.GridView else Icons.Rounded.Image,"网格或单图")}
+                }
+            }
+            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(error.isNotEmpty()) Text(error)
+            if(page!=null) {
+                Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                    IconButton({go(index-1)},enabled=index>0){Icon(Icons.Rounded.ChevronLeft,"上一页")}
+                    TextButton({jump=true}) { Text("${index+1}/$count") }
+                    IconButton({go(index+1)},enabled=index+1<count){Icon(Icons.Rounded.ChevronRight,"下一页")}
+                    FilterChip(crop,{crop=!crop; single=true; region=null},{Text("框选")})
+                    FilterChip(clean,{ clean=!clean; prefs.clean=clean },{Text("去白底")})
+                }
+                if(jump) {
+                    var num by remember { mutableStateOf("") }
+                    Row {
+                        OutlinedTextField(num,{num=it.filter(Char::isDigit)},Modifier.weight(1f),singleLine=true)
+                        TextButton({go((num.toIntOrNull()?:0)-1);jump=false}) {Text("跳转")}
                     }
                 }
-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    IconButton({d.retract()},Modifier.width(26.dp).height(54.dp).background(Color(0xffdce7ff),RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp))) {
-                        Icon(Icons.Rounded.ChevronLeft,"收起",tint=Color(0xff255ac1))
-                    }
-                    if(this@BoxWithConstraints.maxWidth>=620.dp) Box(Modifier.size(26.dp,80.dp).pointerInput(total) {
-                        detectHorizontalDragGestures { change,dx ->
-                            change.consume()
-                            d.adjust((d.externalFraction+dx/total).coerceIn(320.dp.toPx()/total,.52f))
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton({insert(page,region?:fullPage)},enabled=!busy) {Text(if(region!=null)"插入选区" else if(folder)"整图插入" else "整页插入")}
+                    TextButton({insert(page,region?:fullPage,true)},enabled=!busy) {Text("Σ 转公式")}
+                    if(crop) Text("单指或笔框选 · 双指缩放",fontSize=11.sp)
+                }
+                if(folder && !single) LazyVerticalGrid(GridCells.Fixed(2),state=grid) {
+                    items(images,key={it.uri.toString()}) { item ->
+                        val src=SourcePage(item.uri,revision=item.modified+refresh)
+                        Column(Modifier.padding(3.dp).border(1.dp,if(selected==item.uri) Color(0xff1976ff) else Color.LightGray,RoundedCornerShape(12.dp))
+                            .clickable {selected=item.uri;single=true}.padding(5.dp)) {
+                            Box {
+                                Preview(d.pages,src,true,false,null){}
+                                IconButton({insert(src)},Modifier.align(Alignment.TopEnd).background(Color.White, RoundedCornerShape(20.dp))) {
+                                    Icon(Icons.Rounded.Add,"整图插入",tint=Color(0xff1455c6))
+                                }
+                            }
+                            Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=12.sp)
                         }
-                    },contentAlignment=Alignment.Center) { Box(Modifier.size(5.dp,36.dp).background(Color.Gray,RoundedCornerShape(4.dp))) }
+                    }
+                } else if(folder) Box(Modifier.verticalScroll(rememberScrollState())) {
+                    Preview(d.pages,page,false,crop,region){region=it}
+                } else LazyColumn(state=pdfList,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    items(pages) { n ->
+                        Preview(d.pages,SourcePage(page.uri,n),false,crop && n==index,if(n==index)region else null){ region=it }
+                    }
+                }
+            }
+            if(page==null && error.isEmpty() && uri==null) {
+                Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                    FilledTonalButton({choose()}) {
+                        Icon(if(folder) Icons.Rounded.PhotoLibrary else Icons.Rounded.PictureAsPdf,null,Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if(folder)"打开图片文件夹" else "打开 PDF 讲义")
+                    }
                 }
             }
         }
-        if(!d.expanded) Surface(onClick={d.expanded=true},modifier=Modifier.offset(y=maxHeight*.35f-44.dp)
-            .size(32.dp,88.dp).systemGestureExclusion(),shadowElevation=4.dp,shape=RoundedCornerShape(topEnd=16.dp,bottomEnd=16.dp)) {
-            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.SpaceEvenly) {
-                Icon(if(folder) Icons.Rounded.PhotoLibrary else Icons.Rounded.PictureAsPdf,null,Modifier.size(18.dp))
-                Text(if(count==0)"—" else if(folder)"${index+1}/$count" else "P.${index+1}",fontSize=9.sp)
-                Icon(Icons.Rounded.ChevronRight,"展开资料")
+    }
+}
+
+@Composable
+private fun NotePreview(d:Studio,actions:GeminiWorkspaceActions,selected:String?,index:Int,
+    select:(String,Int)->Unit) {
+    val current=actions.onCurrentNotebook()
+    var menu by remember { mutableStateOf(false) }
+    val books by produceState(emptyList<com.mathboard.nativeapp.storage.BookSummary>(),menu) {
+        value=actions.bookSummaries()
+    }
+    val book=books.firstOrNull { it.id==(selected ?: current.id) }
+    val id=book?.id ?: selected ?: current.id
+    val count=if(id==current.id) current.pages.size else book?.count ?: (index+1)
+    val n=(if(selected==null) current.activePageIndex else index).coerceIn(0,(count-1).coerceAtLeast(0))
+    LaunchedEffect(id,n) { select(id,n) }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            TextButton({menu=true}) {
+                Text(book?.title ?: current.title,Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis)
+                Icon(Icons.Rounded.ArrowDropDown,null)
+            }
+            DropdownMenu(menu,{menu=false}) {
+                books.forEach { entry ->
+                    DropdownMenuItem({Text(entry.title,maxLines=1,overflow=TextOverflow.Ellipsis)},
+                        { menu=false;select(entry.id,0) })
+                }
             }
         }
+        IconButton({select(id,n-1)},enabled=n>0,modifier=Modifier.size(34.dp)){Icon(Icons.Rounded.ChevronLeft,"上一页")}
+        Text((n+1).toString()+"/"+count,fontSize=12.sp)
+        IconButton({select(id,n+1)},enabled=n+1<count,modifier=Modifier.size(34.dp)){Icon(Icons.Rounded.ChevronRight,"下一页")}
+    }
+    key(id,n) {
+        var image by remember { mutableStateOf<Bitmap?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            try { image=d.previewNote(id,n) }
+            catch(e:Exception){ if(isActive) failed=true }
+        }
+        val b=image
+        if(b==null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+            if(failed) Text("无法读取此页，请重新选择笔记") else CircularProgressIndicator()
+        } else Box(Modifier.verticalScroll(rememberScrollState())) { ZoomImage(b,false,null){} }
     }
 }
 
@@ -304,10 +321,15 @@ private fun Preview(pages:PdfPages,src:SourcePage,thumb:Boolean,crop:Boolean,reg
         Image(b.asImageBitmap(),null,Modifier.fillMaxWidth().height(110.dp))
         return
     }
-    var scale by remember(src){ mutableFloatStateOf(1f) }
-    var pan by remember(src){ mutableStateOf(Offset.Zero) }
+    ZoomImage(b,crop,region,onCrop)
+}
+
+@Composable
+private fun ZoomImage(b:Bitmap,crop:Boolean,region:NormalizedRegion?,onCrop:(NormalizedRegion)->Unit) {
+    var scale by remember(b){ mutableFloatStateOf(1f) }
+    var pan by remember(b){ mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxWidth().aspectRatio(b.width.toFloat()/b.height).clipToBounds()
-        .pointerInput(src,crop) {
+        .pointerInput(b,crop) {
             awaitEachGesture {
                 val down=awaitFirstDown(false,PointerEventPass.Initial)
                 fun norm(p:Offset):Offset {

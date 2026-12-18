@@ -34,6 +34,7 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
                             TextButton({
                                 actions.changePane(1,0,null,false)
                                 actions.toggleCompare()
+                                desk.showNotes=false
                                 desk.folder=index==1
                                 desk.open=true
                                 desk.expanded=true

@@ -82,9 +82,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
         val vertical = edge == DockEdge.LEFT || edge == DockEdge.RIGHT
         val scroll = rememberScrollState()
         LaunchedEffect(scroll.isScrollInProgress) { if (scroll.isScrollInProgress) dismissOptions() }
-        val panel = if (state.desk.expanded) androidx.compose.ui.geometry.Rect(0f,0f,
-            with(density){ (state.desk.width + 66.dp).toPx() },constraints.maxHeight.toFloat())
-            else state.sideSheetBounds?.takeIf { state.insertWide && state.activeSheet != null && state.activeSheet != WorkspaceSheet.BOOKSHELF }
+        val panel = state.sideSheetBounds?.takeIf { state.insertWide && state.activeSheet != null && state.activeSheet != WorkspaceSheet.BOOKSHELF }
             ?: state.insertBounds?.takeIf { state.insertOpen && state.insertWide }
             ?: state.geoBounds?.takeIf { state.geoGebraOpen && state.geoGebraWindowMode != AiWindowMode.MINIMIZED }
             ?: state.aiBounds?.takeIf { state.showGeminiAi && state.aiWindowMode != AiWindowMode.MINIMIZED }
