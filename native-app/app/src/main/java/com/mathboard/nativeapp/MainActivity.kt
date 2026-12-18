@@ -38,6 +38,7 @@ import com.mathboard.nativeapp.model.LassoMode
 import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
+import com.mathboard.nativeapp.model.GeoGebraCard
 import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.NotebookDesign
 import com.mathboard.nativeapp.model.NotebookDoc
@@ -245,6 +246,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             onModeChanged = { mode -> uiState.geoGebraMode = mode }
         )
 
+        geoGebraSidebar.cardRequest = ::saveGeoCard
         loadQuickColors()
         val prefs = getSharedPreferences("mathboard_prefs", Context.MODE_PRIVATE)
         val mode = prefs.getString("lasso_mode", null)
@@ -1082,13 +1084,60 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             val str = uri.toString()
             when {
                 mime.contains("pdf") || str.endsWith(".pdf", ignoreCase = true) -> importPdfFromUri(uri)
-                str.endsWith(".ggb", ignoreCase = true) -> importGgbFromUri(uri)
+                mime == "application/vnd.geogebra.file" || str.endsWith(".ggb", ignoreCase = true) -> importGgbFromUri(uri,true)
                 else -> importMathNoteFromUri(uri)
             }
         }
     }
 
-    private fun importGgbFromUri(uri: Uri) {
+    private val pickGgbCard = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) importGgbFromUri(it, true)
+    }
+    override fun onImportGgbCard() = pickGgbCard.launch(arrayOf("*/*"))
+
+    override fun onGeoGebraCardTapped(card: GeoGebraCard) {
+        val origin = canvasView.referenceTarget()
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.ggbStore.read(card.ggbFileName) } }
+                .onSuccess { if (canvasView.referenceTarget() === origin) geoGebraSidebar.openCard(card,it) }
+                .onFailure { Toast.makeText(this@MainActivity,it.message,Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun saveGeoCard(update: Boolean) {
+        val board = canvasView
+        val page = board.referenceTarget()
+        val old = if (update) geoGebraSidebar.editing.value ?: return else null
+        if (board.readOnlyReferenceMode || (old != null && page.geogebras.none { it === old })) {
+            Toast.makeText(this,"请回到原卡片所在的可编辑页面",Toast.LENGTH_SHORT).show()
+            return
+        }
+        geoGebraSidebar.cardResponse = response@{ tag, data ->
+            if (update != (tag == "ggb_card_update")) return@response
+            geoGebraSidebar.cardResponse = null
+            lifecycleScope.launch {
+                try {
+                    val (hash,mode,preview) = withContext(Dispatchers.IO) {
+                        val o = org.json.JSONObject(data)
+                        val bytes = Base64.decode(o.getString("b64"),Base64.DEFAULT)
+                        val png = Base64.decode(o.getString("png"),Base64.DEFAULT)
+                        Triple(repository.ggbStore.store(bytes),o.getString("mode"),repository.ggbStore.compressPreview(png))
+                    }
+                    check(board === canvasView && board.referenceTarget() === page && !board.readOnlyReferenceMode &&
+                        (old == null || page.geogebras.any { it === old })) { "页面已变化，请重新保存" }
+                    val next = (old ?: GeoGebraCard(x=0f,y=0f,title="GeoGebra.ggb",ggbFileName=hash))
+                        .copy(ggbFileName=hash,appMode=mode,previewBase64=preview)
+                    board.putGgb(next,update)
+                    if (old === geoGebraSidebar.editing.value) geoGebraSidebar.editing.value = next
+                    Toast.makeText(this@MainActivity,"GGB 卡片已保存",Toast.LENGTH_SHORT).show()
+                } catch (e:Exception) { Toast.makeText(this@MainActivity,e.message,Toast.LENGTH_LONG).show() }
+            }
+        }
+        geoGebraSidebar.exportCard(update)
+    }
+
+    private fun importGgbFromUri(uri: Uri, asCard: Boolean = false) {
+        val origin = canvasView.referenceTarget()
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val bytes = contentResolver.openInputStream(uri)?.use { input ->
@@ -1106,6 +1155,19 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                 } ?: throw IllegalStateException("无法读取 .ggb")
                 // Validate ZIP entries before handing untrusted bytes to the WebView.
                 repository.ggbStore.validate(bytes)
+                if (asCard) {
+                    val name = contentResolver.query(uri,arrayOf("_display_name"),null,null,null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else null
+                    } ?: uri.lastPathSegment.orEmpty()
+                    require(name.endsWith(".ggb",true)) { "请选择 .ggb 文件" }
+                    val card = GeoGebraCard(x=0f,y=0f,title=name,ggbFileName=repository.ggbStore.store(bytes),
+                        previewBase64=repository.ggbStore.previewBase64(bytes))
+                    withContext(Dispatchers.Main) {
+                        check(canvasView.referenceTarget() === origin && !canvasView.readOnlyReferenceMode) { "请返回原编辑页" }
+                        canvasView.putGgb(card)
+                    }
+                    return@launch
+                }
                 withContext(Dispatchers.Main) {
                     geoGebraSidebar.loadGgbBytes(bytes)
                     uiState.geoGebraOpen = true

@@ -235,6 +235,7 @@ interface GeminiWorkspaceActions {
     fun onInsertTextAt(worldX: Float, worldY: Float, text: String)
     fun onInsertTextCenter(text: String)
     fun onUpdateTextCard(id: String, newText: String)
+    fun onImportGgbCard()
     fun onPickGalleryImage()
     fun onPickLocalVideo()
     fun onSmartClipboardPaste()

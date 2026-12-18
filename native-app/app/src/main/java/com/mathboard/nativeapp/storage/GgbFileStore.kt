@@ -55,6 +55,10 @@ internal class GgbFileStore(private val directory: File) {
     /** A missing or undecodable thumbnail is represented by an empty preview. */
     fun previewBase64(bytes: ByteArray): String {
         val png = thumbnailBytes(bytes) ?: return ""
+        return compressPreview(png)
+    }
+
+    fun compressPreview(png: ByteArray): String {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""

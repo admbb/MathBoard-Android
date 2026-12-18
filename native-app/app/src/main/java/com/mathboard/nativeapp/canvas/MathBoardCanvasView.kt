@@ -30,6 +30,7 @@ import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.model.ImageCard
+import com.mathboard.nativeapp.model.GeoGebraCard
 import com.mathboard.nativeapp.model.InkStroke
 import com.mathboard.nativeapp.model.LaserMode
 import com.mathboard.nativeapp.model.NotePage
@@ -74,6 +75,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         fun onVideoCardTapped(video: VideoCard)
         fun onFormulaDoubleTapped(card: FormulaCard) {}
         fun onTextDoubleTapped(card: TextCard) {}
+        fun onGeoGebraCardTapped(card: GeoGebraCard) {}
     }
 
     var listener: Listener? = null
@@ -180,6 +182,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val selectedGraphIds = mutableSetOf<String>()
     private val selectedVideoIds = mutableSetOf<String>()
     private val selectedImageIds = mutableSetOf<String>()
+    private val selectedGgbIds = mutableSetOf<String>()
     private var selectionBounds: RectF? = null
     private var transformSaved = false
     private var isDraggingSelection: Boolean = false
@@ -306,6 +309,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectedGraphIds.clear()
         selectedVideoIds.clear()
         selectedImageIds.clear()
+        selectedGgbIds.clear()
         selectionBounds = null
         isDraggingSelection = false
         isResizingSelection = false
@@ -329,9 +333,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 if (stroke.isVisibleOnPage() && !stroke.copy(points = points).isVisibleOnPage()) return
             }
         }
+        if (!isResizingSelection || !transformSaved) pushUndoSnapshot(page)
+        transformSaved = true
+        page.geogebras.filter { it.id in selectedGgbIds }.forEach {
+            it.width = (it.width * factor).coerceIn(240f, 1200f)
+            it.height = (it.height * factor).coerceIn(160f, 1000f)
+        }
         if (selectedStrokeIds.isNotEmpty()) {
-            if (!isResizingSelection || !transformSaved) pushUndoSnapshot(page)
-            transformSaved = true
             page.strokes.forEachIndexed { i, stroke ->
                 if (stroke.id in selectedStrokeIds) {
                     val points = stroke.points.mapTo(mutableListOf()) { p ->
@@ -388,6 +396,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectedVideoIds.isNotEmpty() -> "video"
         selectedTextIds.isNotEmpty() -> "text"
         selectedImageIds.isNotEmpty() -> "image"
+        selectedGgbIds.isNotEmpty() -> "ggb"
         selectedGraphIds.isNotEmpty() -> "graph"
         selectedStrokeIds.isNotEmpty() -> "stroke"
         else -> null
@@ -508,6 +517,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.removeAll { it.id in selectedGraphIds }
         page.videos.removeAll { it.id in selectedVideoIds }
         page.images.removeAll { it.id in selectedImageIds }
+        page.geogebras.removeAll { it.id in selectedGgbIds }
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -527,6 +537,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val newGraphs = page.graphs.filter { it.id in selectedGraphIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
         val newVideos = page.videos.filter { it.id in selectedVideoIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
         val newImages = page.images.filter { it.id in selectedImageIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
+        val newGgb = page.geogebras.filter { it.id in selectedGgbIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
 
         page.strokes.addAll(newStrokes)
         page.formulas.addAll(newFormulas)
@@ -534,6 +545,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.addAll(newGraphs)
         page.videos.addAll(newVideos)
         page.images.addAll(newImages)
+        page.geogebras.addAll(newGgb)
 
         selectedStrokeIds.clear(); selectedStrokeIds.addAll(newStrokes.map { it.id })
         selectedFormulaIds.clear(); selectedFormulaIds.addAll(newFormulas.map { it.id })
@@ -541,7 +553,36 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectedGraphIds.clear(); selectedGraphIds.addAll(newGraphs.map { it.id })
         selectedVideoIds.clear(); selectedVideoIds.addAll(newVideos.map { it.id })
         selectedImageIds.clear(); selectedImageIds.addAll(newImages.map { it.id })
+        selectedGgbIds.clear(); selectedGgbIds.addAll(newGgb.map { it.id })
         recomputeSelectionBounds()
+        notifyHistoryAndSave()
+    }
+
+    internal var readOnlyReferenceMode = false
+    internal fun exportPagePayload() = SelectionPayload.fromPage(doc.currentPage(),
+        SelectionPayload.Bounds(0f,0f,A4_WIDTH,A4_HEIGHT))
+
+    internal fun putGgb(card: GeoGebraCard, update: Boolean = false) {
+        if (readOnlyReferenceMode) return
+        val page = doc.currentPage()
+        val index = page.geogebras.indexOfFirst { it.id == card.id }
+        if (update && index < 0) return
+        pushUndoSnapshot(page)
+        if (update) page.geogebras[index] = card
+        else {
+            val pt = screenToWorld(width/2f,height/2f,.5f,0f)
+            card.x = pt.x-card.width/2
+            card.y = pt.y-card.height/2
+            if (pageBoundary != null) {
+                card.x = card.x.coerceIn(0f,A4_WIDTH-card.width)
+                card.y = card.y.coerceIn(0f,A4_HEIGHT-card.height)
+            }
+            page.geogebras.add(card)
+        }
+        clearSelection()
+        selectedGgbIds.add(card.id)
+        recomputeSelectionBounds()
+        listener?.onSelectionChanged(true)
         notifyHistoryAndSave()
     }
 
@@ -554,15 +595,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
             texts = page.texts.filter { it.id in selectedTextIds }.toMutableList(),
             graphs = page.graphs.filter { it.id in selectedGraphIds }.toMutableList(),
             videos = page.videos.filter { it.id in selectedVideoIds }.toMutableList(),
-            images = page.images.filter { it.id in selectedImageIds }.toMutableList()
+            images = page.images.filter { it.id in selectedImageIds }.toMutableList(),
+            geogebras = page.geogebras.filter { it.id in selectedGgbIds }.toMutableList()
         )
         return SelectionPayload.fromPage(selected, SelectionPayload.Bounds(b.left, b.top, b.right, b.bottom))
     }
 
-    internal fun importSelectionPayload(payload: SelectionPayload) {
-        require(payload.geogebras.isEmpty()) { "暂不支持复制 GeoGebra 卡片" }
+    internal fun importSelectionPayload(payload: SelectionPayload, whole: Boolean = false) {
+        if (readOnlyReferenceMode) return
         val center = screenToWorld(width / 2f, height / 2f, .5f, 0f)
-        val added = payload.place(center.x, center.y,
+        val added = payload.place(if (whole) A4_WIDTH/2 else center.x, if (whole) A4_HEIGHT/2 else center.y,
             if (pageBoundary != null) A4_WIDTH else null,
             if (pageBoundary != null) A4_HEIGHT else null)
         val page = doc.currentPage()
@@ -574,6 +616,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.addAll(added.graphs); selectedGraphIds.addAll(added.graphs.map { it.id })
         page.videos.addAll(added.videos); selectedVideoIds.addAll(added.videos.map { it.id })
         page.images.addAll(added.images); selectedImageIds.addAll(added.images.map { it.id })
+        page.geogebras.addAll(added.geogebras); selectedGgbIds.addAll(added.geogebras.map { it.id })
         recomputeSelectionBounds()
         listener?.onSelectionChanged(selectionBounds != null)
         notifyHistoryAndSave()
@@ -852,6 +895,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return true
     }
 
+    private var opening: GeoGebraCard? = null
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
@@ -893,6 +937,28 @@ class MathBoardCanvasView @JvmOverloads constructor(
             return true
         }
         if (isPinching) return true
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            val p = screenToWorld(event.x,event.y,.5f,0f)
+            opening = doc.currentPage().geogebras.lastOrNull {
+                onPaper(p.x,p.y) && openRect(it).contains(p.x,p.y)
+            }
+        }
+        opening?.let {
+            if (action == MotionEvent.ACTION_UP) {
+                val p = screenToWorld(event.x,event.y,.5f,0f)
+                if (openRect(it).contains(p.x,p.y)) listener?.onGeoGebraCardTapped(it)
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) opening = null
+            return true
+        }
+        if (readOnlyReferenceMode) {
+            if (activeTool == ToolType.LASSO) {
+                if (action == MotionEvent.ACTION_DOWN) clearSelection()
+                handleLassoTouch(event)
+            } else handleSingleFingerPan(event)
+            return true
+        }
 
         // 2. Pointer (select/move cards) & Hand (pure canvas pan) & Pencil Mode (stylus-only writing, finger pans)
         val isStylus = PalmRejectionController.isStylusTool(primaryTool)
@@ -1156,6 +1222,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
             listener?.onSelectionChanged(true)
             return null
         }
+        page.geogebras.lastOrNull { wx in it.x..it.x+it.width && wy in it.y..it.y+it.height }?.let {
+            clearSelection()
+            selectedGgbIds.add(it.id)
+            recomputeSelectionBounds()
+            listener?.onSelectionChanged(true)
+            return null
+        }
         page.images.lastOrNull { im ->
             wx in im.x..(im.x + im.width) && wy in im.y..(im.y + im.height)
         }?.let { im ->
@@ -1348,7 +1421,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val content = doc.currentPage()
         fun misses(x: Float, y: Float, w: Float, h: Float) =
             x + shiftX >= page.width || y + shiftY >= page.height || x + shiftX + w <= 0 || y + shiftY + h <= 0
-        if (content.images.any { it.id in selectedImageIds && misses(it.x,it.y,it.width,it.height) } ||
+        if (content.geogebras.any { it.id in selectedGgbIds && misses(it.x,it.y,it.width,it.height) } ||
+            content.images.any { it.id in selectedImageIds && misses(it.x,it.y,it.width,it.height) } ||
             content.videos.any { it.id in selectedVideoIds && misses(it.x,it.y,it.width,it.height) } ||
             content.graphs.any { it.id in selectedGraphIds && misses(it.x,it.y,it.width,it.height) }) return 0f to 0f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1372,7 +1446,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val (dx, dy) = selectionDelta(requestX, requestY)
         if (dx == 0f && dy == 0f) return
         val page = doc.currentPage()
-        if (!transformSaved && selectedStrokeIds.isNotEmpty()) {
+        if (!transformSaved) {
             pushUndoSnapshot(page)
             transformSaved = true
         }
@@ -1387,6 +1461,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.filter { it.id in selectedGraphIds }.forEach { it.x += dx; it.y += dy }
         page.videos.filter { it.id in selectedVideoIds }.forEach { it.x += dx; it.y += dy }
         page.images.filter { it.id in selectedImageIds }.forEach { it.x += dx; it.y += dy }
+        page.geogebras.filter { it.id in selectedGgbIds }.forEach { it.x += dx; it.y += dy }
         selectionBounds?.offset(dx, dy)
     }
 
@@ -1425,6 +1500,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGraphIds.add(it.id) }
         page.videos.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedVideoIds.add(it.id) }
         page.images.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedImageIds.add(it.id) }
+        page.geogebras.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGgbIds.add(it.id) }
 
         lassoPathPoints.clear()
         recomputeSelectionBounds()
@@ -1455,6 +1531,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.filter { it.id in selectedGraphIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
         page.videos.filter { it.id in selectedVideoIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
         page.images.filter { it.id in selectedImageIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
+        page.geogebras.filter { it.id in selectedGgbIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
 
         selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
     }
@@ -1754,6 +1831,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
             renderAllContent(canvas, page, theme)
         }
 
+        if (page.geogebras.isNotEmpty()) {
+            canvas.save()
+            if (pageBoundary != null) canvas.clipRect(pageRect)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (card in page.geogebras) {
+                val r = openRect(card)
+                p.color = 0xffe2ebff.toInt()
+                canvas.drawRoundRect(r,22f,22f,p)
+                p.color = 0xff2452a1.toInt()
+                p.textSize = 19f
+                canvas.drawText("打开 GeoGebra ↗",r.left+14,r.top+29,p)
+            }
+            canvas.restore()
+        }
         activeStroke?.let {
             val saved = canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
@@ -1900,6 +1991,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
         }
 
+        private fun openRect(g: GeoGebraCard) = RectF(g.x+g.width-192,g.y+g.height-56,g.x+g.width-10,g.y+g.height-10)
+
         private fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme) {
             // 1. Imported Images & Dynamic Geometry Snapshots
             val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1912,6 +2005,31 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 canvas.drawRect(rect, cardBorder)
             }
 
+            for (g in page.geogebras) {
+                val r = RectF(g.x,g.y,g.x+g.width,g.y+g.height)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                p.color = Color.WHITE
+                canvas.drawRoundRect(r,18f,18f,p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2f
+                p.color = 0xffbfc5ea.toInt()
+                canvas.drawRoundRect(r,18f,18f,p)
+                canvas.save()
+                canvas.clipRect(r)
+                p.style = Paint.Style.FILL
+                p.textSize = 20f
+                p.color = 0xff464587.toInt()
+                canvas.drawText("⬡  "+g.title,r.left+14,r.top+28,p)
+                val bmp = decodeCachedBitmap("ggb_"+g.ggbFileName,g.previewBase64)
+                if (bmp == null) canvas.drawText("GeoGebra",r.centerX()-50,r.centerY(),p)
+                else {
+                    val m = android.graphics.Matrix()
+                    m.setRectToRect(RectF(0f,0f,bmp.width.toFloat(),bmp.height.toFloat()),
+                        RectF(r.left+8,r.top+34,r.right-8,r.bottom-58),android.graphics.Matrix.ScaleToFit.CENTER)
+                    canvas.drawBitmap(bmp,m,p)
+                }
+                canvas.restore()
+            }
             // 2. Native Vector Function Graph Cards
             for (g in page.graphs) {
                 FunctionPlot.draw(canvas, g, theme.isDark)

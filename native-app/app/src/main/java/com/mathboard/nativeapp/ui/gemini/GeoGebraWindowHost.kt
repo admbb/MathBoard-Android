@@ -539,6 +539,12 @@ private fun GeoGebraWindowContent(
             GeoActionChip(Icons.Rounded.AddPhotoAlternate, "插入画布", primary = true) {
                 controller.exportPngToCanvas()
             }
+            controller.editing.value?.let { card ->
+                Text(card.title.take(20), maxLines = 1)
+                GeoActionChip(Icons.Rounded.BookmarkAdd, "保存回卡片", primary = true) { controller.cardRequest(true) }
+                GeoActionChip(Icons.Rounded.Close, "退出编辑") { controller.editing.value = null }
+            }
+            GeoActionChip(Icons.Rounded.AddPhotoAlternate, "插入 GGB 卡片") { controller.cardRequest(false) }
             GeoActionChip(Icons.Rounded.LibraryBooks, "模板库") { onShowTemplates() }
             GeoActionChip(Icons.Rounded.Layers, "模式") { onShowModes() }
             GeoActionChip(Icons.Rounded.BookmarkAdd, "存为模板") { onShowSaveTemplate() }

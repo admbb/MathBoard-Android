@@ -73,6 +73,7 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                 state.graphToEdit = null; route(WorkspaceSheet.RUST_CALC)
             }
             entry(Icons.Rounded.ShowChart, "离线 GeoGebra") { closeIfNeeded(); actions.onToggleGeoGebra() }
+            entry(Icons.Rounded.UploadFile, "导入 .ggb 卡片") { closeIfNeeded(); actions.onImportGgbCard() }
             entry(Icons.Rounded.Brush, "原生动态几何") { closeIfNeeded(); actions.onOpenDynamicGeo() }
             section("多媒体与文档")
             entry(Icons.Rounded.PictureAsPdf, "导入 PDF 讲义") { closeIfNeeded(); actions.onImportPdf() }

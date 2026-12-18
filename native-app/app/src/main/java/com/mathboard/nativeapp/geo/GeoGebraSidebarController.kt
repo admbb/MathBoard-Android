@@ -123,6 +123,23 @@ class GeoGebraSidebarController(
         evalJs("window.MathBoardGeo && window.MathBoardGeo.exportGgbBase64('ggb_export')")
     }
 
+    val editing = androidx.compose.runtime.mutableStateOf<com.mathboard.nativeapp.model.GeoGebraCard?>(null)
+    var cardRequest: (Boolean) -> Unit = {}
+    var cardResponse: ((String, String) -> Unit)? = null
+    fun openCard(card: com.mathboard.nativeapp.model.GeoGebraCard, bytes: ByteArray) {
+        editing.value = card
+        onRequestOpenWindow()
+        currentMode = card.appMode
+        onModeChanged(currentMode)
+        val data = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        evalJs("window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(currentMode)},'$data')")
+    }
+
+    fun exportCard(update: Boolean) {
+        val tag = if (update) "ggb_card_update" else "ggb_card_insert"
+        evalJs("window.MathBoardGeo.exportGgbAndPreview('$tag')")
+    }
+
     fun requestImportGgb() {
         onRequestImportGgb()
     }
@@ -132,12 +149,14 @@ class GeoGebraSidebarController(
     }
 
     fun setMode(mode: String) {
+        editing.value = null
         currentMode = mode
         onModeChanged(mode)
         evalJs("window.MathBoardGeo && window.MathBoardGeo.setMode(${JSONObject.quote(mode)})")
     }
 
     fun loadBuiltinTemplate(tpl: BuiltinTemplate) {
+        editing.value = null
         currentMode = tpl.mode
         onModeChanged(tpl.mode)
         evalJs(
@@ -146,6 +165,7 @@ class GeoGebraSidebarController(
     }
 
     fun loadCustomTemplate(tpl: CustomTemplate) {
+        editing.value = null
         currentMode = tpl.mode
         onModeChanged(tpl.mode)
         evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbWithMode(${JSONObject.quote(tpl.mode)}, ${JSONObject.quote(tpl.b64)})")
@@ -177,6 +197,7 @@ class GeoGebraSidebarController(
     }
 
     fun loadGgbBytes(bytes: ByteArray) {
+        editing.value = null
         onRequestOpenWindow()
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         evalJs("window.MathBoardGeo && window.MathBoardGeo.loadGgbBase64(${JSONObject.quote(b64)})")
@@ -230,7 +251,7 @@ class GeoGebraSidebarController(
         val copy = pendingJsQueue.toList()
         pendingJsQueue.clear()
         copy.forEach { js ->
-            wv.postDelayed({ wv.evaluateJavascript(js, null) }, 180L)
+            wv.evaluateJavascript(js, null)
         }
     }
 
@@ -239,6 +260,8 @@ class GeoGebraSidebarController(
         fun onEvent(type: String, payload: String) {
             mainHandler.post {
                 when (type) {
+                    "ggb_card_update", "ggb_card_insert" -> cardResponse?.invoke(type,payload)
+                    "ready" -> if (editing.value?.previewBase64?.isEmpty() == true) cardRequest(true)
                     "png" -> {
                         onInsertPngToCanvas(payload)
                         Toast.makeText(context, "已将高清 GeoGebra 图像插入画布", Toast.LENGTH_SHORT).show()

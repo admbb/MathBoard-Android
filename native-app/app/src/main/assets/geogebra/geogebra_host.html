@@ -93,7 +93,9 @@
       notify("error", "本地离线 GeoGebra 脚本加载失败");
     }
 
+    let generation = 0;
     function mountGeoGebra(mode, initialBase64) {
+      const epoch = ++generation;
       currentMode = mode || "graphing";
       api = null;
       const st = document.getElementById("status");
@@ -110,7 +112,7 @@
       const params = {
         id: "mathBoardGgb",
         appName: currentMode,
-        language: "zh",
+        language: "zh-CN",
         country: "CN",
         width: Math.max(320, window.innerWidth),
         height: Math.max(320, window.innerHeight),
@@ -125,6 +127,7 @@
         allowStyleBar: true,
         useBrowserForJS: false,
         appletOnLoad: function (instance) {
+          if (epoch !== generation) return;
           api = instance;
           if (st) st.style.display = "none";
           notify("ready", currentMode);
@@ -158,7 +161,7 @@
     window.MathBoardGeo = {
       loadGgbWithMode: function (mode, b64) {
         if (mode === currentMode && api) {
-          api.setBase64(b64);
+          api.setBase64(b64, function(){ notify("ready", currentMode); });
         } else {
           mountGeoGebra(mode, b64);
         }
@@ -170,6 +173,7 @@
         try {
           source.getBase64(function (b64) {
             try {
+              if (source !== api) return;
               const png = source.getPNGBase64(1.0, false, 150);
               notify(tag, JSON.stringify({ mode: mode, b64: b64 || "", png: png || "" }));
             } catch (e) { notify("error", "导出预览失败：" + (e.message || e)); }
