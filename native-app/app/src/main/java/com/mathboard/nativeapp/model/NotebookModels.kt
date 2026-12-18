@@ -3,6 +3,7 @@ package com.mathboard.nativeapp.model
 import android.graphics.Color
 import java.util.UUID
 
+@kotlinx.serialization.Serializable
 enum class ToolType(val label: String) {
     PEN("钢笔"),
     PENCIL("铅笔"),
@@ -28,12 +29,14 @@ val ToolType.canFill: Boolean
 val ToolType.isGeometry: Boolean
     get() = canFill || this == ToolType.ARROW || this == ToolType.LINE || this == ToolType.AXES
 
+@kotlinx.serialization.Serializable
 enum class PenNibStyle(val label: String, val desc: String) {
     FOUNTAIN("钢笔尖", "自然压感笔锋，板书顺滑"),
     BALLPOINT("圆珠笔", "均匀流畅，线条稳定"),
     CALLIGRAPHY("平头书法", "随运笔角度呈现粗细变化")
 }
 
+@kotlinx.serialization.Serializable
 enum class PencilGrade(val label: String, val alpha: Int, val widthScale: Float) {
     H2("2H", 130, 0.82f),
     HB("HB", 185, 1.0f),
@@ -41,23 +44,28 @@ enum class PencilGrade(val label: String, val alpha: Int, val widthScale: Float)
     B4("4B", 248, 1.48f)
 }
 
+@kotlinx.serialization.Serializable
 enum class LassoMode(val label: String) { FREE("自由套索"), RECTANGLE("长方形套索") }
 
+@kotlinx.serialization.Serializable
 enum class EraserMode(val label: String, val desc: String) {
     STROKE("整笔擦除", "触碰即整条笔迹清除"),
     PRECISION("像素局部", "按橡皮大小精细拆分擦除")
 }
 
+@kotlinx.serialization.Serializable
 enum class LaserMode(val label: String) {
     TRAIL("渐隐拖尾"),
     DOT("高亮光点")
 }
 
+@kotlinx.serialization.Serializable
 enum class CanvasMode(val label: String) {
     A4_PAGED("A4 笔记"),
     INFINITE("无限画布")
 }
 
+@kotlinx.serialization.Serializable
 enum class DockEdge(val label: String) {
     BOTTOM("底部"),
     TOP("顶部"),
@@ -65,6 +73,7 @@ enum class DockEdge(val label: String) {
     RIGHT("右侧")
 }
 
+@kotlinx.serialization.Serializable
 enum class PaperStyle(val label: String) {
     BLANK("空白"),
     LINED("横线"),
@@ -73,6 +82,7 @@ enum class PaperStyle(val label: String) {
     CORNELL("康奈尔")
 }
 
+@kotlinx.serialization.Serializable
 enum class PaperTheme(
     val label: String,
     val deskColor: Int,
@@ -110,6 +120,7 @@ enum class PaperTheme(
     )
 }
 
+@kotlinx.serialization.Serializable
 data class StrokePoint(
     val x: Float,
     val y: Float,
@@ -117,6 +128,7 @@ data class StrokePoint(
     val tilt: Float = 0f
 )
 
+@kotlinx.serialization.Serializable
 data class InkStroke(
     val id: String = UUID.randomUUID().toString(),
     val tool: ToolType,
@@ -130,6 +142,7 @@ data class InkStroke(
     val doubleArrow: Boolean = false
 )
 
+@kotlinx.serialization.Serializable
 data class FormulaCard(
     val id: String = UUID.randomUUID().toString(),
     var x: Float,
@@ -139,6 +152,7 @@ data class FormulaCard(
     var bgColor: Int = Color.TRANSPARENT
 )
 
+@kotlinx.serialization.Serializable
 data class TextCard(
     val id: String = UUID.randomUUID().toString(),
     var x: Float,
@@ -148,6 +162,7 @@ data class TextCard(
     var fontSize: Float = 30f
 )
 
+@kotlinx.serialization.Serializable
 data class GraphCard(
     val id: String = UUID.randomUUID().toString(),
     var x: Float,
@@ -167,6 +182,7 @@ data class GraphCard(
     val inputs: List<String> = emptyList()
 )
 
+@kotlinx.serialization.Serializable
 data class VideoCard(
     val id: String = UUID.randomUUID().toString(),
     var x: Float,
@@ -180,6 +196,7 @@ data class VideoCard(
     var coverBase64: String = ""
 )
 
+@kotlinx.serialization.Serializable
 data class ImageCard(
     val id: String = UUID.randomUUID().toString(),
     var x: Float,
@@ -189,6 +206,7 @@ data class ImageCard(
     var imageBase64: String
 )
 
+@kotlinx.serialization.Serializable
 enum class BookCover(val label: String, val base: Int, val accent: Int) {
     INDIGO("靛蓝", 0xff203960.toInt(), 0xff96caff.toInt()),
     JADE("松绿", 0xff17534c.toInt(), 0xffb7e4c7.toInt()),
@@ -196,6 +214,7 @@ enum class BookCover(val label: String, val base: Int, val accent: Int) {
     IRIS("鸢尾", 0xff514379.toInt(), 0xffd4c5ff.toInt())
 }
 
+@kotlinx.serialization.Serializable
 data class NotebookDesign(
     val pullToAdd: Boolean = true,
     val useTemplate: Boolean = false,
@@ -206,6 +225,7 @@ data class NotebookDesign(
     val imports: List<String> = emptyList()
 )
 
+@kotlinx.serialization.Serializable
 data class GeoGebraCard(
     val id: String = UUID.randomUUID().toString(),
     var x: Float,
@@ -218,6 +238,7 @@ data class GeoGebraCard(
     var previewBase64: String = ""
 )
 
+@kotlinx.serialization.Serializable
 data class NotePage(
     val id: String = UUID.randomUUID().toString(),
     var paperStyle: PaperStyle = PaperStyle.GRID,
@@ -234,6 +255,7 @@ data class NotePage(
     val geogebras: MutableList<GeoGebraCard> = mutableListOf()
 )
 
+@kotlinx.serialization.Serializable
 data class NotebookDoc(
     val id: String = UUID.randomUUID().toString(),
     var title: String = "数学讲义笔记",

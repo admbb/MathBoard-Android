@@ -91,7 +91,6 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     .firstOrNull { it.id == id }
                 val loaded = opened ?: writes.pending(id) ?: withContext(Dispatchers.IO) { repository.load(id) }
                 if (comparison !== uiState.compare) return@launch
-                if (opened == null) writes.beginSession(repository,id)
                 val doc = opened ?: writes.pending(id) ?: loaded
                 if (paneIndex == null) onSelectNotebook(doc) else changePane(paneIndex,0,doc,false)
             } catch (e: java.util.concurrent.CancellationException) { throw e }
@@ -664,7 +663,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             val peer = paneBoard(1-it.active.ordinal)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()
         }
-        writes.request(currentDoc)
+        writes.requestPage(currentDoc,canvasView.referenceTarget())
     }
 
     override fun onZoomChanged(zoomPercent: Int) {

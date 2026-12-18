@@ -149,7 +149,7 @@ internal suspend fun MainActivity.syncPull(url: String): String {
         val payload = lanSyncClient.pullNotebookJson(target.id)
         val pulled = withContext(Dispatchers.IO) {
             val json = org.json.JSONObject(payload)
-            val incoming = NotebookJson.fromJson(json)
+            val incoming = repository.decodeBackup(json)
             require(incoming.id == target.id)
             repository.artwork.restore(json)
             repository.ggbStore.restore(json)

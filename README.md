@@ -1,8 +1,16 @@
 # MathBoard Android
 
-7.16.0-notebook-smx620 · versionCode 836 · Android 10+ · arm64-v8a
+7.17.0-notebook-smx620 · versionCode 837 · Android 10+ · arm64-v8a
 
 适配 Samsung Galaxy Tab S10 FE+（SM-X620）的数学教学笔记工作台。支持无限画布和 A4 分页、PDF 底图、图片资料、离线作图与课堂演示。90 Hz 是目标设备的刷新率，实际帧率需在目标平板测量。
+
+## 7.17 迁移测试版
+
+目标 API 36。工作台用 WorkspaceEvent 分发操作，WorkspaceViewModel 记录当前文档、活动工具和对照状态。手写笔使用独立前缓冲层，Surface 不可用时回退到画布绘制。
+
+普通配置和凭证分库存储。保留旧版加密偏好读取器。笔记首次保存时保留原始 .legacy.bak，校验新页面后原子发布 meta.json。页面按内容哈希保存，索引不需要解析笔迹。图片、视频封面和 GGB 预览由 mathboard_blobs 保存。新版 .mathnote 内含 media_blobs，旧客户端不能直接读取新版分片及备份。降级前请保留未迁移的原始文件。视频源和外部 PDF 仍需另行备份。
+
+使用 -PisolatedMigration 构建独立 .debug.migration 包。仅在该包的 cache/historical.json 放置历史 JSON 副本后运行 MathSmokeRunner，测试文件不入库。正式升级需先验证目标设备的历史数据与配对。
 
 ## 工作台
 
@@ -23,8 +31,8 @@ flowchart TD
   DOC --> A[每栏 MathBoardCanvasView]
   A --> B[StaticPageCache + 活动笔迹]
   DOC --> W[NotebookWrites]
-  W --> R[NotebookRepository / NotebookIndex / GgbFileStore]
-  UI --> S[SettingsRepository / SecurePreferences]
+  W --> R[NotebookRepository / PagedStore / MediaBlobStore / GgbFileStore]
+  UI --> S[SettingsRepository / SecureCredentialStore]
   A --> P[Studio 外接演示屏]
   UI --> G[GeoGebraSidebarController]
   A --> JNI[RustMathCore JNI]
@@ -42,7 +50,7 @@ flowchart TD
 
 ## 构建
 
-使用 JDK 17、Android SDK 36、Build Tools 35.0.0、Gradle Wrapper 8.11.1。配置 JAVA_HOME、ANDROID_HOME。仓库包含 ARM64 动态库，修改 Rust 后需用 Rust stable 和 NDK r27c 重新编译。ANDROID_NDK_HOME 指向包含 toolchains 目录的 NDK 根目录。以下命令从仓库根目录开始。
+使用 JDK 17、Android SDK 37.2、Build Tools 36.0.0、Gradle Wrapper 9.9.4、AGP 9.5.3、Kotlin 2.5.0。配置 JAVA_HOME、ANDROID_HOME。仓库包含 ARM64 动态库，修改 Rust 后需用 Rust stable 和 NDK r27c 重新编译。ANDROID_NDK_HOME 指向包含 toolchains 目录的 NDK 根目录。以下命令从仓库根目录开始。
 
 Windows PowerShell
 
@@ -76,7 +84,7 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w com.mathboard.nativeapp.debug.test/com.mathboard.nativeapp.MathSmokeRunner
 ~~~
 
-Release 产物位于 app/build/outputs/apk/release。将 SDK 的 build-tools/35.0.0 加入 PATH，在该目录运行以下命令。Windows 可使用 zipalign.exe 和 apksigner.bat。用实际签名库路径替换占位文件名，密码通过交互输入。覆盖升级前需与已安装版本核对签名证书，切勿卸载正式版代替升级。
+Release 产物位于 app/build/outputs/apk/release。将 SDK 的 build-tools/36.0.0 加入 PATH，在该目录运行以下命令。Windows 可使用 zipalign.exe 和 apksigner.bat。用实际签名库路径替换占位文件名，密码通过交互输入。覆盖升级前需与已安装版本核对签名证书，切勿卸载正式版代替升级。
 
 ~~~text
 zipalign -P 16 -f 4 app-release-unsigned.apk aligned.apk
@@ -88,6 +96,6 @@ apksigner verify --verbose --print-certs MathBoard.apk
 
 写入队列按笔记防抖 800 ms，切后台把待写快照入队，前台等待队列最多 3 秒。超时后写入仍会继续。进程被强杀前尚未提交的修改仍有丢失风险。请定期导出 .mathnote 并另存原始视频和 PDF。
 
-Orca 升级时先将配对配置提交到 Keystore 支持的加密偏好，再清理旧键。网络策略默认拒绝明文流量，仅放行 localhost、127.0.0.1、192.168.100.82、local 和 ts.net 及这两个后缀的子域。其他直连 IP 需在 app/src/main/res/xml/network_security_config.xml 中显式加入后重新构建。云端与同步服务使用 HTTPS。不要提交签名库、配对码、API 密钥或课堂笔记。
+Orca 升级时先将配对配置提交到 Keystore 和 Tink AEAD 保护的 DataStore，再清理旧键。网络策略默认拒绝明文流量，仅放行 localhost、127.0.0.1、192.168.100.82、local 和 ts.net 及这两个后缀的子域。其他直连 IP 需在 app/src/main/res/xml/network_security_config.xml 中显式加入后重新构建。云端与同步服务使用 HTTPS。不要提交签名库、配对码、API 密钥或课堂笔记。
 
 详见 [版本记录](CHANGELOG.md)。

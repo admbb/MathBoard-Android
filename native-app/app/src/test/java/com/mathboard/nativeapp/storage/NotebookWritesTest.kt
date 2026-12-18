@@ -13,9 +13,11 @@ class NotebookWritesTest {
     private val events = mutableListOf<String>()
     private val caller = Thread.currentThread()
     private var fail = false
+    private val snapshots = mutableListOf<NotebookDoc>()
     private val queue = NotebookWrites({
         check(Thread.currentThread() !== caller)
         if (fail) throw IllegalStateException("disk")
+        snapshots.add(it)
         events.add(it.title)
     }, { events.add("delete:$it") }, { emptyList() }, { task,delay ->
         if (delay == 0L) posted.add(task) else {
@@ -25,6 +27,20 @@ class NotebookWritesTest {
     }, { timers.remove(it) }, { events.add(it) })
 
     @org.junit.After fun releaseQueue() = queue.close()
+
+    @Test fun editsAcrossPanesDetachOnlyDirtyPages() {
+        val book = NotebookDoc(pages=MutableList(3) { NotePage() })
+        queue.request(book)
+        drain()
+        for (p in book.pages.take(2)) {
+            p.bookmarked = true
+            queue.requestPage(book,p)
+        }
+        drain()
+        assertFalse(snapshots.first().pages.any { it.bookmarked })
+        assertEquals(2,snapshots.last().pages.count { it.bookmarked })
+        assertSame(snapshots.first().pages.last(),snapshots.last().pages.last())
+    }
 
     private fun drain() {
         assertTrue(queue.flush())

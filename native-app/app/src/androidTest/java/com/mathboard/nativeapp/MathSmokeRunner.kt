@@ -518,8 +518,48 @@ class MathSmokeRunner : Instrumentation() {
             page.images.size == 1 && page.videos.size == 1 && page.pdfFileName == "keep.pdf")
     }
 
+    private fun checkLegacyCopy() {
+        if (!targetContext.packageName.endsWith(".debug.migration")) return
+        val prefix = "migration_" + java.util.UUID.randomUUID()
+        val sandbox = object:android.content.ContextWrapper(targetContext) {
+            override fun getApplicationContext() = this
+            override fun getNoBackupFilesDir() = File(targetContext.noBackupFilesDir,prefix)
+            override fun getSharedPreferences(name:String?, mode:Int) = targetContext.getSharedPreferences(prefix+name,mode)
+            override fun deleteSharedPreferences(name:String?) = targetContext.deleteSharedPreferences(prefix+name)
+        }
+        val token = java.util.UUID.randomUUID().toString()
+        val prefs = sandbox.getSharedPreferences("mathboard_orca_lan_v1",0)
+        check(prefs.edit().putString("device_token",token).putString("server_pubkey_b64",token).commit())
+        val old = com.mathboard.nativeapp.network.SecurePreferences.open(sandbox,"mathboard_native_ocr_keystore")
+        check(old.edit().putString("gemini_api_key",token).commit())
+        check(sandbox.getSharedPreferences("canvas_tools",0).edit().putFloat("pen_width",4.25f).commit())
+        val credentials = com.mathboard.nativeapp.network.SecureCredentialStore.open(sandbox)
+        check(credentials.section("cloud").getString("gemini_api_key",null) == token)
+        check(credentials.section("orca").getString("device_token",null) == token)
+        check(credentials.section("orca").getString("server_pubkey_b64",null) == token)
+        check(!prefs.contains("device_token") && !prefs.contains("server_pubkey_b64"))
+        check(com.mathboard.nativeapp.storage.SettingsRepository(sandbox).tools.getFloat("pen_width",0f)==4.25f)
+        check(!File(sandbox.noBackupFilesDir,"datastore/credentials.preferences_pb").readBytes().decodeToString().contains(token))
+        val src = File(targetContext.cacheDir,"historical.json")
+        val temp = java.nio.file.Files.createTempDirectory(targetContext.cacheDir.toPath(),"legacy").toFile()
+        try {
+            val media = com.mathboard.nativeapp.storage.MediaBlobStore(File(temp,"blobs"))
+            val store = com.mathboard.nativeapp.storage.PagedStore(temp,media)
+            val original = com.mathboard.nativeapp.storage.NotebookJson.fromJson(org.json.JSONObject(src.readText()))
+            src.copyTo(File(temp,original.id+".json"))
+            store.save(store.load(original.id))
+            check(store.load(original.id) == original)
+            check(media.import(media.export(original)) == original)
+            val backup = File(temp,original.id+".legacy.bak")
+            check(src.readBytes().contentEquals(backup.readBytes()))
+            check(com.mathboard.nativeapp.storage.NotebookJson.fromJson(org.json.JSONObject(backup.readText())) == original)
+            android.util.Log.i("MathMigration","Historical migration and rollback passed")
+        } finally { temp.deleteRecursively() }
+    }
+
     override fun onStart() {
         val result = runCatching {
+            checkLegacyCopy()
             check(RustMathCore.isNativeLoaded)
             val card = GraphCard(x = 0f, y = 0f, width = 760f, height = 460f,
                 expressions = GraphCalculation.expressions("y=x^2-1, g(x)=x+1"), yMax = 7.0)

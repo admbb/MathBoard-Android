@@ -12,7 +12,17 @@ data class BookSummary(val id:String, val title:String, val subject:String, val 
 internal fun NotebookDoc.summary() = BookSummary(id,title,subject,mode,design.cover,pages.size,updatedAt)
 
 /** Disposable metadata cache. Only changed or previously unseen files need parsing. */
-internal class NotebookIndex(private val dir:File) {
+internal fun notebookFiles(dir:File):Map<String,File> {
+    val children = requireNotNull(dir.listFiles())
+    val files = children.filter { it.isFile && it.extension=="json" }.associateBy { it.nameWithoutExtension }.toMutableMap()
+    for (book in children) {
+        val meta = File(book,"meta.json")
+        if (!book.name.startsWith(".") && meta.isFile) files[book.name] = meta
+    }
+    return files
+}
+
+internal class NotebookIndex(private val dir:File, private val paged:PagedStore? = null) {
     private val index = File(dir,"metadata/index.json")
     private var entries: JSONObject? = null
 
@@ -26,27 +36,27 @@ internal class NotebookIndex(private val dir:File) {
     fun list(): List<BookSummary> {
         val old = entries ?: runCatching { JSONObject(index.readText()) }.getOrNull()
         val next = JSONObject()
-        val files = requireNotNull(dir.listFiles { f -> f.extension=="json" })
+        val files = notebookFiles(dir)
         var changed = old?.length()!=files.size
-        val books = files.mapNotNull { file ->
-            val stamp = file.lastModified().toString()+"-"+file.length()
-            val known = saved.remove(file.nameWithoutExtension)
-            val cached = if (known == null) old?.optJSONObject(file.name) else null
+        val books = files.mapNotNull { (id,file) ->
+            val stamp = file.name + file.lastModified().toString()+"-"+file.length()
+            val known = saved.remove(id)
+            val cached = if (known == null) old?.optJSONObject(id) else null
             if (cached?.optString("stamp")==stamp) {
                 val hit = runCatching {
-                    BookSummary(file.nameWithoutExtension,cached.getString("title"),cached.getString("subject"),
+                    BookSummary(id,cached.getString("title"),cached.getString("subject"),
                         CanvasMode.valueOf(cached.getString("mode")),cached.getString("cover"),
                         cached.getInt("count"),cached.getLong("updated"))
                 }.getOrNull()
                 if (hit != null) {
-                    next.put(file.name,cached)
+                    next.put(id,cached)
                     return@mapNotNull hit
                 }
             }
             changed = true
-            val book = known ?: runCatching { NotebookJson.fromJson(JSONObject(file.readText())).summary() }.getOrNull()
+            val book = known ?: runCatching { if (file.parentFile != dir) requireNotNull(paged).summary(file) else NotebookJson.fromJson(JSONObject(file.readText())).summary() }.getOrNull()
                 ?: return@mapNotNull null
-            next.put(file.name,JSONObject().put("stamp",stamp).put("title",book.title).put("subject",book.subject)
+            next.put(id,JSONObject().put("stamp",stamp).put("title",book.title).put("subject",book.subject)
                 .put("mode",book.mode.name).put("cover",book.cover).put("count",book.count).put("updated",book.updated))
             book
         }

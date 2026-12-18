@@ -61,7 +61,7 @@ internal class FrontInk(host: FrameLayout) : InkRendererAdapter {
     override fun update(view: MathBoardCanvasView, stroke: InkStroke, predicted: StrokePoint?,
                         x: Float, y: Float, zoom: Float, a4: Boolean): Boolean {
         if (!view.isHardwareAccelerated || !surface.holder.surface.isValid || !renderer.isValid()) return false
-        if (stroke.id != id) { clear(); id = stroke.id }
+        if (stroke.id != id || sent > stroke.points.size) { clear(); id = stroke.id }
         view.getLocationInWindow(position)
         surface.getLocationInWindow(origin)
         val end = stroke.points.size

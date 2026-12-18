@@ -18,7 +18,7 @@ internal class NotebookWrites(
     private val error: (String)->Unit
 ) {
     constructor(repository:NotebookRepository, main:Handler = Handler(Looper.getMainLooper()), error:(String)->Unit) :
-        this(repository::save,repository::delete,repository::summaries,
+        this(repository::saveFrozen,repository::delete,repository::summaries,
             { task,ms -> main.postDelayed(task,ms) },{ main.removeCallbacks(it) },error)
 
     private val dirty = mutableMapOf<String, Runnable>()
@@ -54,8 +54,14 @@ internal class NotebookWrites(
     private val diskQueue = DiskQueue()
     private var tail: CompletableDeferred<Unit>? = null
 
-    fun beginSession(repository: NotebookRepository, id: String) {
-        submit { repository.beginSession(id) }
+    // Only explicit single-page edits may reuse a previously detached page.
+    private var source: NotebookDoc? = null
+    private var baseline: NotebookDoc? = null
+    private val changedPages = mutableSetOf<String>()
+
+    fun requestPage(doc:NotebookDoc, page:NotePage) {
+        if (source === doc) changedPages.add(page.id)
+        queue(doc)
     }
 
     fun pending(id: String) = latest[id]
@@ -83,6 +89,11 @@ internal class NotebookWrites(
     }
 
     fun request(doc: NotebookDoc) {
+        if (source === doc) baseline = null
+        queue(doc)
+    }
+
+    private fun queue(doc: NotebookDoc) {
         if (doc.id in deleted) return
         val version = revision.incrementAndGet()
         generations[doc.id] = version
@@ -91,7 +102,13 @@ internal class NotebookWrites(
         dirty.remove(doc.id)?.let { cancel(it) }
         val task = Runnable {
             dirty.remove(doc.id)
-            val frozen = doc.snapshot()
+            val old = baseline?.takeIf { source === doc }?.pages?.associateBy { it.id }
+            val frozen = doc.copy(pages = doc.pages.mapTo(mutableListOf()) { page ->
+                old?.get(page.id)?.takeUnless { page.id in changedPages } ?: snapshotPage(page)
+            })
+            source = doc
+            baseline = frozen
+            changedPages.clear()
             submit {
                 try {
                     save(frozen)
@@ -113,6 +130,7 @@ internal class NotebookWrites(
     }
 
     fun delete(id: String) {
+        if (source?.id == id) { source = null; baseline = null; changedPages.clear() }
         generations.remove(id)
         deleted.add(id)
         dirty.remove(id)?.let { cancel(it) }

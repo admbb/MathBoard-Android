@@ -2,7 +2,6 @@ package com.mathboard.nativeapp.storage
 
 import android.content.Context
 import android.net.Uri
-import android.util.AtomicFile
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
@@ -37,62 +36,29 @@ class NotebookRepository(private val context: Context) {
 
     fun getPdfFile(name: String): File = File(pdfDir, name)
 
-    private val index = NotebookIndex(dir)
+    private val media = MediaBlobStore(File(context.filesDir,"mathboard_blobs"))
+    private val paged = PagedStore(dir,media)
+    private val index = NotebookIndex(dir,paged)
     @Synchronized fun summaries() = index.list()
-    fun load(id:String): NotebookDoc {
-        require(id.isNotBlank() && '/' !in id && '\\' !in id)
-        return NotebookJson.fromJson(JSONObject(File(dir,"$id.json").readText()))
-    }
+    @Synchronized fun load(id:String): NotebookDoc = paged.load(id)
 
-    fun listNotebooks(): List<NotebookDoc> {
-        val files = dir.listFiles { f -> f.extension == "json" } ?: emptyArray()
-        val docs = files.mapNotNull { runCatching { NotebookJson.fromJson(JSONObject(it.readText())) }.getOrNull() }
+    @Synchronized fun listNotebooks(): List<NotebookDoc> {
+        val files = notebookFiles(dir)
+        val docs = files.keys.mapNotNull { runCatching { load(it) }.getOrNull() }
             .sortedByDescending { it.updatedAt }
-        return if (docs.isEmpty()) {
-            check(files.isEmpty()) { "笔记文件无法读取，原文件已保留，请从备份恢复" }
-            val initial = NotebookDoc()
-            save(initial)
-            listOf(initial)
-        } else {
-            docs
-        }
+        if (docs.isNotEmpty()) return docs
+        check(files.isEmpty()) { "笔记文件无法读取，原文件已保留，请从备份恢复" }
+        return listOf(NotebookDoc().also(::save))
     }
 
-    private val backedUp = mutableSetOf<String>()
-    @Synchronized internal fun beginSession(id: String) { backedUp.remove(id) }
+    @Synchronized fun save(doc:NotebookDoc) {
+        paged.save(doc)
+        index.updated(doc)
+    }
 
-    @Synchronized
-    fun save(doc: NotebookDoc) {
-        require(doc.id.isNotBlank() && '/' !in doc.id && '\\' !in doc.id)
-
-        val target = File(dir, "${doc.id}.json")
-        val payload = NotebookJson.toJson(doc).toString().toByteArray(Charsets.UTF_8)
-        if (target.isFile && doc.id !in backedUp) {
-            // Never replace the last good backup with a damaged primary file.
-            check(runCatching { NotebookJson.fromJson(JSONObject(target.readText())) }.isSuccess) {
-                "笔记原文件损坏，已保留文件及备份，请先恢复"
-            }
-            val backup = AtomicFile(File(dir, "${doc.id}.previous"))
-            val stream = backup.startWrite()
-            try {
-                target.inputStream().use { it.copyTo(stream) }
-                backup.finishWrite(stream)
-                backedUp.add(doc.id)
-            } catch (failure: Exception) {
-                backup.failWrite(stream)
-                throw failure
-            }
-        }
-        val atomic = AtomicFile(target)
-        val stream = atomic.startWrite()
-        try {
-            stream.write(payload)
-            atomic.finishWrite(stream)
-            index.updated(doc)
-        } catch (failure: Exception) {
-            atomic.failWrite(stream)
-            throw failure
-        }
+    @Synchronized internal fun saveFrozen(doc:NotebookDoc) {
+        paged.save(doc,true)
+        index.updated(doc)
     }
 
     @Synchronized
@@ -100,6 +66,14 @@ class NotebookRepository(private val context: Context) {
         val keep = protected.toMutableSet()
         val files = dir.listFiles() ?: return
         for (file in files) {
+            if (file.isDirectory) {
+                for (revision in File(file,"pages").listFiles().orEmpty()) {
+                    if (revision.extension != "json") continue
+                    val cards = JSONObject(revision.readText()).optJSONArray("geogebras") ?: continue
+                    for (j in 0 until cards.length()) keep.add(cards.getJSONObject(j).getString("ggbFileName"))
+                }
+                continue
+            }
             if (file.extension !in setOf("json","previous","bak")) continue
             val pages = JSONObject(file.readText()).getJSONArray("pages")
             for (i in 0 until pages.length()) {
@@ -113,15 +87,17 @@ class NotebookRepository(private val context: Context) {
     @Synchronized
     fun delete(docId: String) {
         require(docId.isNotBlank() && '/' !in docId && '\\' !in docId)
-        backedUp.remove(docId)
+        paged.retire(docId)
         File(dir, "$docId.json").delete()
     }
 
     fun serializeDocToJsonString(doc: NotebookDoc): String =
-        ggbStore.pack(doc, artwork.pack(doc, NotebookJson.toJson(doc))).toString()
+        ggbStore.pack(doc, artwork.pack(doc, media.export(doc))).toString()
+
+    internal fun decodeBackup(json:JSONObject) = media.import(json)
 
     fun importDocFromJsonString(jsonText: String): NotebookDoc {
-        val imported = NotebookJson.fromJson(JSONObject(jsonText).also { artwork.restore(it); ggbStore.restore(it) })
+        val imported = media.import(JSONObject(jsonText).also { artwork.restore(it); ggbStore.restore(it) })
         save(imported)
         return imported
     }
@@ -138,7 +114,7 @@ class NotebookRepository(private val context: Context) {
         val text = context.contentResolver.openInputStream(uri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
         } ?: throw IllegalStateException("无法读取 .mathnote 文件")
-        val imported = NotebookJson.fromJson(JSONObject(text).also { artwork.restore(it); ggbStore.restore(it) })
+        val imported = media.import(JSONObject(text).also { artwork.restore(it); ggbStore.restore(it) })
         val cloned = imported.copy(id = UUID.randomUUID().toString())
         save(cloned)
         return cloned
