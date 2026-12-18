@@ -38,9 +38,12 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("canvas_tools", 0) }
     var labels by remember { mutableStateOf(prefs.getBoolean("quick_wheel_labels", true)) }
-    LaunchedEffect(Unit) {
-        state.quickWheelPinned = prefs.getBoolean("quick_wheel_pinned", false)
-        state.quickWheelExpanded = state.quickWheelPinned
+    LaunchedEffect(state) {
+        if (!state.quickWheelPreferencesLoaded) {
+            state.quickWheelPinned = prefs.getBoolean("quick_wheel_pinned", false)
+            state.quickWheelExpanded = state.quickWheelPinned
+            state.quickWheelPreferencesLoaded = true
+        }
     }
     val occupied = (state.insertWide && (state.insertOpen || (state.activeSheet != null &&
         state.activeSheet != WorkspaceSheet.RENAME_DOC && state.activeSheet != WorkspaceSheet.BOOKSHELF))) ||
@@ -78,8 +81,9 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
     )
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
-        val height = minOf(420.dp, (maxHeight - 150.dp).coerceAtLeast(180.dp))
-        val width = if (showLabels) 310.dp else 230.dp
+        val height = minOf(420.dp, (maxHeight - 100.dp).coerceAtLeast(1.dp))
+        val listMode = WheelLayout.quickNeedsList(height.value)
+        val width = minOf(maxWidth, if (showLabels || listMode) 310.dp else 230.dp)
         val radius = height.value / 2f - 22f
         Box(Modifier.align(Alignment.CenterEnd).offset(y = 20.dp).width(width).height(height)) {
             Crossfade(targetState = state.quickWheelExpanded, modifier = Modifier.fillMaxSize(), label = "quick actions") { expanded ->
@@ -87,14 +91,28 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                     Box(Modifier.fillMaxSize()) {
                         val background = scheme.surfaceContainerLow.copy(alpha = .96f)
                         val outline = scheme.outlineVariant
-                        Canvas(Modifier.fillMaxSize()) {
+                        if (!listMode) Canvas(Modifier.fillMaxSize()) {
                             val r = size.height / 2 - 22.dp.toPx()
                             val bounds = Size(r * 2, r * 2)
                             val origin = Offset(size.width - r, size.height / 2 - r)
                             drawArc(outline, 90f, 180f, false, origin, bounds, style = Stroke(44.dp.toPx(), cap = StrokeCap.Round))
                             drawArc(background, 90f, 180f, false, origin, bounds, style = Stroke(42.dp.toPx(), cap = StrokeCap.Round))
                         }
-                        items.forEachIndexed { index, item ->
+                        if (listMode) {
+                            Column(Modifier.align(Alignment.CenterStart).width((width - 65.dp).coerceAtLeast(1.dp))
+                                .fillMaxHeight().verticalScroll(rememberScrollState())
+                                .background(background, RoundedCornerShape(20.dp))) {
+                                items.forEach { item ->
+                                    Row(Modifier.fillMaxWidth().height(48.dp).clickable {
+                                        finishAction(); item.action()
+                                    }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(item.icon, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(item.label, maxLines = 1, color = scheme.onSurface, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        } else items.forEachIndexed { index, item ->
                             val angle = Math.toRadians(-70.0 + 140.0 * index / (items.size - 1))
                             val x = width.value - radius * cos(angle).toFloat()
                             val y = height.value / 2f + radius * sin(angle).toFloat()

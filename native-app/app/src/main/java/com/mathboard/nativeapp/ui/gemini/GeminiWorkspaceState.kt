@@ -43,10 +43,12 @@ enum class WorkspaceSheet {
 }
 
 class GeminiWorkspaceState {
+    internal var wheelPreferencesLoaded = false
+    internal var quickWheelPreferencesLoaded = false
     var quickWheelExpanded by mutableStateOf(false)
     var quickWheelPinned by mutableStateOf(false)
     var quickWheelSettings by mutableStateOf(false)
-    var wheelExpanded by mutableStateOf(true)
+    var wheelExpanded by mutableStateOf(false)
     var wheelPinned by mutableStateOf(false)
     var wheelSettings by mutableStateOf(false)
     var insertOpen by mutableStateOf(false)

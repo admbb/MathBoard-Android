@@ -25,9 +25,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,8 +46,15 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
     if (tool !in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER)) return
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("canvas_tools", 0) }
-    LaunchedEffect(Unit) { state.wheelPinned = prefs.getBoolean("wheel_pinned", false) }
+    LaunchedEffect(state) {
+        if (!state.wheelPreferencesLoaded) {
+            state.wheelPinned = prefs.getBoolean("wheel_pinned", false)
+            state.wheelExpanded = state.wheelPinned
+            state.wheelPreferencesLoaded = true
+        }
+    }
     val density = LocalDensity.current
+    val availableWidth = LocalConfiguration.current.screenWidthDp.dp
     val haptic = LocalHapticFeedback.current
     val palette = if (tool == ToolType.HIGHLIGHTER) ToolPresets.markerColors else
         (state.quickColors + listOf(0xff1c1c1e.toInt(), 0xffd31e24.toInt(), 0xff1455c6.toInt(),
@@ -55,11 +66,24 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
     }
     val displayed = ToolSize.diameter(tool, state.activeWidth, state.penNibStyle, state.pencilGrade,
         state.highlighterWidth, state.eraserRadius, state.canvasZoom)
+    val sizeRange = when (tool) {
+        ToolType.ERASER -> 6f..80f
+        ToolType.HIGHLIGHTER -> 8f..44f
+        else -> 1f..20f
+    }
+    fun updateSize(value: Float) {
+        val size = value.coerceIn(sizeRange.start, sizeRange.endInclusive)
+        when (tool) {
+            ToolType.ERASER -> actions.onChangeEraserRadius(size)
+            ToolType.HIGHLIGHTER -> actions.onChangeHighlighterWidth(size)
+            else -> actions.onChangeWidth(size)
+        }
+    }
     val theme = MaterialTheme.colorScheme
     Box(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 4.dp, bottom = 4.dp)) {
         Crossfade(targetState = state.wheelExpanded, label = "brush wheel") { expanded ->
         if (!expanded) {
-            Surface(Modifier.size(48.dp).clip(CircleShape).clickable { state.wheelExpanded = true }
+            Surface(Modifier.size(48.dp).systemGestureExclusion().clip(CircleShape).clickable { state.wheelExpanded = true }
                 .semantics { contentDescription = "展开画笔圆盘" }, shape = CircleShape,
                 color = theme.surfaceContainerLow, shadowElevation = 5.dp) {
                 Box(contentAlignment = Alignment.Center) {
@@ -68,36 +92,35 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                 }
             }
         } else {
-            Box(Modifier.size(200.dp).systemGestureExclusion()) {
+            Box(Modifier.size(200.dp)) {
                 val surface = theme.surfaceContainerLow.copy(alpha = .97f)
                 val outline = theme.outlineVariant
                 Canvas(Modifier.fillMaxSize()) {
-                    val inset = 30.dp.toPx()
-                    val r = size.width - inset
+                    val r = 150.dp.toPx()
                     val bounds = Size(r * 2, r * 2)
-                    val origin = Offset(-r, size.height - r)
+                    val origin = Offset(18.dp.toPx() - r, 182.dp.toPx() - r)
                     drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(38.dp.toPx(), cap = StrokeCap.Round))
                     drawArc(surface, 270f, 90f, false, origin, bounds, style = Stroke(36.dp.toPx(), cap = StrokeCap.Round))
                 }
                 @Composable fun endpoint(x: Float, y: Float, label: String, action: () -> Unit,
                                           icon: @Composable () -> Unit) {
-                    Box(Modifier.offset(x.dp, y.dp).size(36.dp).clip(CircleShape)
+                    Box(Modifier.offset(x.dp, y.dp).size(36.dp).systemGestureExclusion().clip(CircleShape)
                         .background(if (label == "取消固定圆盘") theme.primary else theme.surfaceContainerHigh).clickable(onClick = action)
                         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { icon() }
                 }
-                endpoint(2f, 0f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
+                endpoint(0f, 14f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
                     state.wheelPinned = !state.wheelPinned
                     prefs.edit().putBoolean("wheel_pinned", state.wheelPinned).apply()
                 }) { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp),
                     if (state.wheelPinned) theme.onPrimary else theme.onSurfaceVariant) }
-                endpoint(160f, 162f, "画笔设置", { state.wheelSettings = !state.wheelSettings }) {
+                endpoint(150f, 164f, "画笔设置", { state.wheelSettings = !state.wheelSettings }) {
                     Icon(Icons.Rounded.Settings, null, Modifier.size(18.dp), theme.onSurfaceVariant)
                 }
                 val count = if (tool == ToolType.ERASER) 2 else palette.size
                 repeat(count) { i ->
-                    val angle = Math.toRadians(10.0 + (70.0 * (i + 1) / (count + 1)))
-                    val x = (170 * sin(angle)).toFloat()
-                    val y = (200 - 170 * cos(angle)).toFloat()
+                    val point = WheelLayout.quarterPoint(90f * (i + 1) / (count + 1))
+                    val x = point.x
+                    val y = point.y
                     val selected = if (tool == ToolType.ERASER) state.eraserMode.ordinal == i else palette[i] == state.activeColor
                     Box(Modifier.offset((x - 14).dp, (y - 14).dp).size(28.dp)
                         .clip(CircleShape).background(if (tool == ToolType.ERASER) theme.surfaceContainerHigh else Color(palette[i]))
@@ -115,7 +138,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                 }
                 var dragValue by remember(tool) { mutableFloatStateOf(currentSize) }
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)
-                    .size(100.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+                    .size(100.dp).systemGestureExclusion().shadow(4.dp, CircleShape).clip(CircleShape)
                     .background(theme.surfaceContainerLow)
                     .pointerInput(tool) {
                         detectDragGestures(onDragStart = { dragValue = when (tool) {
@@ -130,24 +153,29 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                                 ToolType.HIGHLIGHTER -> (dragValue + delta * .25f).coerceIn(8f, 44f)
                                 else -> (dragValue + delta * .12f).coerceIn(1f, 20f)
                             }
-                            when (tool) {
-                                ToolType.ERASER -> actions.onChangeEraserRadius(dragValue)
-                                ToolType.HIGHLIGHTER -> actions.onChangeHighlighterWidth(dragValue)
-                                else -> actions.onChangeWidth(dragValue)
-                            }
+                            updateSize(dragValue)
                         }
-                    }.semantics { contentDescription = "左右滑动调整大小，屏幕直径 ${"%.1f".format(displayed)} 像素" },
+                    }.semantics {
+                        contentDescription = "左右滑动调整大小，屏幕直径 ${"%.1f".format(displayed)} 像素"
+                        progressBarRangeInfo = ProgressBarRangeInfo(currentSize.coerceIn(sizeRange), sizeRange)
+                        setProgress { value -> updateSize(value); true }
+                    },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(if (tool == ToolType.ERASER) Icons.Rounded.AutoFixNormal else Icons.Rounded.Edit,
                         null, Modifier.size(20.dp), tint = theme.primary)
                     Text("${"%.1f".format(displayed)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("‹ ─ ›", fontSize = 12.sp, color = theme.onSurfaceVariant)
+                    LinearProgressIndicator(
+                        progress = { ((currentSize - sizeRange.start) / (sizeRange.endInclusive - sizeRange.start)).coerceIn(0f, 1f) },
+                        modifier = Modifier.padding(top = 6.dp).width(62.dp).height(3.dp),
+                    )
                 }
             }
         }
         }
         AnimatedVisibility(state.wheelExpanded && state.wheelSettings, enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomStart).offset(x = 200.dp).width(272.dp).heightIn(max = 340.dp)) {
+            modifier = Modifier.align(Alignment.BottomStart)
+                .offset(x = (availableWidth - 280.dp).coerceIn(0.dp, 200.dp))
+                .width(minOf(272.dp, (availableWidth - 16.dp).coerceAtLeast(1.dp))).heightIn(max = 340.dp)) {
             Surface(shape = RoundedCornerShape(18.dp), color = theme.surfaceContainerLow, shadowElevation = 8.dp) {
                 ToolOptions(state, actions, wheelSettings = true)
             }
