@@ -2,7 +2,7 @@
 mod calculus;
 use calculus::*;
 
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::c_void;
 
 // ============================================================================
 // Minimal Zero-Dependency JNI C-ABI Definitions (aarch64-linux-android)
@@ -25,16 +25,12 @@ pub struct JNINativeInterface {
     pub reserved1: *mut c_void,
     pub reserved2: *mut c_void,
     pub reserved3: *mut c_void,
-    pub _pad_4_to_166: [*mut c_void; 163],
-    pub NewStringUTF: unsafe extern "C" fn(env: *mut JNIEnv, utf: *const c_char) -> jstring, // 167
-    pub GetStringUTFLength: unsafe extern "C" fn(env: *mut JNIEnv, str_: jstring) -> jsize,  // 168
-    pub GetStringUTFChars: unsafe extern "C" fn(
-        env: *mut JNIEnv,
-        str_: jstring,
-        isCopy: *mut jboolean,
-    ) -> *const c_char, // 169
-    pub ReleaseStringUTFChars:
-        unsafe extern "C" fn(env: *mut JNIEnv, str_: jstring, chars: *const c_char), // 170
+    pub _pad_4_to_162: [*mut c_void; 159],
+    pub NewString: unsafe extern "C" fn(*mut JNIEnv, *const u16, jsize) -> jstring, // 163
+    pub GetStringLength: unsafe extern "C" fn(*mut JNIEnv, jstring) -> jsize, // 164
+    pub GetStringChars: unsafe extern "C" fn(*mut JNIEnv, jstring, *mut jboolean) -> *const u16, // 165
+    pub ReleaseStringChars: unsafe extern "C" fn(*mut JNIEnv, jstring, *const u16), // 166
+    pub _pad_167_to_170: [*mut c_void; 4],
     pub GetArrayLength: unsafe extern "C" fn(env: *mut JNIEnv, array: jobject) -> jsize,     // 171
     pub _pad_172_to_180: [*mut c_void; 9],
     pub NewFloatArray: unsafe extern "C" fn(env: *mut JNIEnv, len: jsize) -> jfloatArray, // 181
@@ -83,12 +79,13 @@ unsafe fn jstring_to_rust(env: *mut JNIEnv, s: jstring) -> String {
         return String::new();
     }
     let funcs = &**env;
-    let ptr = (funcs.GetStringUTFChars)(env, s, std::ptr::null_mut());
+    let len = (funcs.GetStringLength)(env, s);
+    let ptr = (funcs.GetStringChars)(env, s, std::ptr::null_mut());
     if ptr.is_null() {
         return String::new();
     }
-    let out = CStr::from_ptr(ptr).to_string_lossy().into_owned();
-    (funcs.ReleaseStringUTFChars)(env, s, ptr);
+    let out = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len as usize));
+    (funcs.ReleaseStringChars)(env, s, ptr);
     out
 }
 
@@ -97,11 +94,8 @@ unsafe fn rust_to_jstring(env: *mut JNIEnv, s: &str) -> jstring {
         return std::ptr::null_mut();
     }
     let funcs = &**env;
-    let sanitized = s.replace('\0', "");
-    match CString::new(sanitized) {
-        Ok(c) => (funcs.NewStringUTF)(env, c.as_ptr()),
-        Err(_) => std::ptr::null_mut(),
-    }
+    let utf16: Vec<u16> = s.encode_utf16().collect();
+    (funcs.NewString)(env, utf16.as_ptr(), utf16.len() as jsize)
 }
 
 // ============================================================================
