@@ -67,7 +67,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
         if (!state.quickWheelPinned) state.quickWheelExpanded = false
     }
     fun selectInk(action: () -> Unit) {
-        if (!state.hasSelection || state.selectedCardType != null) {
+        if (!state.hasSelectedHandwriting) {
             actions.onSelectTool(ToolType.LASSO)
             Toast.makeText(context, "请先用套索选中手写笔迹", Toast.LENGTH_SHORT).show()
         } else action()

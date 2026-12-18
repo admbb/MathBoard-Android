@@ -331,6 +331,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun resetZoom() = fitPageToView()
 
     fun hasSelection(): Boolean = selectionBounds != null
+    fun hasSelectedHandwriting(): Boolean = viewPage().strokes.any {
+        it.id in selectedStrokeIds && it.tool.isHandwriting
+    }
 
     fun clearSelection() {
         lassoPathPoints.clear()

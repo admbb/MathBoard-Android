@@ -132,7 +132,7 @@ private fun Option(text: String, active: Boolean=false, enabled: Boolean=true, c
 }
 
 @Composable
-internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false) {
     val editing = state.graphToEdit
     val base = remember(editing) { editing ?: GraphCard(x=110f,y=140f,expressions=listOf("x^2 - 2x - 3"),
         width=760f,height=460f,yMin=-5.0,yMax=7.0) }
@@ -221,8 +221,8 @@ internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
         val wide=maxWidth>=830.dp
         val split=maxWidth>=680.dp
         val compact=maxHeight<480.dp
-        Surface(Modifier.fillMaxWidth(if(wide) .85f else .98f).fillMaxHeight(if(compact) .99f else .91f),
-            shape=RoundedCornerShape(24.dp),shadowElevation=10.dp,color=scheme.surface) {
+        Surface(Modifier.fillMaxWidth(if(embedded) 1f else if(wide) .85f else .98f).fillMaxHeight(if(embedded) 1f else if(compact) .99f else .91f),
+            shape=RoundedCornerShape(if(embedded) 0.dp else 24.dp),shadowElevation=if(embedded) 0.dp else 10.dp,color=scheme.surface) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=if(compact) 3.dp else 11.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=gap) {
@@ -247,7 +247,7 @@ internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
                         if(editing==null && split) Icon(Icons.Rounded.Add,null,Modifier.size(18.dp))
                         Text(if(editing!=null || !split) "保存" else "保存并插入板书")
                     }
-                    IconButton(onClick={state.activeSheet=null},Modifier.size(36.dp)) { Icon(Icons.Rounded.Close,"关闭") }
+                    if(!embedded) IconButton(onClick={state.activeSheet=null},Modifier.size(36.dp)) { Icon(Icons.Rounded.Close,"关闭") }
                 }
                 HorizontalDivider(color=scheme.outlineVariant)
                 val controls: @Composable (Modifier) -> Unit = { modifier ->

@@ -489,7 +489,7 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions, false)
                     WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                     WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
-                    WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions)
+                    WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions, embedded = sideSheet)
                     WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
                     WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)
                     WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)
@@ -515,6 +515,7 @@ fun GeminiWorkspaceOverlay(
                     Column {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (state.insertOpen) TextButton(onClick = { state.activeSheet = null }) { Text("‹  返回插入") }
+                            if (currentSheet == WorkspaceSheet.RUST_CALC) Text("函数图像", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.weight(1f))
                             IconToggleButton(checked = state.insertPinned, onCheckedChange = { state.insertPinned = it }) {
                                 Icon(Icons.Rounded.PushPin, contentDescription = if (state.insertPinned) "取消钉住" else "钉住",

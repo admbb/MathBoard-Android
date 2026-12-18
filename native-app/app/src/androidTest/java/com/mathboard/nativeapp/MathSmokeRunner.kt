@@ -429,6 +429,7 @@ class MathSmokeRunner : Instrumentation() {
         send(move,1230f,1230f)
         send(up,1230f,1230f)
         check(view.selectedGraph()!=null)
+        check(!view.hasSelectedHandwriting())
         send(down,1000f,1000f)
         send(move,-180f,-140f)
         send(up,-180f,-140f)
@@ -464,6 +465,8 @@ class MathSmokeRunner : Instrumentation() {
         bmp.recycle()
         view.listener=null
         view.bindDocument(doc)
+        val originalStrokes = page.strokes.toList()
+        page.strokes.indices.forEach { i -> page.strokes[i] = page.strokes[i].copy(tool = ToolType.PEN) }
         view.activeTool = ToolType.LASSO
         for (mode in LassoMode.entries) {
             view.clearSelection()
@@ -475,8 +478,11 @@ class MathSmokeRunner : Instrumentation() {
             capture(mode.name)
             send(MotionEvent.ACTION_UP, endX, 900f)
             check(view.hasSelection())
+            check(view.hasSelectedHandwriting())
             check(view.getSelectedOrRecentStrokes().size == if (mode == LassoMode.FREE) 1 else 2)
         }
+        page.strokes.clear()
+        page.strokes.addAll(originalStrokes)
         view.activeTool = ToolType.ERASER
         view.eraserRadius = 36f
         view.eraserMode = EraserMode.PRECISION

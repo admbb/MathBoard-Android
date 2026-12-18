@@ -696,6 +696,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onSelectionChanged(hasSelection: Boolean) {
         uiState.hasSelection = hasSelection
         uiState.selectedCardType = if (hasSelection) canvasView.getSelectedCardType() else null
+        uiState.hasSelectedHandwriting = hasSelection && canvasView.hasSelectedHandwriting()
     }
 
     override fun onRequestTextInsert(worldX: Float, worldY: Float) {
