@@ -32,7 +32,35 @@ internal class Studio {
         private set
     lateinit var board: MathBoardCanvasView
     lateinit var activity: android.content.Context
-    lateinit var scope: CoroutineScope
+    private var scope: CoroutineScope? = null
+    val pages = PdfPages()
+    private var userWidth by mutableFloatStateOf(0f)
+    val fraction get() = userWidth.takeIf { it>0f } ?: .5f
+    val externalFraction get() = userWidth.takeIf { it>0f } ?: .4f
+    val settings by lazy { com.mathboard.nativeapp.storage.SettingsRepository(activity) }
+    private var folderOverride by mutableStateOf<Boolean?>(null)
+    var folder: Boolean
+        get() = folderOverride ?: settings.folder
+        set(value) {
+            folderOverride = value
+            settings.folder = value
+        }
+    var resize: (Float)->Unit = {}
+    fun adjust(value: Float) {
+        userWidth = value.coerceIn(.28f,.52f)
+        resize(fraction)
+    }
+
+    fun route(next: MathBoardCanvasView) {
+        if (board === next) return
+        board.onAudienceFrame = null
+        board = next
+        if (live) attachFrames()
+        screen?.invalidate()
+    }
+    private fun attachFrames() {
+        board.onAudienceFrame = { if (!black && !frozen && feed != Feed.SOURCE) screen?.postInvalidateOnAnimation() }
+    }
     var recognize: (Bitmap)->Unit = {}
     private var monitor: ExternalDisplayMonitor? = null
     private var output: Presentation? = null
@@ -42,12 +70,20 @@ internal class Studio {
     fun retract() { expanded = false }
     fun start() {
         if(monitor != null) return
+        if (scope == null) scope = MainScope()
         monitor = ExternalDisplayMonitor(activity.getSystemService(DisplayManager::class.java)) { list ->
             displays = list
             if (live && list.none { it.displayId == output?.display?.displayId }) disconnect()
         }.also { it.start() }
     }
-    fun stop() { monitor?.close(); monitor = null; disconnect() }
+    fun stop() {
+        monitor?.close()
+        monitor = null
+        displays = emptyList()
+        disconnect()
+        scope?.cancel()
+        scope = null
+    }
     fun disconnect() {
         val old = output
         output = null
@@ -55,7 +91,9 @@ internal class Studio {
         screen = null
         live = false
         load?.cancel()
+        load = null
         image = null
+        resolution = ""
         frozen = false
         black = false
         old?.dismiss()
@@ -72,9 +110,9 @@ internal class Studio {
         val page = source ?: return
         val v = screen ?: return
         if (feed == Feed.BOARD || frozen || black || v.width == 0) return
-        load = scope.launch {
+        load = scope?.launch {
             try {
-                image = page.render(activity.contentResolver,maxOf(v.width,v.height).coerceAtMost(4096))
+                image = page.render(activity.contentResolver,maxOf(v.width,v.height).coerceAtMost(4096),pages=pages)
                 v.invalidate()
             } catch (e: Exception) {
                 if (isActive) Toast.makeText(activity,"投屏资料读取失败，请重新选择",Toast.LENGTH_SHORT).show()
@@ -82,6 +120,7 @@ internal class Studio {
         }
     }
     fun show(mode: Feed, target: Display? = displays.firstOrNull()) {
+        if (scope == null) scope = MainScope()
         if (frozen || target == null || !target.isValid || target.displayId == Display.DEFAULT_DISPLAY) return
         feed = mode
         if (!live) {
@@ -100,7 +139,7 @@ internal class Studio {
                 dialog.show()
                 dialog.window!!.setLayout(-1,-1)
                 live = true
-                board.onAudienceFrame = { if (!black && !frozen && feed != Feed.SOURCE) screen?.postInvalidateOnAnimation() }
+                attachFrames()
             } catch (e: RuntimeException) {
                 disconnect()
                 Toast.makeText(activity,"无法打开副屏，请检查连接",Toast.LENGTH_SHORT).show()

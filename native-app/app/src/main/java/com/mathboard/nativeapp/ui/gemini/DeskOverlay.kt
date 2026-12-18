@@ -2,7 +2,7 @@ package com.mathboard.nativeapp.ui.gemini
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
+
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
@@ -34,16 +34,16 @@ import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.*
 
 @Composable
-internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState) {
+internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions? = null) {
     val d = state.desk
     val signal = if (d.frozen || d.black) Color(0xffcc8218) else Color(0xff008765)
     if (d.live) {
-        if (d.feed != Feed.SOURCE) Box(Modifier.fillMaxSize().border(2.dp,signal))
+        if (d.feed != Feed.SOURCE) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if(state.compare!=null) 1f-d.fraction else 1f).border(2.dp,signal))
         Text(when { d.black -> "已黑屏"; d.frozen -> "画面已冻结"; else -> "投屏中 · "+d.feed.title },
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top=60.dp)
                 .background(signal,RoundedCornerShape(18.dp)).padding(10.dp,4.dp),color=Color.White,fontSize=12.sp)
     }
-    if (d.open) ReferencePane(d,signal)
+    if (d.open) ReferencePane(d,signal,actions,state.compare!=null)
     if (d.panel) Surface(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=62.dp,end=12.dp)
         .width(308.dp).heightIn(max=460.dp),shape=RoundedCornerShape(22.dp),shadowElevation=8.dp) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
@@ -55,7 +55,7 @@ internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState) {
             else {
                 Text(d.displays.first().name,fontSize=12.sp)
                 Feed.entries.forEach { f ->
-                    FilterChip(selected=d.live && d.feed==f,onClick={d.show(f)},label={Text(f.title)},
+                    FilterChip(selected=d.live && d.feed==f,onClick={d.show(f)},label={Text(if(state.compare!=null && f==Feed.BOARD) "仅投右侧板书" else f.title)},
                         enabled=!d.frozen && (f==Feed.BOARD || d.source!=null),modifier=Modifier.fillMaxWidth())
                 }
                 if (d.source==null) Text("打开左侧资料并选择文件后可投资料。",fontSize=12.sp)
@@ -79,16 +79,16 @@ internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState) {
 }
 
 @Composable
-private fun ReferencePane(d:Studio,signal:Color) {
+private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?, comparing:Boolean) {
     val ctx = LocalContext.current
     val resolver = ctx.contentResolver
-    val prefs = remember { ctx.getSharedPreferences("references",0) }
+    val prefs = d.settings
     val scope = rememberCoroutineScope()
     val pdfList = rememberLazyListState()
     val grid = rememberLazyGridState()
-    var folder by remember { mutableStateOf(prefs.getBoolean("folder",false)) }
-    var pdf by remember { mutableStateOf(prefs.getString("pdf",null)?.let(Uri::parse)) }
-    var tree by remember { mutableStateOf(prefs.getString("tree",null)?.let(Uri::parse)) }
+    val folder = d.folder
+    var pdf by remember { mutableStateOf(prefs.recent(false)) }
+    var tree by remember { mutableStateOf(prefs.recent(true)) }
     var pages by remember { mutableIntStateOf(0) }
     var images by remember { mutableStateOf(emptyList<ReferenceImage>()) }
     var selected by remember { mutableStateOf<Uri?>(null) }
@@ -98,10 +98,10 @@ private fun ReferencePane(d:Studio,signal:Color) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var crop by remember { mutableStateOf(false) }
-    var clean by remember { mutableStateOf(prefs.getBoolean("clean",true)) }
+    var clean by remember { mutableStateOf(prefs.clean) }
     var region by remember { mutableStateOf<NormalizedRegion?>(null) }
     var jump by remember { mutableStateOf(false) }
-    var fraction by remember { mutableFloatStateOf(.4f) }
+    val fraction = d.externalFraction
     val index = if(folder) images.indexOfFirst { it.uri==selected }.coerceAtLeast(0) else pdfList.firstVisibleItemIndex
     val count = if(folder) images.size else pages
     val page = if(folder) images.getOrNull(index)?.let { SourcePage(it.uri,revision=it.modified+refresh) }
@@ -112,7 +112,7 @@ private fun ReferencePane(d:Studio,signal:Color) {
         d.choosing=false
         if(u==null) return
         runCatching { resolver.takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onSuccess { prefs.edit().putString(if(isFolder)"tree" else "pdf",u.toString()).apply() }
+            .onSuccess { prefs.rememberSource(isFolder,u) }
             .onFailure { hint("本次可读，重启后可能需要重新授权") }
         if(isFolder){ tree=u; images=emptyList(); selected=null; single=false }
         else { pdf=u; pages=0; scope.launch { pdfList.scrollToItem(0) } }
@@ -140,14 +140,14 @@ private fun ReferencePane(d:Studio,signal:Color) {
                 if(rows.none { it.uri==selected }) selected=images.firstOrNull()?.uri
                 if(rows.isEmpty()) error="文件夹内没有 PNG、JPEG 或 WebP 图片"
             } else pages=withContext(Dispatchers.IO) {
-                requireNotNull(resolver.openFileDescriptor(uri,"r")).use { fd -> PdfRenderer(fd).use { it.pageCount } }
+                d.pages.access(resolver,uri) { it.pageCount }
             }
         } catch(e:Exception) {
             if(isActive) { error="无法读取资料，请重新选择并授权"; if(folder) images=emptyList() else pages=0 }
         }
     }
-    LaunchedEffect(page) { d.select(page); region=null }
-    DisposableEffect(d) { onDispose { d.select(null); d.board.reserveReference(0f) } }
+    LaunchedEffect(page,comparing) { d.select(if(comparing) null else page); region=null }
+    DisposableEffect(d) { onDispose { d.select(null); d.board.reserveReference(0f); scope.launch(NonCancellable) { d.pages.release() } } }
     fun go(i:Int) {
         if(i !in 0 until count) return
         if(folder) selected=images[i].uri else scope.launch { pdfList.scrollToItem(i) }
@@ -159,12 +159,12 @@ private fun ReferencePane(d:Studio,signal:Color) {
         val oldPage=d.board.referenceTarget()
         scope.launch {
             try {
-                val b=src.render(resolver,2048,area,true,clean && !ocr)
+                val b=src.render(resolver,if(ocr)2048 else 1600,area,true,clean && !ocr,d.pages)
                 if (ocr) { d.recognize(b); d.retract() }
                 else {
                     val data=withContext(Dispatchers.Default) {
                         val buf=ByteArrayOutputStream()
-                        check(b.compress(Bitmap.CompressFormat.PNG,100,buf))
+                        check(b.compress(b.referenceFormat(),88,buf))
                         Base64.encodeToString(buf.toByteArray(),Base64.NO_WRAP)
                     }
                     if(oldPage===d.board.referenceTarget()) d.board.insertReference(data,b.width.toFloat()/b.height,with(density){d.width.toPx()})
@@ -175,6 +175,7 @@ private fun ReferencePane(d:Studio,signal:Color) {
         }
     }
 
+    if (comparing) return
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         val limit=if(maxWidth<620.dp) (maxWidth-48.dp).coerceAtLeast(1.dp) else maxWidth*.52f
         val w=if(maxWidth<620.dp) limit else (maxWidth*fraction).coerceIn(320.dp,limit)
@@ -190,10 +191,10 @@ private fun ReferencePane(d:Studio,signal:Color) {
                     border=if(d.live && d.feed!=Feed.BOARD) BorderStroke(2.dp,signal) else null) {
                     Column(Modifier.padding(horizontal=8.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            listOf("PDF",if(w<360.dp)"图库" else "图片文件夹").forEachIndexed { i,s ->
+                            if(actions!=null) FilterChip(false,actions::toggleCompare,{Text("笔记")})
+                            listOf("PDF",if(w<410.dp)"图库" else "图片文件夹").forEachIndexed { i,s ->
                                 FilterChip(folder==(i==1),{
-                                    folder=i==1
-                                    prefs.edit().putBoolean("folder",folder).apply()
+                                    d.folder=i==1
                                     crop=false
                                 },{Text(s)})
                             }
@@ -221,7 +222,7 @@ private fun ReferencePane(d:Studio,signal:Color) {
                                 TextButton({jump=true}) { Text("${index+1}/$count") }
                                 IconButton({go(index+1)},enabled=index+1<count){Icon(Icons.Rounded.ChevronRight,"下一页")}
                                 FilterChip(crop,{crop=!crop; single=true; region=null},{Text("框选")})
-                                FilterChip(clean,{ clean=!clean; prefs.edit().putBoolean("clean",clean).apply() },{Text("去白底")})
+                                FilterChip(clean,{ clean=!clean; prefs.clean=clean },{Text("去白底")})
                             }
                             if(jump) {
                                 var num by remember { mutableStateOf("") }
@@ -241,7 +242,7 @@ private fun ReferencePane(d:Studio,signal:Color) {
                                     Column(Modifier.padding(3.dp).border(1.dp,if(selected==item.uri) Color(0xff1976ff) else Color.LightGray,RoundedCornerShape(12.dp))
                                         .clickable {selected=item.uri;single=true}.padding(5.dp)) {
                                         Box {
-                                            Preview(src,true,false,null){}
+                                            Preview(d.pages,src,true,false,null){}
                                             IconButton({insert(src)},Modifier.align(Alignment.TopEnd).background(Color.White, RoundedCornerShape(20.dp))) {
                                                 Icon(Icons.Rounded.Add,"整图插入",tint=Color(0xff1455c6))
                                             }
@@ -250,10 +251,10 @@ private fun ReferencePane(d:Studio,signal:Color) {
                                     }
                                 }
                             } else if(folder) Box(Modifier.verticalScroll(rememberScrollState())) {
-                                Preview(page,false,crop,region){region=it}
+                                Preview(d.pages,page,false,crop,region){region=it}
                             } else LazyColumn(state=pdfList,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(pages) { n ->
-                                    Preview(SourcePage(page.uri,n),false,crop && n==index,if(n==index)region else null){ region=it }
+                                    Preview(d.pages,SourcePage(page.uri,n),false,crop && n==index,if(n==index)region else null){ region=it }
                                 }
                             }
                         }
@@ -266,7 +267,7 @@ private fun ReferencePane(d:Studio,signal:Color) {
                     if(this@BoxWithConstraints.maxWidth>=620.dp) Box(Modifier.size(26.dp,80.dp).pointerInput(total) {
                         detectHorizontalDragGestures { change,dx ->
                             change.consume()
-                            fraction=(fraction+dx/total).coerceIn(320.dp.toPx()/total,.52f)
+                            d.adjust((d.externalFraction+dx/total).coerceIn(320.dp.toPx()/total,.52f))
                         }
                     },contentAlignment=Alignment.Center) { Box(Modifier.size(5.dp,36.dp).background(Color.Gray,RoundedCornerShape(4.dp))) }
                 }
@@ -284,12 +285,12 @@ private fun ReferencePane(d:Studio,signal:Color) {
 }
 
 @Composable
-private fun Preview(src:SourcePage,thumb:Boolean,crop:Boolean,region:NormalizedRegion?,onCrop:(NormalizedRegion)->Unit) {
+private fun Preview(pages:PdfPages,src:SourcePage,thumb:Boolean,crop:Boolean,region:NormalizedRegion?,onCrop:(NormalizedRegion)->Unit) {
     val resolver=LocalContext.current.contentResolver
     var bmp by remember(src,thumb){ mutableStateOf<Bitmap?>(null) }
     var failed by remember(src){mutableStateOf(false)}
     LaunchedEffect(src,thumb) {
-        try { bmp=src.render(resolver,if(thumb)400 else 1600) }
+        try { bmp=src.render(resolver,if(thumb)400 else 1600,pages=pages) }
         catch(e:Exception) { if(isActive) failed=true }
     }
     val b=bmp
@@ -345,3 +346,22 @@ private fun Preview(src:SourcePage,thumb:Boolean,crop:Boolean,region:NormalizedR
     }
 }
 private fun IntSize.toOffset() = Offset(width.toFloat(),height.toFloat())
+
+internal fun Bitmap.referenceFormat(): Bitmap.CompressFormat {
+    // Keep mostly white worksheets, thin strokes and transparent cutouts lossless.
+    var paper = 0
+    var samples = 0
+    for (y in 0 until height step maxOf(1,height/40)) {
+        for (x in 0 until width step maxOf(1,width/40)) {
+            val c = getPixel(x,y)
+            if (c ushr 24 < 255) return Bitmap.CompressFormat.PNG
+            if (minOf(c shr 16 and 255,c shr 8 and 255,c and 255) >= 235) paper++
+            samples++
+        }
+    }
+    return when {
+        paper >= samples*.68f -> Bitmap.CompressFormat.PNG
+        android.os.Build.VERSION.SDK_INT >= 30 -> Bitmap.CompressFormat.WEBP_LOSSY
+        else -> Bitmap.CompressFormat.WEBP
+    }
+}

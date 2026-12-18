@@ -221,7 +221,16 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
         rootFrame.addView(canvasView)
         uiState.desk.activity = this
-        uiState.desk.scope = lifecycleScope
+        uiState.desk.resize = { fraction ->
+            splitRow?.let { row ->
+                for (i in 0..1) {
+                    val child = row.getChildAt(i)
+                    val params = child.layoutParams as android.widget.LinearLayout.LayoutParams
+                    params.weight = if (i == 0) fraction else 1f-fraction
+                    child.layoutParams = params
+                }
+            }
+        }
         uiState.desk.board = canvasView
         uiState.desk.recognize = { recognizeBitmap(it, uiState.useLocalFormulaOcr) }
 
@@ -359,6 +368,8 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun toggleCompare() {
         val row = splitRow
         if (row != null) {
+            if (uiState.desk.live) focusPane(1)
+            uiState.desk.route(canvasView)
             uiState.insertOpen = false
             jobs.values.forEach { it.cancel() }
             jobs.clear()
@@ -380,6 +391,12 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             return
         }
         uiState.desk.retract()
+        canvasView.reserveReference(0f)
+        if (uiState.desk.live && uiState.desk.feed != com.mathboard.nativeapp.feature.presentation.Feed.BOARD) {
+            uiState.desk.black = true
+            uiState.desk.feed = com.mathboard.nativeapp.feature.presentation.Feed.BOARD
+            uiState.desk.refresh()
+        }
         uiState.insertOpen = false
         uiState.activeSheet = null
         backgroundJob?.cancel()
@@ -397,6 +414,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             }
             bindPane(i)
         }
+        uiState.desk.resize(uiState.desk.fraction)
         focusPane(1)
     }
 
@@ -432,7 +450,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         canvasView.listener = this
         currentDoc = pane(i).doc
         currentDoc.activePageIndex = pane(i).pageIndex
-        uiState.desk.board = canvasView
+        uiState.desk.route(paneBoard(1))
         syncUiStateFromDoc()
         applyTool()
         canvasView.lassoMode = uiState.lassoMode
@@ -459,6 +477,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun swapPanes() {
         val row = splitRow ?: return
+        if (uiState.desk.live && !uiState.desk.black) {
+            uiState.desk.black = true
+            uiState.desk.refresh()
+            Toast.makeText(this,"交换时已黑屏，请确认右栏后亮屏",Toast.LENGTH_SHORT).show()
+        }
         val first = row.getChildAt(0)
         row.removeView(first)
         row.addView(first)
@@ -601,7 +624,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onStop() {
-        if (!uiState.desk.choosing) uiState.desk.stop()
+        uiState.desk.stop()
         super.onStop()
     }
 

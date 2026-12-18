@@ -52,7 +52,13 @@ class MathSmokeRunner : Instrumentation() {
                 field("repository").set(activity,storage)
                 field("currentDoc").set(activity,book)
                 activity.toggleCompare()
+                val studio = (field("uiState").get(activity) as com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceState).desk
+                val right = active()
+                studio.adjust(.37f)
+                check(studio.fraction==studio.externalFraction && studio.fraction==.37f)
+                studio.adjust(.5f)
                 activity.changePane(0,-5,null,false)
+                check(studio.board === right && studio.board !== active()) { "Reference pane reached audience" }
                 check(active().referenceTarget() === book.pages[1])
                 check(active().readOnlyReferenceMode)
                 activity.changePane(0,0,null,true)

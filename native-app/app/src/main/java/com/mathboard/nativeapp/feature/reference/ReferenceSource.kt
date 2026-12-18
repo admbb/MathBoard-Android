@@ -11,15 +11,55 @@ import kotlin.math.roundToInt
 
 internal val fullPage = NormalizedRegion(0f,0f,1f,1f)
 internal data class SourcePage(val uri: Uri, val pdfIndex: Int? = null, val revision: Long = 0)
-private val serial = Mutex()
+
+/** One open document per workspace. Cached pixels are read-only and may still be displayed after eviction. */
+internal class PdfPages {
+    private val lock = Mutex()
+    private var uri: Uri? = null
+    private var renderer: PdfRenderer? = null
+    private val previews = object : android.util.LruCache<Pair<Int,Int>,Bitmap>(48*1024*1024) {
+        override fun sizeOf(key:Pair<Int,Int>,value:Bitmap) = maxOf(value.allocationByteCount, maxSize()/10)
+    }
+
+    private fun reset() {
+        previews.evictAll()
+        renderer?.close()
+        renderer = null
+        uri = null
+    }
+
+    suspend fun release() = withContext(Dispatchers.IO) { lock.withLock { reset() } }
+
+    suspend fun <T> access(resolver:ContentResolver, file:Uri, block:(PdfRenderer)->T):T =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                if (uri != file) {
+                    reset()
+                    val fd = requireNotNull(resolver.openFileDescriptor(file,"r"))
+                    try { renderer = PdfRenderer(fd) } catch (e:Throwable) { fd.close(); throw e }
+                    uri = file
+                }
+                block(requireNotNull(renderer))
+            }
+        }
+
+    suspend fun page(resolver:ContentResolver, file:Uri, index:Int, edge:Int, cache:Boolean,
+                     draw:(PdfRenderer.Page)->Bitmap):Bitmap = access(resolver,file) { pdf ->
+        val key = index to edge
+        if (cache) previews.get(key)?.let { return@access it }
+        pdf.openPage(index).use(draw).also { if(cache) previews.put(key,it) }
+    }
+}
+
 
 internal suspend fun SourcePage.render(resolver: ContentResolver, edge: Int, area: NormalizedRegion = fullPage,
-    export: Boolean = false, clean: Boolean = false): Bitmap = serial.withLock {
+    export: Boolean = false, clean: Boolean = false, pages:PdfPages? = null): Bitmap = coroutineScope {
     withContext(Dispatchers.IO) {
         val raw = if (pdfIndex == null) exportReferenceImage(resolver, uri, area, edge)
-        else requireNotNull(resolver.openFileDescriptor(uri,"r")).use { fd ->
-            PdfRenderer(fd).use { pdf ->
-                pdf.openPage(pdfIndex).use { p ->
+        else {
+            val session = pages ?: PdfPages()
+            try {
+                session.page(resolver,uri,pdfIndex,edge, pages!=null && !export && !clean && area==fullPage && edge<=1600) { p ->
                     val w = p.width * (area.right - area.left)
                     val h = p.height * (area.bottom - area.top)
                     val scale = minOf(edge / maxOf(w,h), if (export) 300f/72 else Float.MAX_VALUE)
@@ -33,7 +73,7 @@ internal suspend fun SourcePage.render(resolver: ContentResolver, edge: Int, are
                         p.render(it,null,m,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     }
                 }
-            }
+            } finally { if (pages == null) withContext(NonCancellable) { session.release() } }
         }
         if (!clean) return@withContext raw
         val b = if (raw.isMutable) raw else raw.copy(Bitmap.Config.ARGB_8888,true)

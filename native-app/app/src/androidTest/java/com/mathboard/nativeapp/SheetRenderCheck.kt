@@ -212,15 +212,33 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         verifyGeo(frame)
                         main {
                             val d = view.resources.displayMetrics.density
-                            fun tap(left: Float, dy: Float): Boolean {
+                            fun tap(left: Float, dy: Float, stylus:Boolean=false): Boolean {
                                 val t = android.os.SystemClock.uptimeMillis()
                                 fun send(a: Int): Boolean {
-                                    val e = MotionEvent.obtain(t,t+a,a,view.width-left*d,view.height/2f+dy*d,0)
+                                    val e = if(!stylus) MotionEvent.obtain(t,t+a,a,view.width-left*d,view.height/2f+dy*d,0)
+                                    else MotionEvent.obtain(t,t+a,a,1,
+                                        arrayOf(MotionEvent.PointerProperties().apply { id=0; toolType=MotionEvent.TOOL_TYPE_STYLUS }),
+                                        arrayOf(MotionEvent.PointerCoords().apply { x=view.width-left*d; y=view.height/2f+dy*d; pressure=0.7f }),
+                                        0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_STYLUS,0)
                                     return view.dispatchTouchEvent(e).also { e.recycle() }
                                 }
                                 val hit = send(MotionEvent.ACTION_DOWN)
                                 if (hit) send(MotionEvent.ACTION_UP)
                                 return hit
+                            }
+                            fun exclusions(v: android.view.View): List<android.graphics.Rect> {
+                                val children = if (v is android.view.ViewGroup)
+                                    (0 until v.childCount).flatMap { exclusions(v.getChildAt(it)) } else emptyList()
+                                return v.systemGestureExclusionRects + children
+                            }
+                            val edge = exclusions(view).filter { it.right >= view.width-1 && it.contains(view.width-2,view.height/2) }
+                            check(edge.isNotEmpty() && edge.all { it.height() <= 58*d && it.width() <= 46*d }) {
+                                "Unexpected wheel gesture region: "+exclusions(view)
+                            }
+                            val radius = minOf(210f,(view.height/d-148f)/2)
+                            for (gap in listOf(2f,4f,8f)) for(sign in listOf(-1f,1f)) {
+                                val axis = (radius+gap)*.70710678f
+                                check(!tap(axis,axis*sign,true)) { "Stylus intercepted outside arc at gap $gap" }
                             }
                             check(!tap(182f,-156f) && !tap(182f,156f)) { "Wheel blocked transparent corners" }
                             try {
@@ -301,6 +319,17 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                             sample.outputStream().use { pdf.writeTo(it) }
                         } finally { pdf.close() }
                         val uri = android.net.Uri.fromFile(sample)
+                        runBlocking {
+                            val cache = PdfPages()
+                            val src = SourcePage(uri,0)
+                            val first = src.render(ctx.contentResolver,600,pages=cache)
+                            check(first === src.render(ctx.contentResolver,600,pages=cache))
+                            check(first.referenceFormat()==Bitmap.CompressFormat.PNG)
+                            check(src.render(ctx.contentResolver,600,export=true,pages=cache) !== first)
+                            cache.release()
+                            check(src.render(ctx.contentResolver,600,pages=cache) !== first)
+                            cache.release()
+                        }
                         val clip = runBlocking { SourcePage(uri,0).render(ctx.contentResolver,2048,NormalizedRegion(0f,0f,.5f,.25f),true,true) }
                         check(clip.width==1125 && clip.height==750 && clip.getPixel(0,0)==0)
                         val ref = ctx.getSharedPreferences("references",0)
@@ -312,12 +341,11 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         check(rows.size==200 && rows[1].name=="题2.png")
                         val sampleImage = runBlocking { SourcePage(rows.first().uri).render(ctx.contentResolver,2048,NormalizedRegion(0f,0f,.5f,.5f)) }
                         check(sampleImage.width==760 && sampleImage.height==460)
-                        val scope = MainScope()
                         try {
                             ref.edit().putString("pdf",uri.toString()).putBoolean("folder",false).apply()
                             main {
                                 state.desk.activity=ctx
-                                state.desk.scope=scope
+                                state.desk.folder=ref.getBoolean("folder",false)
                                 state.desk.board=frame.getChildAt(0) as MathBoardCanvasView
                                 state.desk.open=true
                                 state.desk.expanded=true
@@ -356,20 +384,20 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                                 main { state.desk.black=false; state.desk.frozen=false; state.desk.show(Feed.BOARD,second.display) }
                                 Thread.sleep(200)
                             } finally {
-                                main { state.desk.disconnect(); state.desk.panel=false }
+                                main { state.desk.stop(); state.desk.panel=false }
+                                check(!state.desk.live && state.desk.board.onAudienceFrame==null)
                                 second.release()
                                 receiver.close()
                             }
                             main { state.desk.open=false }
                             Thread.sleep(300)
                             ref.edit().putString("tree",tree.toString()).putBoolean("folder",true).apply()
-                            main { state.desk.open=true; state.desk.expanded=true }
+                            main { state.desk.folder=true; state.desk.open=true; state.desk.expanded=true }
                             Thread.sleep(1000)
                             check(state.desk.source?.uri==rows.first().uri)
                             snapshot("gallery")
                         } finally {
                             main { state.desk.open=false; state.desk.retract() }
-                            scope.cancel()
                             ref.edit().putString("pdf",old).putString("tree",treeOld).putBoolean("folder",folder).apply()
                         }
                         main { settings.value = true }

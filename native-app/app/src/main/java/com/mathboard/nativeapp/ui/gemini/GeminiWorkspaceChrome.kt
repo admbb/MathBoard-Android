@@ -297,11 +297,12 @@ fun GeminiWorkspaceOverlay(
                 androidx.activity.compose.BackHandler(enabled = !state.geoGebraOpen && state.activeSheet == null) { actions.toggleCompare() }
                 Row(Modifier.fillMaxSize()) {
                     repeat(2) { i ->
-                        Box(Modifier.weight(1f).fillMaxHeight().border(if (i == comparison.active.ordinal) 2.dp else 0.5.dp,
+                        Box(Modifier.weight(if(i==0)state.desk.fraction else 1f-state.desk.fraction).fillMaxHeight().border(if (i == comparison.active.ordinal) 2.dp else 0.5.dp,
                             if (i == comparison.active.ordinal) Color(0xff1a73e8) else Color.LightGray))
                     }
                 }
             }
+            if (comparison != null) CompareDivider(state.desk)
             // 1. Top Floating Gemini Chrome Bar (stays visible while Orca AI is Right-Docked / Floating / Minimized!)
             AnimatedVisibility(
                 visible = !state.focusMode && !isAiFullscreen,
@@ -314,7 +315,7 @@ fun GeminiWorkspaceOverlay(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 if (comparison == null) GeminiTopBar(state = state, actions = actions)
-                else CompareHeader(comparison, actions, state.compareTick)
+                else CompareHeader(comparison, actions, state.compareTick,state.desk)
             }
 
             // 2. Focus Mode Exit Pill
@@ -463,7 +464,7 @@ fun GeminiWorkspaceOverlay(
                     BrushWheel(state, actions)
                     QuickActionWheel(state, actions)
                 }
-                if (comparison == null) DeskOverlay(state)
+                DeskOverlay(state, actions)
             }
 
             androidx.compose.animation.AnimatedVisibility(
