@@ -101,6 +101,10 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     val origin = Offset(18.dp.toPx() - r, 182.dp.toPx() - r)
                     drawArc(surface, 270f, 90f, true, origin, bounds)
                     drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(1.dp.toPx()))
+                    val inner = 108.dp.toPx()
+                    val innerOrigin = Offset(18.dp.toPx() - inner, 182.dp.toPx() - inner)
+                    drawArc(theme.surface.copy(alpha = .96f), 270f, 90f, true, innerOrigin, Size(inner * 2, inner * 2))
+                    drawArc(outline.copy(alpha = .55f), 270f, 90f, false, innerOrigin, Size(inner * 2, inner * 2), style = Stroke(1.dp.toPx()))
                 }
                 @Composable fun endpoint(x: Float, y: Float, label: String, action: () -> Unit,
                                           icon: @Composable () -> Unit) {
@@ -141,8 +145,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                 }
                 var dragValue by remember(tool) { mutableFloatStateOf(currentSize) }
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)
-                    .size(100.dp).systemGestureExclusion().shadow(4.dp, CircleShape).clip(CircleShape)
-                    .background(theme.surfaceContainerLow)
+                    .size(100.dp).systemGestureExclusion().clip(CircleShape)
                     .pointerInput(tool) {
                         detectDragGestures(onDragStart = { dragValue = when (tool) {
                             ToolType.ERASER -> state.eraserRadius

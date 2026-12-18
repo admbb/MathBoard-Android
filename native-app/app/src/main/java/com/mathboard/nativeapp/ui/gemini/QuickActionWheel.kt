@@ -97,6 +97,11 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                             val origin = Offset(size.width - r, size.height / 2 - r)
                             drawArc(background, 90f, 180f, true, origin, bounds)
                             drawArc(outline, 90f, 180f, false, origin, bounds, style = Stroke(1.dp.toPx()))
+                            val inner = r * .60f
+                            val innerBounds = Size(inner * 2, inner * 2)
+                            val innerOrigin = Offset(size.width - inner, size.height / 2 - inner)
+                            drawArc(scheme.surface.copy(alpha = .97f), 90f, 180f, true, innerOrigin, innerBounds)
+                            drawArc(outline.copy(alpha = .55f), 90f, 180f, false, innerOrigin, innerBounds, style = Stroke(1.dp.toPx()))
                         }
                         if (listMode) {
                             Column(Modifier.align(Alignment.CenterStart).width((width - 65.dp).coerceAtLeast(1.dp))
@@ -162,7 +167,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                     }
                     state.quickWheelSettings = false
                     state.quickWheelExpanded = !state.quickWheelExpanded
-                }, shape = CircleShape, color = scheme.surfaceContainerLow, shadowElevation = 4.dp) {
+                }, shape = CircleShape, color = scheme.primaryContainer, shadowElevation = 2.dp) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(if (state.quickWheelExpanded) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
                         if (state.quickWheelExpanded) "收起快捷转盘" else "展开快捷转盘", tint = scheme.onSurfaceVariant)

@@ -123,7 +123,12 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                     val name = tool?.name ?: "math"
                     snapshot(name)
                     if (tool == ToolType.PEN) {
-                        main { state.quickWheelExpanded = true }
+                        main {
+                            state.quickWheelExpanded = true
+                            state.wheelExpanded = true
+                            state.activeToolSettingsTarget = null
+                            state.activeColor = 0xff1d4ed8.toInt()
+                        }
                         Thread.sleep(500)
                         snapshot("quick-wheel")
                         main { state.quickWheelExpanded = false }
