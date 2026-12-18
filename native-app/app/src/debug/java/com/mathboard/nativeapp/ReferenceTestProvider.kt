@@ -12,7 +12,7 @@ class ReferenceTestProvider : ContentProvider() {
     override fun getType(uri: Uri) = "image/png"
     override fun query(uri: Uri, columns: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?) =
         MatrixCursor(requireNotNull(columns)).apply {
-            for(i in 200 downTo 1) addRow(arrayOf(i.toString(),"题$i.png","image/png",i.toLong()))
+            for(i in 200 downTo 1) addRow(arrayOf<Any>(i.toString(),"题$i.png","image/png",i.toLong()))
         }
     override fun openFile(uri: Uri, mode: String) =
         ParcelFileDescriptor.open(File(requireNotNull(context).cacheDir,"plot0.png"),ParcelFileDescriptor.MODE_READ_ONLY)

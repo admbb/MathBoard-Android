@@ -1,5 +1,7 @@
 package com.mathboard.nativeapp.ui.gemini
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,7 +24,8 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
             val p = if (i == 0) state.left else state.right
             var menu by remember { mutableStateOf(false) }
             Box(Modifier.weight(1f), contentAlignment = if (i == 0) Alignment.CenterStart else Alignment.CenterEnd) {
-            Surface(shape = CircleShape,shadowElevation = 3.dp) {
+            val lift by animateDpAsState(if (state.active.ordinal == i) 5.dp else 2.dp, spring(stiffness = 500f))
+            Surface(shape = CircleShape,shadowElevation = lift) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),
                     verticalAlignment=Alignment.CenterVertically) {
                     if(i==0) {

@@ -1,20 +1,19 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "com.mathboard.nativeapp"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "com.mathboard.nativeapp"
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 836
-        versionName = "7.16.0-notebook-smx620"
+        targetSdk = 36
+        versionCode = 837
+        versionName = "7.17.0-notebook-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -48,9 +47,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     buildFeatures {
         buildConfig = true
@@ -77,7 +73,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 
     // Jetpack Compose + Material 3 (Stage 1-4: Gemini-grade UI, Dynamic Color, ModalBottomSheet, AGSL)
-    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")

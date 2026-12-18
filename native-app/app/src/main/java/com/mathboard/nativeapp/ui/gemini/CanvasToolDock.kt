@@ -1,6 +1,8 @@
 package com.mathboard.nativeapp.ui.gemini
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,7 +66,14 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
     val active = state.activeTool.dockKey
     val open = state.activeToolSettingsTarget
     fun dismissOptions() { state.activeToolSettingsTarget = null }
-    BackHandler(enabled = open != null) { dismissOptions() }
+    var back by remember(open) { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = open != null) { events ->
+        try {
+            events.collect { back = it.progress }
+            dismissOptions()
+        } finally { back = 0f }
+    }
+    val elevation by animateDpAsState(if (drag == null) 6.dp else 12.dp, spring(stiffness = 540f))
 
     BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()
         .then(if (state.hideStatusBar) Modifier else Modifier.statusBarsPadding())
@@ -151,7 +160,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
             .sizeIn(maxWidth = with(density) { (dockSpan - reserve).coerceAtLeast(0f).toDp() },
                 maxHeight = with(density) { railHeight.toDp() }).onSizeChanged { dockSize = it }
         Surface(modifier = dockModifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shadowElevation = if (point != null) 12.dp else 6.dp,
+            shadowElevation = elevation,
             border = BorderStroke(.6.dp, if (point != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
             val grip: @Composable () -> Unit = {
                 val latestPos by rememberUpdatedState(pos)
@@ -298,6 +307,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                 bubbleShape(edge, tip, with(density) { arrow.toPx() }, with(density) { 19.dp.toPx() })
             }
             Surface(Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                .graphicsLayer { scaleX = 1f - back * .12f; scaleY = scaleX; alpha = 1f - back * .5f }
                 .width(width).heightIn(max = with(density) { maxH.coerceAtLeast(0f).toDp() })
                 .onSizeChanged { measured = it }, shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shadowElevation = 8.dp, border = BorderStroke(.6.dp, MaterialTheme.colorScheme.outlineVariant)) {
