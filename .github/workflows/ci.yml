@@ -22,6 +22,8 @@ jobs:
           java-version: '17'
           cache: gradle
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - working-directory: native-app
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
