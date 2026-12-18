@@ -86,7 +86,8 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
             state.aiInitialIncludeCanvas = false
             if (state.aiWindowMode == AiWindowMode.MINIMIZED) state.aiWindowMode = AiWindowMode.DOCKED_RIGHT
             state.showGeminiAi = true
-        }
+        },
+        QuickItem("计算") { state.activeSheet = WorkspaceSheet.CALCULATOR }
     )
     val scheme = MaterialTheme.colorScheme
     val dark = state.isDarkUi
@@ -164,8 +165,8 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                         }
                     }
                 }
-                val top = if (listMode) Modifier.align(Alignment.TopEnd).size(44.dp) else slot(8)
-                val bottom = if (listMode) Modifier.align(Alignment.BottomEnd).size(44.dp) else slot(9)
+                val top = if (listMode) Modifier.align(Alignment.TopEnd).size(44.dp) else slot(9)
+                val bottom = if (listMode) Modifier.align(Alignment.BottomEnd).size(44.dp) else slot(10)
                 Box(top.clip(CircleShape).clickable(enabled = open) { pin(!state.quickWheelPinned) },
                     contentAlignment = Alignment.Center) {
                     val pinned = state.quickWheelPinned
@@ -230,6 +231,7 @@ private fun ActionGlyph(index: Int, tint: Color) {
             4 -> "M3 5 H13 Q16 5 16 8 V16 Q16 19 13 19 H3 Q1 19 1 17 V7 Q1 5 3 5 Z M16 10 L22 6 V18 L16 14"
             5 -> pencil + "M23 12 H15 L20 17 L15 22 H23"
             6 -> pencil + "M14 12 H23 M18.5 12 V22"
+            8 -> "M5 2 H19 Q21 2 21 4 V20 Q21 22 19 22 H5 Q3 22 3 20 V4 Q3 2 5 2 Z M6 5 H18 V9 H6 Z M7 13 H9 M15 13 H17 M7 17 H9 M15 17 H17"
             else -> "M12 5 Q13 14 21 15 Q13 16 12 24 Q11 16 3 15 Q11 14 12 5 Z M5 1 Q6 5 10 6 Q6 7 5 11 Q4 7 0 6 Q4 5 5 1 Z M19 0 L20 3 L23 4 L20 5 L19 8 L18 5 L15 4 L18 3 Z"
         }).toPath()
     }

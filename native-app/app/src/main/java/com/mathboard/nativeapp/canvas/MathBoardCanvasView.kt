@@ -204,6 +204,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     // Lasso selection state
     private val lassoPathPoints = mutableListOf<StrokePoint>()
+    private val selectedLassoPoints = mutableListOf<StrokePoint>()
     private val selectedStrokeIds = mutableSetOf<String>()
     private val selectedFormulaIds = mutableSetOf<String>()
     private val selectedTextIds = mutableSetOf<String>()
@@ -337,6 +338,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun clearSelection() {
         lassoPathPoints.clear()
+        selectedLassoPoints.clear()
         selectedStrokeIds.clear()
         selectedFormulaIds.clear()
         selectedTextIds.clear()
@@ -421,6 +423,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
             t.x = sx(t.x)
             t.y = sy(t.y)
             t.fontSize = (t.fontSize * factor).coerceIn(16f, 96f)
+        }
+        for (i in selectedLassoPoints.indices) {
+            val p = selectedLassoPoints[i]
+            selectedLassoPoints[i] = p.copy(x = sx(p.x), y = sy(p.y))
         }
         recomputeSelectionBounds()
         if (!isResizingSelection) notifyHistoryAndSave() else invalidate()
@@ -1586,6 +1592,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.images.filter { it.id in selectedImageIds }.forEach { it.x += dx; it.y += dy }
         page.geogebras.filter { it.id in selectedGgbIds }.forEach { it.x += dx; it.y += dy }
         selectionBounds?.offset(dx, dy)
+        for (i in selectedLassoPoints.indices) {
+            val p = selectedLassoPoints[i]
+            selectedLassoPoints[i] = p.copy(x = p.x + dx, y = p.y + dy)
+        }
     }
 
     private fun addLassoPoint(sample: StrokePoint) {
@@ -1625,8 +1635,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.images.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedImageIds.add(it.id) }
         page.geogebras.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGgbIds.add(it.id) }
 
-        lassoPathPoints.clear()
         recomputeSelectionBounds()
+        selectedLassoPoints.clear()
+        if (!rectangle && selectionBounds != null) selectedLassoPoints.addAll(lassoPathPoints)
+        lassoPathPoints.clear()
         listener?.onSelectionChanged(selectionBounds != null)
     }
 
@@ -2016,8 +2028,19 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         // Draw active selection bounding box
         selectionBounds?.let { b ->
-            canvas.drawRoundRect(b, 12f, 12f, selBoxFill)
-            canvas.drawRoundRect(b, 12f, 12f, lassoPaint)
+            if (selectedLassoPoints.size >= 3) {
+                val outline = lassoLoop.apply {
+                    rewind()
+                    moveTo(selectedLassoPoints[0].x, selectedLassoPoints[0].y)
+                    for (i in 1 until selectedLassoPoints.size) lineTo(selectedLassoPoints[i].x, selectedLassoPoints[i].y)
+                    close()
+                }
+                canvas.drawPath(outline, selBoxFill)
+                canvas.drawPath(outline, lassoPaint)
+            } else {
+                canvas.drawRoundRect(b, 12f, 12f, selBoxFill)
+                canvas.drawRoundRect(b, 12f, 12f, lassoPaint)
+            }
             val handleR = max(11f, 13f / zoom)
             hStroke.strokeWidth = max(2.5f, 3f / zoom)
             if (!readOnlyReferenceMode) {

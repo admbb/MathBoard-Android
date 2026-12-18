@@ -490,6 +490,7 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                     WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
                     WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions, embedded = sideSheet)
+                    WorkspaceSheet.CALCULATOR -> CalculatorSheet()
                     WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
                     WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)
                     WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)

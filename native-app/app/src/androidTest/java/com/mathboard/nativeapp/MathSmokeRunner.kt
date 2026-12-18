@@ -479,6 +479,9 @@ class MathSmokeRunner : Instrumentation() {
             send(MotionEvent.ACTION_UP, endX, 900f)
             check(view.hasSelection())
             check(view.hasSelectedHandwriting())
+            val outlineField = MathBoardCanvasView::class.java.getDeclaredField("selectedLassoPoints").apply { isAccessible = true }
+            val outline = outlineField.get(view) as List<*>
+            check(if (mode == LassoMode.FREE) outline.size >= 3 else outline.isEmpty())
             check(view.getSelectedOrRecentStrokes().size == if (mode == LassoMode.FREE) 1 else 2)
         }
         page.strokes.clear()

@@ -31,6 +31,7 @@ enum class WorkspaceSheet {
     NOTEBOOK,
     FORMULA_EDITOR,
     RUST_CALC,
+    CALCULATOR,
     VIDEO_INSERT,
     BOOKSHELF,
     PAGE_NAV,

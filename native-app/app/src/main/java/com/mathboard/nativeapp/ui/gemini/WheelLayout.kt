@@ -16,14 +16,14 @@ internal object WheelLayout {
     fun quickPoint(index: Int, radius: Float): Point {
         val degrees = when (index) {
             in 0..4 -> (index - 2) * 27
-            in 5..7 -> (index - 6) * 45
-            8 -> -78
-            9 -> 78
+            in 5..8 -> (index * 48) - 312
+            9 -> -78
+            10 -> 78
             else -> error("Unknown wheel slot")
         }
         val track = when (index) {
             in 0..4 -> radius * .78f
-            in 5..7 -> maxOf(72f, radius * .36f)
+            in 5..8 -> radius * .43f
             else -> radius * .82f
         }
         val angle = Math.toRadians(degrees.toDouble())

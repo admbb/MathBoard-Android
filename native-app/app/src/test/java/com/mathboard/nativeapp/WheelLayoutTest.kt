@@ -27,7 +27,7 @@ class WheelLayoutTest {
 
     @Test fun targetsStayInsideDiscAndClearEachOther() {
         for (r in 172..210) {
-            val points = (0..9).map { WheelLayout.quickPoint(it, r.toFloat()) }
+            val points = (0..10).map { WheelLayout.quickPoint(it, r.toFloat()) }
             points.forEachIndexed { i, p ->
                 assertTrue(p.x >= 22 && hypot(p.x + 22, abs(p.y) + 22) <= r)
                 assertTrue(p.x >= 66 || abs(p.y) >= 50)
