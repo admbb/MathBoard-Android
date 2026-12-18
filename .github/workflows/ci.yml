@@ -27,3 +27,7 @@ jobs:
       - run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
       - working-directory: native-app
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: Check 16 KB ZIP and ELF alignment
+        working-directory: native-app
+        shell: pwsh
+        run: ./verify-apk.ps1 app/build/outputs/apk/debug/app-debug.apk

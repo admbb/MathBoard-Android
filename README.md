@@ -1,6 +1,6 @@
 # MathBoard Android
 
-7.17.0-notebook-smx620 · versionCode 837 · Android 10+ · arm64-v8a
+7.17.1-notebook-smx620 · versionCode 838 · Android 10+ · arm64-v8a
 
 适配 Samsung Galaxy Tab S10 FE+（SM-X620）的数学教学笔记工作台。支持无限画布和 A4 分页、PDF 底图、图片资料、离线作图与课堂演示。90 Hz 是目标设备的刷新率，实际帧率需在目标平板测量。
 
@@ -91,6 +91,8 @@ zipalign -P 16 -f 4 app-release-unsigned.apk aligned.apk
 apksigner sign --ks /path/to/original.jks --out MathBoard.apk aligned.apk
 apksigner verify --verbose --print-certs MathBoard.apk
 ~~~
+
+在 native-app 目录用 PowerShell 7 运行 `./verify-apk.ps1 <APK路径>`，同时检查 ZIP 条目和 arm64-v8a ELF 的全部 PT_LOAD 段。签名后请对最终文件再执行一次。
 
 ## 保存与网络
 

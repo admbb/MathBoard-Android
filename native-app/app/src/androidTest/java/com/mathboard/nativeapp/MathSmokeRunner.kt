@@ -591,6 +591,11 @@ class MathSmokeRunner : Instrumentation() {
 
     override fun onStart() {
         val result = runCatching {
+            System.loadLibrary("digitalink")
+            val ort = ai.onnxruntime.OrtEnvironment.getEnvironment()
+            ai.onnxruntime.OnnxTensor.createTensor(ort,java.nio.FloatBuffer.wrap(floatArrayOf(3f)),longArrayOf(1L)).use {
+                check(it.floatBuffer.get(0) == 3f)
+            }
             checkLegacyCopy()
             check(RustMathCore.isNativeLoaded)
             val card = GraphCard(x = 0f, y = 0f, width = 760f, height = 460f,

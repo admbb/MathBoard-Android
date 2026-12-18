@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 837
-        versionName = "7.17.0-notebook-smx620"
+        versionCode = 838
+        versionName = "7.17.1-notebook-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -55,6 +55,7 @@ android {
     }
 
     packaging {
+        jniLibs { useLegacyPackaging = false }
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
@@ -104,8 +105,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // On-device Small Models: ONNX Runtime Mobile (Formula OCR) + ML Kit Digital Ink (Handwriting -> Text)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
-    implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.2")
+    implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

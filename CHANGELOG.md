@@ -1,5 +1,10 @@
 # MathBoard Android 版本记录
 
+## 7.17.1 · 838
+
+- ML Kit Digital Ink 升级至 19.0.0，适配 recognition 包名。ONNX Runtime Android 升级至 1.24.2。
+- 保持原生库未压缩，自动检查 ZIP 16 KB 对齐和每个 ARM64 ELF 加载段。设备回归增加手写识别库加载和 ONNX 张量读写。
+
 ## 7.17.0 · 837
 
 - 将 Android 构建升级到 AGP 9.5.3、Gradle 9.9.4、Kotlin 2.5.0、Compose BOM 2026.12.00 和 targetSdk 36。

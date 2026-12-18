@@ -25,6 +25,7 @@ export ANDROID_HOME=/home/spark/android-sdk
 ./gradlew testDebugUnitTest assembleRelease --no-daemon
 
 # Align & Sign (v3 scheme)
-$ANDROID_HOME/build-tools/35.0.0/zipalign -f -p 4   app/build/outputs/apk/release/app-release-unsigned.apk   MathBoard-aligned.apk
+$ANDROID_HOME/build-tools/35.0.0/zipalign -P 16 -f 4   app/build/outputs/apk/release/app-release-unsigned.apk   MathBoard-aligned.apk
 $ANDROID_HOME/build-tools/35.0.0/apksigner sign   --ks <your.jks> --out MathBoard-signed.apk MathBoard-aligned.apk
+pwsh -File ./verify-apk.ps1 MathBoard-signed.apk
 ```
