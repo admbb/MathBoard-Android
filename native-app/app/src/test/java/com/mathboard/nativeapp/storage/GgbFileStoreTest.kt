@@ -32,6 +32,8 @@ class GgbFileStoreTest {
         destination.restore(json)
         assertArrayEquals(bytes, destination.read(key))
         assertEquals(card, NotebookJson.fromJson(json).currentPage().geogebras.single())
+        assertTrue(runCatching { destination.restore(NotebookJson.toJson(doc)) }.isFailure)
+        assertTrue(runCatching { destination.restore(NotebookJson.toJson(doc).put("ggb_blobs", JSONObject())) }.isFailure)
         assertTrue(NotebookJson.fromJson(JSONObject("""{"pages":[{"id":"old"}]}""")).currentPage().geogebras.isEmpty())
         assertTrue(runCatching { source.store(zip("../escape")) }.isFailure)
         assertTrue(runCatching { source.thumbnailBytes(zip("../escape")) }.isFailure)

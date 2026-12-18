@@ -109,7 +109,14 @@ internal class GgbFileStore(private val directory: File) {
     }
 
     fun restore(json: JSONObject) {
-        val blobs = json.optJSONObject("ggb_blobs") ?: return
+        val referenced = NotebookJson.fromJson(json).pages.flatMap { it.geogebras }
+            .map { it.ggbFileName }.toSet()
+        val blobs = json.optJSONObject("ggb_blobs")
+        require(referenced.isEmpty() || blobs != null) { "备份缺少 GGB 文件" }
+        if (blobs == null) return
+        referenced.forEach { key ->
+            require(keyPattern.matches(key) && blobs.has(key)) { "备份缺少 GGB 文件" }
+        }
         val keys = blobs.keys()
         while (keys.hasNext()) {
             val key = keys.next()
@@ -120,6 +127,7 @@ internal class GgbFileStore(private val directory: File) {
             require(digest(bytes) == key) { "GGB 文件校验失败" }
             require(store(bytes) == key)
         }
+        referenced.forEach { read(it) }
     }
 
     private fun validateZip(bytes: ByteArray) {
