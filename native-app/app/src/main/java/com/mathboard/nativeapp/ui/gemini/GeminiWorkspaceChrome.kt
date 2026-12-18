@@ -276,6 +276,12 @@ fun GeminiWorkspaceOverlay(
         val isAiFullscreen = (state.showGeminiAi && state.aiWindowMode == AiWindowMode.FULLSCREEN) ||
             (state.geoGebraOpen && state.geoGebraWindowMode == AiWindowMode.FULLSCREEN) ||
             (state.activeVideoCard != null && state.videoWindowMode == AiWindowMode.FULLSCREEN)
+        val config = androidx.compose.ui.platform.LocalConfiguration.current
+        val wideInsert = config.screenWidthDp >= 720 && config.screenWidthDp > config.screenHeightDp
+        androidx.compose.runtime.SideEffect { state.insertWide = wideInsert }
+        androidx.compose.runtime.LaunchedEffect(wideInsert) {
+            if (!wideInsert && state.insertOpen) { state.insertOpen = false; state.activeSheet = WorkspaceSheet.INSERT_HUB }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             // 1. Top Floating Gemini Chrome Bar (stays visible while Orca AI is Right-Docked / Floating / Minimized!)
             AnimatedVisibility(
@@ -431,6 +437,18 @@ fun GeminiWorkspaceOverlay(
                 CanvasToolDock(state, actions)
             }
 
+            androidx.compose.animation.AnimatedVisibility(
+                    visible = wideInsert && state.insertOpen && !isAiFullscreen && !state.focusMode,
+                    enter = slideInHorizontally { it } + fadeIn(),
+                    exit = slideOutHorizontally { it } + fadeOut(),
+                    modifier = Modifier.align(Alignment.CenterEnd).statusBarsPadding().navigationBarsPadding()
+                        .padding(top = 64.dp, bottom = 10.dp, end = 10.dp).fillMaxHeight().width(360.dp)
+                        .onGloballyPositioned { state.insertBounds = it.boundsInRoot() }
+                ) { InsertHubSheet(state, actions, true) }
+            androidx.compose.runtime.DisposableEffect(wideInsert, state.insertOpen) {
+                onDispose { state.insertBounds = null }
+            }
+
             // 5. All Material 3 ModalBottomSheets (Unified Android Gemini Interaction)
             val currentSheet = state.activeSheet
             if (currentSheet == WorkspaceSheet.RUST_CALC && !isAiFullscreen) {
@@ -453,7 +471,7 @@ fun GeminiWorkspaceOverlay(
                     Box(modifier = Modifier.imePadding()) {
                         when (currentSheet) {
                             WorkspaceSheet.NOTEBOOK -> NotebookSettings(state, actions)
-                            WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions)
+                            WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions, false)
                             WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                             WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
                             WorkspaceSheet.RUST_CALC -> Unit
@@ -865,67 +883,6 @@ private fun GeminiWindowHost(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("插入到画布", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Text(
-            "插入后切换到底部「移动」工具，点击任意公式、图片或视频卡片即可拖动位置，拖动右下角蓝点可自由缩放。",
-            fontSize = 12.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.Image, "插入图片", "相册多选高清图", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onPickGalleryImage()
-            }
-            GeminiActionCard(Icons.Rounded.PlayCircleOutline, "视频笔记卡片", "本地视频 / B站 / YouTube", Modifier.weight(1f)) {
-                state.activeSheet = WorkspaceSheet.VIDEO_INSERT
-            }
-            GeminiActionCard(Icons.Rounded.ContentCopy, "剪贴板粘贴", "自动识 LaTeX/视频/图", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onSmartClipboardPaste()
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.Functions, "LaTeX 公式", "KaTeX 透明/彩色背景", Modifier.weight(1f)) {
-                state.editingFormulaId = null; state.formulaInitialLatex = ""; state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
-            }
-            GeminiActionCard(Icons.Rounded.Calculate, "Rust 计算绘图", "求导 / 积分 / 矢量图", Modifier.weight(1f)) {
-                state.graphToEdit = null
-                state.activeSheet = WorkspaceSheet.RUST_CALC
-            }
-            GeminiActionCard(Icons.Rounded.TextFields, "文本注释", "点击画布放置文字", Modifier.weight(1f)) {
-                state.editingTextId = null; state.editingTextInitial = ""; state.activeSheet = null; actions.onSelectTool(ToolType.TEXT)
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.PictureAsPdf, "导入 PDF 讲义", "分页批注导出", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onImportPdf()
-            }
-            GeminiActionCard(Icons.Rounded.ShowChart, "离线 GeoGebra", "悬浮/分屏 2D/3D", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onToggleGeoGebra()
-            }
-            GeminiActionCard(Icons.Rounded.AutoStories, "手写转公式", "离线小模型 / 在线 AI", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onRunOcr()
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GeminiActionCard(Icons.Rounded.TextFields, "手写转文字", "ML Kit 离线秒转", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onConvertHandwritingToText()
-            }
-            GeminiActionCard(Icons.Rounded.Brush, "原生动态几何", "90Hz 参数滑块演示", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onOpenDynamicGeo()
-            }
-            Spacer(Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(14.dp))
     }
 }
 

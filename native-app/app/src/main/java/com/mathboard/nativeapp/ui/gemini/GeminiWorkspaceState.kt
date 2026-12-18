@@ -43,6 +43,10 @@ enum class WorkspaceSheet {
 }
 
 class GeminiWorkspaceState {
+    var insertOpen by mutableStateOf(false)
+    var insertPinned by mutableStateOf(false)
+    var insertWide by mutableStateOf(false)
+    var insertBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var topLeftBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var topRightBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var design by mutableStateOf(com.mathboard.nativeapp.model.NotebookDesign())

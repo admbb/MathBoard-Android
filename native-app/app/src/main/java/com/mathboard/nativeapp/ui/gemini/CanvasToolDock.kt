@@ -73,7 +73,8 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
         val vertical = edge == DockEdge.LEFT || edge == DockEdge.RIGHT
         val scroll = rememberScrollState()
         LaunchedEffect(scroll.isScrollInProgress) { if (scroll.isScrollInProgress) dismissOptions() }
-        val panel = state.geoBounds?.takeIf { state.geoGebraOpen && state.geoGebraWindowMode != AiWindowMode.MINIMIZED }
+        val panel = state.insertBounds?.takeIf { state.insertOpen && state.insertWide }
+            ?: state.geoBounds?.takeIf { state.geoGebraOpen && state.geoGebraWindowMode != AiWindowMode.MINIMIZED }
             ?: state.aiBounds?.takeIf { state.showGeminiAi && state.aiWindowMode != AiWindowMode.MINIMIZED }
         val gap = with(density) { 10.dp.toPx() }
         val screen = constraints.maxWidth.toFloat()
@@ -170,7 +171,9 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
             val tools: @Composable () -> Unit = {
                 @Composable
                 fun command(image: ImageVector, label: String, enabled: Boolean = true, press: () -> Unit) {
-                    DockButton(label, false, slot, enabled = enabled, press = { dismissOptions(); press() }) {
+                    DockButton(label, false, slot, enabled = enabled, press = {
+                        dismissOptions(); if (!state.insertPinned) state.insertOpen = false; press()
+                    }) {
                         Icon(image, null, Modifier.size(21.dp), tint = it)
                     }
                 }
@@ -180,6 +183,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                     DockButton(label, active == key, slot, modifier = Modifier.onGloballyPositioned {
                         anchors[key] = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
                     }, press = {
+                        if (!state.insertPinned) state.insertOpen = false
                         if (active == key && settings) {
                             state.activeToolSettingsTarget = if (open == key) null else key
                         } else {
@@ -218,7 +222,11 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                 command(Icons.Rounded.Tune, "纸张与常用色") { state.activeSheet = WorkspaceSheet.BRUSH_PAPER }
                 Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(minOf(slot, 34.dp)).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                        .clickable(role = Role.Button) { dismissOptions(); state.activeSheet = WorkspaceSheet.INSERT_HUB },
+                        .clickable(role = Role.Button) {
+                            dismissOptions()
+                            if (state.insertWide) state.insertOpen = !state.insertOpen
+                            else state.activeSheet = WorkspaceSheet.INSERT_HUB
+                        },
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Add, "插入", Modifier.size(22.dp), MaterialTheme.colorScheme.onPrimary)
                     }

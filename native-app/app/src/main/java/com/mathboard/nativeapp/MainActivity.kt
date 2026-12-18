@@ -444,6 +444,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onCanvasContact() {
         uiState.activeToolSettingsTarget = null
+        if (uiState.insertOpen && !uiState.insertPinned) uiState.insertOpen = false
     }
 
     override fun onSelectColor(color: Int) = updateTool { activeColor = color }
