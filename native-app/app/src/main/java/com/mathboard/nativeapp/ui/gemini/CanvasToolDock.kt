@@ -42,8 +42,8 @@ internal fun CanvasToolDock(state: GeminiWorkspaceState, actions: GeminiWorkspac
     var savedEdge by remember { mutableStateOf(DockEdge.entries.find {
         it.name == prefs.getString("dock_edge", null)
     } ?: DockEdge.BOTTOM) }
-    key(savedEdge) {
-        DockLayout(state, actions, savedEdge) { next ->
+    key(savedEdge,state.compare != null) {
+        DockLayout(state, actions, if (state.compare != null && savedEdge == DockEdge.TOP) DockEdge.BOTTOM else savedEdge) { next ->
             savedEdge = next
             prefs.edit().putString("dock_edge", next.name).apply()
         }
@@ -96,10 +96,10 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
         val activeInk = Color(state.activeColor)
         val pagerWidth = maxOf(pagerSize.width.toFloat(), 16 * gap)
         val pagerHeight = maxOf(pagerSize.height.toFloat(), 4 * gap)
-        val reserve = if (edge == DockEdge.BOTTOM && span > pagerWidth + 23 * gap) pagerWidth + gap else 0f
+        val reserve = if (state.compare == null && edge == DockEdge.BOTTOM && span > pagerWidth + 23 * gap) pagerWidth + gap else 0f
         val lowerPager = edge != DockEdge.BOTTOM || reserve > 0
         val pagerY = h - pagerHeight - if (lowerPager) 0f else 6 * gap
-        PagePill(state, actions, Modifier.align(Alignment.TopStart)
+        if (state.compare == null) PagePill(state, actions, Modifier.align(Alignment.TopStart)
             .offset { IntOffset((end - pagerWidth).coerceAtLeast(0f).roundToInt(), pagerY.coerceAtLeast(0f).roundToInt()) }
             .onSizeChanged { pagerSize = it })
 
@@ -140,7 +140,14 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                 .background(MaterialTheme.colorScheme.primary, CircleShape))
         }
 
-        val dockModifier = Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+        val dockModifier = Modifier.offset {
+            // Measurement can complete before the next composition (e.g. waking from sleep).
+            val measured = dockSize
+            if (point == null && edge == DockEdge.BOTTOM)
+                IntOffset((dockStart + (dockSpan - measured.width) / 2).coerceAtMost(dockEnd - reserve - measured.width)
+                    .coerceAtLeast(start).roundToInt(), (h - measured.height).coerceAtLeast(0f).roundToInt())
+            else IntOffset(pos.x.roundToInt(), pos.y.roundToInt())
+        }
             .sizeIn(maxWidth = with(density) { (dockSpan - reserve).coerceAtLeast(0f).toDp() },
                 maxHeight = with(density) { railHeight.toDp() }).onSizeChanged { dockSize = it }
         Surface(modifier = dockModifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,

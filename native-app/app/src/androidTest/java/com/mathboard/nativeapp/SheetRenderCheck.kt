@@ -53,6 +53,63 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
         error?.let { throw it }
     }
 
+    private fun verifyGeo(frame: FrameLayout) {
+        val controller = com.mathboard.nativeapp.geo.GeoGebraSidebarController(frame.context, {}, {}, {}, {})
+        lateinit var web: android.webkit.WebView
+        main { web = controller.getOrCreateWebView(); frame.addView(web) }
+        fun js(code:String):String {
+            val done = java.util.concurrent.CountDownLatch(1)
+            var result = ""
+            main { web.evaluateJavascript(code) { result=it.orEmpty(); done.countDown() } }
+            check(done.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            return result
+        }
+        try {
+            for (mode in listOf("graphing","geometry","3d")) {
+                if (mode!="graphing") main { controller.setMode(mode) }
+                val until = System.currentTimeMillis()+25000
+                while (js("typeof api !== 'undefined' && !!api && currentMode === '$mode'") != "true") {
+                    check(System.currentTimeMillis()<until) { "GGB timeout $mode" }
+                    Thread.sleep(250)
+                }
+                val outcome = js("(()=>{try { api.evalCommand('A=(1,2)'); api.evalCommand('B=(4,5)'); api.evalCommand(currentMode==='graphing'?'s=Max(3,5)':'s=Segment(A,B)'); return api.getAllObjectNames().join(',') } catch(e){return String(e)}})()")
+                check(outcome.contains("s") && outcome.contains("A")) { "GGB commands $mode $outcome" }
+                val language = js("Array.from(document.querySelectorAll('#stage *')).map(e=>e.title||e.getAttribute('aria-label')||e.innerText||'').filter(t=>/[一-龥]/.test(t)).join(' ').slice(0,120)")
+                check(language.any { it in '一'..'龥' }) { "Language $mode $language" }
+                if (mode=="graphing") {
+                    val response = java.util.concurrent.ArrayBlockingQueue<String>(1)
+                    main { controller.cardResponse = { _,data -> response.offer(data) }; controller.exportCard(false) }
+                    val json = org.json.JSONObject(checkNotNull(response.poll(12,java.util.concurrent.TimeUnit.SECONDS)))
+                    val bytes = android.util.Base64.decode(json.getString("b64"),0)
+                    val files = com.mathboard.nativeapp.storage.GgbFileStore(File(frame.context.cacheDir,"test-ggb"))
+                    val hash = files.store(bytes)
+                    val preview = files.compressPreview(android.util.Base64.decode(json.getString("png"),0))
+                    check(preview.isNotEmpty())
+                    File(frame.context.cacheDir,"compare.ggb").writeBytes(bytes)
+                    File(frame.context.cacheDir,"compare.preview").writeText(preview)
+                    val card = com.mathboard.nativeapp.model.GeoGebraCard(x=0f,y=0f,title="Test.ggb",ggbFileName=hash,previewBase64=preview)
+                    js("api.reset()")
+                    main { controller.openCard(card,bytes) }
+                    repeat(30) { if(js("api.exists('A')")!="true") Thread.sleep(100) }
+                    check(js("api.exists('A')")=="true")
+                    check(js("api.evalCommand('C=(3,4)');api.exists('C')")=="true")
+                    main { controller.exportCard(true) }
+                    val updated = org.json.JSONObject(checkNotNull(response.poll(12,java.util.concurrent.TimeUnit.SECONDS)))
+                    val changed = android.util.Base64.decode(updated.getString("b64"),0)
+                    check(files.store(changed) != hash && files.read(hash).contentEquals(bytes))
+                    File(frame.context.cacheDir,"changed.ggb").writeBytes(changed)
+                    File(frame.context.cacheDir,"changed.preview").writeText(files.compressPreview(android.util.Base64.decode(updated.getString("png"),0)))
+                    main { controller.openCard(card,files.read(hash)) }
+                    val deadline = System.currentTimeMillis()+10000
+                    while (js("api.exists('A') && !api.exists('C')") != "true") {
+                        check(System.currentTimeMillis() < deadline) { "Original GGB changed" }
+                        Thread.sleep(100)
+                    }
+                }
+            }
+        } finally { main { frame.removeView(web); web.destroy() } }
+    }
+
     fun run() {
         val ctx = runner.targetContext
         val output = ImageReader.newInstance(2120, 1280, PixelFormat.RGBA_8888, 3)
@@ -144,6 +201,7 @@ internal class SheetRenderCheck(private val runner: Instrumentation) {
                         main { state.quickWheelPinned = true }
                         Thread.sleep(150)
                         snapshot("quick-wheel")
+                        verifyGeo(frame)
                         main {
                             val d = view.resources.displayMetrics.density
                             fun tap(left: Float, dy: Float): Boolean {

@@ -24,6 +24,84 @@ class MathSmokeRunner : Instrumentation() {
         start()
     }
 
+    private fun checkWorkspace() {
+        val intent = android.content.Intent(targetContext, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = startActivitySync(intent) as MainActivity
+        val book = NotebookDoc(title="对照练习", activePageIndex=7, pages=MutableList(8){NotePage()})
+        val temp = java.nio.file.Files.createTempDirectory(targetContext.cacheDir.toPath(),"compare").toFile()
+        val storage = com.mathboard.nativeapp.storage.NotebookRepository(object:android.content.ContextWrapper(targetContext) {
+            override fun getFilesDir() = temp
+        })
+        val bytes = File(targetContext.cacheDir,"compare.ggb").readBytes()
+        val hash = storage.ggbStore.store(bytes)
+        val changed = storage.ggbStore.store(File(targetContext.cacheDir,"changed.ggb").readBytes())
+        val changedPreview = File(targetContext.cacheDir,"changed.preview").readText()
+        check(changed != hash && changedPreview.isNotBlank())
+        val preview = File(targetContext.cacheDir,"compare.preview").readText()
+        fun field(name:String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible=true }
+        fun active() = field("canvasView").get(activity) as MathBoardCanvasView
+        fun step(block:()->Unit) {
+            var error:Throwable? = null
+            runOnMainSync { error=runCatching(block).exceptionOrNull() }
+            error?.let { throw it }
+            waitForIdleSync()
+        }
+        try {
+            step {
+                field("repository").set(activity,storage)
+                field("currentDoc").set(activity,book)
+                activity.toggleCompare()
+                activity.changePane(0,-5,null,false)
+                check(active().referenceTarget() === book.pages[1])
+                check(active().readOnlyReferenceMode)
+                activity.changePane(0,0,null,true)
+            }
+            Thread.sleep(500)
+            step {
+                active().putGgb(GeoGebraCard(x=0f,y=0f,title="对照练习.ggb",ggbFileName=hash,previewBase64=preview))
+                activity.changePane(0,0,null,true)
+                activity.copyAcross(false)
+                check(active().referenceTarget() === book.pages[7] && active().hasSelection())
+                check(storage.listNotebooks().single().pages.count { it.geogebras.isNotEmpty() } == 2)
+                activity.swapPanes()
+                check(active().referenceTarget() === book.pages[7])
+                activity.swapPanes()
+            }
+            val restored = com.mathboard.nativeapp.storage.NotebookRepository(object:android.content.ContextWrapper(targetContext) {
+                override fun getFilesDir() = File(temp,"restored")
+            })
+            val imported = restored.importDocFromJsonString(storage.serializeDocToJsonString(book))
+            val card = imported.pages[7].geogebras.single()
+            check(card.id != imported.pages[1].geogebras.single().id && card.previewBase64 == preview)
+            check(restored.ggbStore.read(card.ggbFileName).contentEquals(bytes))
+            Thread.sleep(500)
+            step {
+                val decor = activity.window.decorView
+                val image = Bitmap.createBitmap(decor.width,decor.height,Bitmap.Config.ARGB_8888)
+                decor.draw(Canvas(image))
+                File(targetContext.cacheDir,"split.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
+                image.recycle()
+                val copy = book.pages[7].geogebras.single()
+                active().putGgb(copy.copy(ggbFileName=changed,previewBase64=changedPreview),true)
+                check(book.pages[7].geogebras.single().ggbFileName == changed)
+                check(book.pages[1].geogebras.single().ggbFileName == hash)
+                activity.onUndo()
+                val previous = book.pages[7].geogebras.single()
+                check(previous.ggbFileName == hash && previous.previewBase64 == preview)
+                activity.onUndo()
+                check(book.pages[7].geogebras.isEmpty() && book.pages[1].geogebras.size==1)
+                val other = NotebookDoc(title="另一册")
+                activity.changePane(0,0,other,false)
+                check(active().referenceTarget() === other.currentPage())
+                activity.changePane(1,0,null,false)
+                check(active().referenceTarget() === book.pages[7])
+                activity.toggleCompare()
+                check(active().panePage==null)
+            }
+        } finally { runOnMainSync { activity.finish() }; temp.deleteRecursively() }
+    }
+
     private fun checkCanvas() {
         val view = MathBoardCanvasView(targetContext)
         val doc = NotebookDoc()
@@ -57,6 +135,38 @@ class MathSmokeRunner : Instrumentation() {
             bitmap.recycle()
         }
         // Use the real MotionEvent dispatch and viewport transform, isolated from the user's books.
+        val pair = NotebookDoc(pages=MutableList(8) { NotePage() })
+        val dest = MathBoardCanvasView(targetContext)
+        dest.layout(0,0,1000,1400)
+        pair.activePageIndex = 7
+        view.panePage = pair.pages[1]
+        view.bindDocument(pair)
+        dest.panePage = pair.pages[7]
+        dest.bindDocument(pair)
+        val original = GeoGebraCard(x=0f,y=0f,title="三角形.ggb",ggbFileName="original")
+        view.putGgb(original)
+        view.readOnlyReferenceMode = true
+        view.activeTool = ToolType.PEN
+        send(0,300f,250f); send(2,470f,330f); send(1,470f,330f)
+        check(pair.pages[1].strokes.isEmpty())
+        view.activeTool = ToolType.LASSO
+        send(0,600f,850f); send(1,600f,850f)
+        val payload = checkNotNull(view.exportSelectionPayload())
+        dest.importSelectionPayload(payload)
+        val copied = pair.pages[7].geogebras.single()
+        check(copied.id != original.id && dest.hasSelection())
+        dest.putGgb(copied.copy(ggbFileName="changed"),true)
+        check(pair.pages[1].geogebras.single().ggbFileName=="original")
+        dest.undo()
+        check(pair.pages[7].geogebras.single()==copied)
+        dest.undo()
+        check(pair.pages[7].geogebras.isEmpty())
+        dest.redo()
+        check(pair.pages[7].geogebras.single()==copied)
+        capture("ggb-card")
+        view.panePage = null
+        view.readOnlyReferenceMode = false
+        view.activeTool = ToolType.PEN
         val isolated = NotebookDoc()
         view.bindDocument(isolated)
         val sheet = isolated.currentPage()
@@ -361,7 +471,8 @@ class MathSmokeRunner : Instrumentation() {
             canvasError?.let { throw it }
             NotebookArtworkCheck.run(targetContext)
             SheetRenderCheck(this).run()
-            RustMathCore.engineInfo() + " Artwork PDF / backup / overscroll / four dock drags OK · A4 boundary / eraser entry / drag / clip / mode / pages OK · tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
+            checkWorkspace()
+            RustMathCore.engineInfo() + " GGB offline + split UI OK · Artwork PDF / backup / overscroll / four dock drags OK · A4 boundary / eraser entry / drag / clip / mode / pages OK · tool bubbles OK · lasso / precision eraser / shapes / clear ink / undo / redo OK"
         }
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("stream", result.getOrElse { it.stackTraceToString() }) })

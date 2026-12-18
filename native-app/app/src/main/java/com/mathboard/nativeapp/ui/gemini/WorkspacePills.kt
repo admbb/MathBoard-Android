@@ -123,6 +123,9 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                     }
                 }
             }
+            if (!compact) action("左右对照", false, actions::toggleCompare) {
+                Icon(Icons.Rounded.ViewWeek, null, Modifier.size(21.dp))
+            }
             action("书签", state.isBookmarked, actions::onToggleBookmark) {
                 Icon(if (state.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     null, Modifier.size(21.dp))

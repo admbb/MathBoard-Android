@@ -64,6 +64,7 @@ import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceActions
 import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceOverlay
 import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceState
 import com.mathboard.nativeapp.ui.gemini.WorkspaceSheet
+import com.mathboard.nativeapp.ui.gemini.SplitCompareState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -300,6 +301,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (uiState.compare != null && (canvasView.readOnlyReferenceMode || keyCode == KeyEvent.KEYCODE_F11)) return super.onKeyDown(keyCode,event)
         if (event.isCtrlPressed) {
             when (keyCode) {
                 KeyEvent.KEYCODE_Z -> { if (event.isShiftPressed) onRedo() else onUndo(); return true }
@@ -335,6 +337,137 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             isAppearanceLightStatusBars = !currentDoc.paperTheme.isDark
             isAppearanceLightNavigationBars = !currentDoc.paperTheme.isDark
         }
+    }
+
+    private var splitRow: android.widget.LinearLayout? = null
+    private val jobs = mutableMapOf<MathBoardCanvasView,kotlinx.coroutines.Job>()
+
+    override fun toggleCompare() {
+        val row = splitRow
+        if (row != null) {
+            uiState.insertOpen = false
+            jobs.values.forEach { it.cancel() }
+            jobs.clear()
+            row.removeAllViews()
+            rootFrame.removeView(row)
+            splitRow = null
+            uiState.compare = null
+            canvasView.panePage = null
+            canvasView.readOnlyReferenceMode = false
+            canvasView.setOnTouchListener(null)
+            pruneUnusedGgb()
+            rootFrame.addView(canvasView,0,FrameLayout.LayoutParams(-1,-1))
+            applyTool()
+            loadActivePageIntoCanvas(true)
+            return
+        }
+        if (currentDoc.mode != CanvasMode.A4_PAGED) {
+            Toast.makeText(this,"请切换到 A4 笔记后对照",Toast.LENGTH_SHORT).show()
+            return
+        }
+        uiState.desk.retract()
+        uiState.insertOpen = false
+        uiState.activeSheet = null
+        backgroundJob?.cancel()
+        val state = SplitCompareState(currentDoc,currentDoc,(currentDoc.activePageIndex-1).coerceAtLeast(0))
+        uiState.compare = state
+        val container = android.widget.LinearLayout(this)
+        splitRow = container
+        rootFrame.removeView(canvasView)
+        rootFrame.addView(container,0,FrameLayout.LayoutParams(-1,-1))
+        listOf(MathBoardCanvasView(this),canvasView).forEachIndexed { i, board ->
+            container.addView(board, android.widget.LinearLayout.LayoutParams(0,-1,1f))
+            board.setOnTouchListener { v, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) focusPane(container.indexOfChild(v))
+                false
+            }
+            bindPane(i)
+        }
+        focusPane(1)
+    }
+
+    private fun paneBoard(i:Int) = splitRow!!.getChildAt(i) as MathBoardCanvasView
+    private fun pane(i:Int) = uiState.compare!!.let { if(i==0) it.left else it.right }
+    private fun side(i:Int) = SplitCompareState.Side.entries[i]
+
+    private fun bindPane(i:Int) {
+        val p = pane(i)
+        val board = paneBoard(i)
+        val page = p.doc.pages[p.pageIndex]
+        board.listener = null
+        board.panePage = page
+        board.readOnlyReferenceMode = p.readOnly
+        board.bindDocument(p.doc)
+        jobs.remove(board)?.cancel()
+        if (page.pdfFileName != null || page.artwork != null) jobs[board] = lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) { pdfEngine.background(page,1600,2260) }
+            if (board.panePage === page) board.updatePdfBackground(bmp)
+        }
+    }
+
+    private fun focusPane(i:Int) {
+        val state = uiState.compare ?: return
+        state.activate(side(i))
+        if (canvasView !== paneBoard(i)) {
+            uiState.insertOpen = false
+            uiState.activeSheet = null
+            uiState.activeToolSettingsTarget = null
+        }
+        paneBoard(1-i).listener = null
+        canvasView = paneBoard(i)
+        canvasView.listener = this
+        currentDoc = pane(i).doc
+        currentDoc.activePageIndex = pane(i).pageIndex
+        uiState.desk.board = canvasView
+        syncUiStateFromDoc()
+        applyTool()
+        canvasView.lassoMode = uiState.lassoMode
+        canvasView.palmRejection.stylusOnlyWriting = uiState.stylusOnly
+        if (pane(i).readOnly) canvasView.activeTool = ToolType.LASSO
+        canvasView.syncFocus()
+        uiState.compareTick++
+    }
+
+    override fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean) {
+        val state = uiState.compare ?: return
+        val p = pane(i)
+        if (lock) {
+            p.readOnly = !p.readOnly
+            paneBoard(i).readOnlyReferenceMode = p.readOnly
+        }
+        if (book != null || delta != 0) {
+            if (book != null) state.setDocument(side(i),book)
+            else state.setPage(side(i),p.pageIndex+delta)
+            bindPane(i)
+        }
+        focusPane(i)
+    }
+
+    override fun swapPanes() {
+        val row = splitRow ?: return
+        val first = row.getChildAt(0)
+        row.removeView(first)
+        row.addView(first)
+        uiState.compare!!.swap()
+        focusPane(uiState.compare!!.active.ordinal)
+    }
+
+    override fun copyAcross(whole:Boolean) {
+        val i = 1 - (uiState.compare?.active?.ordinal ?: return)
+        val source = canvasView
+        val target = paneBoard(i)
+        if (target.readOnlyReferenceMode) {
+            Toast.makeText(this,"请先解锁目标栏",Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (source.referenceTarget() === target.referenceTarget()) {
+            Toast.makeText(this,"请先在另一栏选择不同页面",Toast.LENGTH_SHORT).show()
+            return
+        }
+        val copy = if (whole) source.exportPagePayload() else source.exportSelectionPayload() ?: return
+        focusPane(i)
+        onSelectTool(ToolType.POINTER)
+        target.importSelectionPayload(copy,whole)
     }
 
     private var backgroundJob: kotlinx.coroutines.Job? = null
@@ -568,6 +701,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onNavigatePage(delta: Int) {
+        uiState.compare?.let { changePane(it.active.ordinal,delta,null,false); return }
         val next = (currentDoc.activePageIndex + delta).coerceIn(0, currentDoc.pages.lastIndex)
         if (next == currentDoc.activePageIndex) return
         currentDoc.activePageIndex = next
@@ -936,7 +1070,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             .onFailure { Toast.makeText(this, "无法打开链接：$url", Toast.LENGTH_SHORT).show() }
     }
 
-    override fun onImportPdf() { importPdfLauncher.launch(arrayOf("application/pdf")) }
+    override fun onImportPdf() { if (splitRow != null) toggleCompare(); importPdfLauncher.launch(arrayOf("application/pdf")) }
     override fun onExportPdf() { exportPdfLauncher.launch("${currentDoc.title}.pdf") }
     override fun onExportPng() { exportPngLauncher.launch("${currentDoc.title}-P${currentDoc.activePageIndex + 1}.png") }
     override fun onExportMathNote() { exportMathNoteLauncher.launch("${currentDoc.title}.mathnote") }
@@ -969,8 +1103,19 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         }
     }
 
+    private fun pruneUnusedGgb() {
+        val protected = currentDoc.pages.flatMap { it.geogebras }.map { it.ggbFileName }.toSet() +
+            canvasView.historyGgbKeys()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { repository.pruneGgb(protected) }.onFailure {
+                android.util.Log.w("MathBoard","Skipped GGB cleanup",it)
+            }
+        }
+    }
+
     override fun onDeleteNotebook(docId: String) {
         repository.delete(docId)
+        pruneUnusedGgb()
     }
 
     override fun onRenameNotebook(title: String, subject: String) {
@@ -1079,9 +1224,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             return
         }
         val uri = intent?.data ?: return
+        if (uiState.compare != null) toggleCompare()
         if (intent.action == Intent.ACTION_VIEW) {
-            val mime = contentResolver.getType(uri).orEmpty()
-            val str = uri.toString()
+            val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty()
+            val str = uri.lastPathSegment.orEmpty()
             when {
                 mime.contains("pdf") || str.endsWith(".pdf", ignoreCase = true) -> importPdfFromUri(uri)
                 mime == "application/vnd.geogebra.file" || str.endsWith(".ggb", ignoreCase = true) -> importGgbFromUri(uri,true)
@@ -1097,6 +1243,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onGeoGebraCardTapped(card: GeoGebraCard) {
         val origin = canvasView.referenceTarget()
+        geoGebraSidebar.cardResponse = null
         lifecycleScope.launch {
             runCatching { withContext(Dispatchers.IO) { repository.ggbStore.read(card.ggbFileName) } }
                 .onSuccess { if (canvasView.referenceTarget() === origin) geoGebraSidebar.openCard(card,it) }
@@ -1112,6 +1259,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             Toast.makeText(this,"请回到原卡片所在的可编辑页面",Toast.LENGTH_SHORT).show()
             return
         }
+        if (geoGebraSidebar.cardResponse != null) return
         geoGebraSidebar.cardResponse = response@{ tag, data ->
             if (update != (tag == "ggb_card_update")) return@response
             geoGebraSidebar.cardResponse = null
@@ -1131,6 +1279,14 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     if (old === geoGebraSidebar.editing.value) geoGebraSidebar.editing.value = next
                     Toast.makeText(this@MainActivity,"GGB 卡片已保存",Toast.LENGTH_SHORT).show()
                 } catch (e:Exception) { Toast.makeText(this@MainActivity,e.message,Toast.LENGTH_LONG).show() }
+            }
+        }
+        val pending = geoGebraSidebar.cardResponse
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(20000)
+            if (geoGebraSidebar.cardResponse === pending) {
+                geoGebraSidebar.cardResponse = null
+                Toast.makeText(this@MainActivity,"导出超时，请重新保存",Toast.LENGTH_SHORT).show()
             }
         }
         geoGebraSidebar.exportCard(update)
@@ -1154,13 +1310,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
                     output.toByteArray()
                 } ?: throw IllegalStateException("无法读取 .ggb")
                 // Validate ZIP entries before handing untrusted bytes to the WebView.
-                repository.ggbStore.validate(bytes)
+                val mode = repository.ggbStore.validate(bytes)
                 if (asCard) {
                     val name = contentResolver.query(uri,arrayOf("_display_name"),null,null,null)?.use {
                         if (it.moveToFirst()) it.getString(0) else null
                     } ?: uri.lastPathSegment.orEmpty()
                     require(name.endsWith(".ggb",true)) { "请选择 .ggb 文件" }
-                    val card = GeoGebraCard(x=0f,y=0f,title=name,ggbFileName=repository.ggbStore.store(bytes),
+                    val card = GeoGebraCard(x=0f,y=0f,title=name,appMode=mode,ggbFileName=repository.ggbStore.store(bytes),
                         previewBase64=repository.ggbStore.previewBase64(bytes))
                     withContext(Dispatchers.Main) {
                         check(canvasView.referenceTarget() === origin && !canvasView.readOnlyReferenceMode) { "请返回原编辑页" }
@@ -1397,6 +1553,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     // =========================================================================
 
     override fun onDocumentMutated() {
+        uiState.compare?.let {
+            val peer = paneBoard(1-it.active.ordinal)
+            if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()
+        }
         repository.save(currentDoc)
     }
 

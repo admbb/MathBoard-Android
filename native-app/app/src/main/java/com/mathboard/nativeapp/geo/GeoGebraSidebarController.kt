@@ -278,7 +278,7 @@ class GeoGebraSidebarController(
                         }
                     }
                     "toast" -> Toast.makeText(context, payload, Toast.LENGTH_SHORT).show()
-                    "error" -> Toast.makeText(context, payload, Toast.LENGTH_LONG).show()
+                    "error" -> { cardResponse = null; Toast.makeText(context, payload, Toast.LENGTH_LONG).show() }
                 }
             }
         }

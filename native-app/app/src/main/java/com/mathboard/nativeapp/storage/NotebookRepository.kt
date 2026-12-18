@@ -84,6 +84,22 @@ class NotebookRepository(private val context: Context) {
         }
     }
 
+    @Synchronized
+    fun pruneGgb(protected: Set<String>) {
+        val keep = protected.toMutableSet()
+        val files = dir.listFiles() ?: return
+        for (file in files) {
+            if (file.extension !in setOf("json","previous","bak")) continue
+            val pages = JSONObject(file.readText()).getJSONArray("pages")
+            for (i in 0 until pages.length()) {
+                val cards = pages.getJSONObject(i).optJSONArray("geogebras") ?: continue
+                for (j in 0 until cards.length()) keep.add(cards.getJSONObject(j).getString("ggbFileName"))
+            }
+        }
+        ggbStore.pruneUnreferenced(keep)
+    }
+
+    @Synchronized
     fun delete(docId: String) {
         File(dir, "$docId.json").delete()
     }

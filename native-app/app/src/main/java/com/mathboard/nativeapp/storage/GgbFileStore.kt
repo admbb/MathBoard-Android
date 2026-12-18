@@ -38,9 +38,9 @@ internal class GgbFileStore(private val directory: File) {
         return key
     }
 
-    fun validate(bytes: ByteArray) {
+    fun validate(bytes: ByteArray): String {
         require(bytes.size in 1..MAX_BYTES) { "GGB 文件大小超出限制" }
-        validateZip(bytes)
+        return validateZip(bytes)
     }
 
     fun read(key: String): ByteArray {
@@ -134,8 +134,18 @@ internal class GgbFileStore(private val directory: File) {
         referenced.forEach { read(it) }
     }
 
-    private fun validateZip(bytes: ByteArray) {
+    // Keep recently staged files while imports and pending saves finish.
+    fun pruneUnreferenced(keep: Set<String>, now: Long = System.currentTimeMillis()) {
+        directory.listFiles()?.forEach { file ->
+            if (file.isFile && keyPattern.matches(file.name) && file.name !in keep &&
+                now - file.lastModified() > 24L * 3600 * 1000) file.delete()
+        }
+    }
+
+    private fun validateZip(bytes: ByteArray): String {
+        val header = ByteArrayOutputStream()
         require(bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte()) { "无效的 GGB 文件" }
+        var construction = false
         var count = 0
         var unpacked = 0L
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
@@ -143,17 +153,26 @@ internal class GgbFileStore(private val directory: File) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name.replace('\\', '/')
                 require(!name.startsWith("/") && !name.split('/').contains("..") && !name.contains(':')) { "GGB 包含无效路径" }
+                val isXml = name == "geogebra.xml" && !entry.isDirectory
+                if (isXml) {
+                    require(!construction) { "GGB 构造重复" }
+                    construction = true
+                }
                 require(++count <= 4096) { "GGB 条目过多" }
                 val buffer = ByteArray(8192)
                 while (true) {
                     val n = zip.read(buffer)
                     if (n < 0) break
+                    if (isXml && header.size() < 4096) header.write(buffer,0,minOf(n,4096-header.size()))
                     unpacked += n
                     require(unpacked <= MAX_UNPACKED) { "GGB 解压后过大" }
                 }
                 zip.closeEntry()
             }
         }
-        require(count > 0) { "GGB 文件为空" }
+        require(construction) { "文件中没有 GeoGebra 构造" }
+        val root = header.toString("UTF-8").substringAfter("<geogebra","").substringBefore('>')
+        return Regex("""\bapp\s*=\s*["'](geometry|3d|graphing)["']""")
+            .find(root)?.groupValues?.get(1) ?: "graphing"
     }
 }

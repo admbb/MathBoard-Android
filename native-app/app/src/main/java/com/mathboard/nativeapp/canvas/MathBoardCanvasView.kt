@@ -318,17 +318,25 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun scaleSelection(factor: Float) {
+        if (readOnlyReferenceMode) return
         if (!hasSelection() || !factor.isFinite() || factor <= 0f) return
-        val page = doc.currentPage()
-        val anchor = selectionBounds ?: return
-        // A stroke group scales from the upper left. Reject a resize that would
+        val page = viewPage()
+        val bounds = selectionBounds ?: return
+        val pivotX = if (isResizingSelection && resizeLeft) bounds.right else bounds.left
+        val pivotY = if (isResizingSelection && resizeTop) bounds.bottom else bounds.top
+        fun sx(x: Float) = pivotX + (x-pivotX)*factor
+        fun sy(y: Float) = pivotY + (y-pivotY)*factor
+        if (pageBoundary != null && factor > 1f &&
+            (sx(bounds.left) < min(0f,bounds.left) || sy(bounds.top) < min(0f,bounds.top) ||
+             sx(bounds.right) > max(A4_WIDTH,bounds.right) || sy(bounds.bottom) > max(A4_HEIGHT,bounds.bottom))) return
+        // Reject a resize that would
         // send any previously visible stroke completely off the page.
         if (pageBoundary != null && selectedStrokeIds.isNotEmpty()) {
             for (stroke in page.strokes) {
                 if (stroke.id !in selectedStrokeIds) continue
                 val points = stroke.points.mapTo(mutableListOf()) { p ->
-                    p.copy(x = anchor.left + (p.x - anchor.left) * factor,
-                        y = anchor.top + (p.y - anchor.top) * factor)
+                    p.copy(x = sx(p.x),
+                        y = sy(p.y))
                 }
                 if (stroke.isVisibleOnPage() && !stroke.copy(points = points).isVisibleOnPage()) return
             }
@@ -336,6 +344,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (!isResizingSelection || !transformSaved) pushUndoSnapshot(page)
         transformSaved = true
         page.geogebras.filter { it.id in selectedGgbIds }.forEach {
+            it.x = sx(it.x)
+            it.y = sy(it.y)
             it.width = (it.width * factor).coerceIn(240f, 1200f)
             it.height = (it.height * factor).coerceIn(160f, 1000f)
         }
@@ -343,28 +353,38 @@ class MathBoardCanvasView @JvmOverloads constructor(
             page.strokes.forEachIndexed { i, stroke ->
                 if (stroke.id in selectedStrokeIds) {
                     val points = stroke.points.mapTo(mutableListOf()) { p ->
-                        p.copy(x = anchor.left + (p.x - anchor.left) * factor, y = anchor.top + (p.y - anchor.top) * factor)
+                        p.copy(x = sx(p.x), y = sy(p.y))
                     }
                     page.strokes[i] = stroke.copy(points = points, width = (stroke.width * factor).coerceIn(0.2f, 128f))
                 }
             }
         }
         page.images.filter { it.id in selectedImageIds }.forEach { im ->
+            im.x = sx(im.x)
+            im.y = sy(im.y)
             im.width = (im.width * factor).coerceIn(100f, 1600f)
             im.height = (im.height * factor).coerceIn(80f, 1600f)
         }
         page.graphs.filter { it.id in selectedGraphIds }.forEach { g ->
+            g.x = sx(g.x)
+            g.y = sy(g.y)
             g.width = (g.width * factor).coerceIn(220f, 1200f)
             g.height = (g.height * factor).coerceIn(180f, 1000f)
         }
         page.videos.filter { it.id in selectedVideoIds }.forEach { v ->
+            v.x = sx(v.x)
+            v.y = sy(v.y)
             v.width = (v.width * factor).coerceIn(200f, 1000f)
             v.height = (v.height * factor).coerceIn(130f, 700f)
         }
         page.formulas.filter { it.id in selectedFormulaIds }.forEach { f ->
+            f.x = sx(f.x)
+            f.y = sy(f.y)
             f.fontSize = (f.fontSize * factor).coerceIn(18f, 96f)
         }
         page.texts.filter { it.id in selectedTextIds }.forEach { t ->
+            t.x = sx(t.x)
+            t.y = sy(t.y)
             t.fontSize = (t.fontSize * factor).coerceIn(16f, 96f)
         }
         recomputeSelectionBounds()
@@ -373,22 +393,22 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun getSelectedFormulaLatex(): String? {
         val id = selectedFormulaIds.firstOrNull() ?: return null
-        return doc.currentPage().formulas.firstOrNull { it.id == id }?.latex
+        return viewPage().formulas.firstOrNull { it.id == id }?.latex
     }
 
     fun getSelectedFormulaCard(): FormulaCard? {
         val id = selectedFormulaIds.firstOrNull() ?: return null
-        return doc.currentPage().formulas.firstOrNull { it.id == id }
+        return viewPage().formulas.firstOrNull { it.id == id }
     }
 
     fun getSelectedTextCard(): TextCard? {
         val id = selectedTextIds.firstOrNull() ?: return null
-        return doc.currentPage().texts.firstOrNull { it.id == id }
+        return viewPage().texts.firstOrNull { it.id == id }
     }
 
     fun getSelectedVideoCard(): VideoCard? {
         val id = selectedVideoIds.firstOrNull() ?: return null
-        return doc.currentPage().videos.firstOrNull { it.id == id }
+        return viewPage().videos.firstOrNull { it.id == id }
     }
 
     fun getSelectedCardType(): String? = when {
@@ -403,20 +423,22 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun updateFormulaLatex(id: String, newLatex: String, bgColor: Int? = null) {
-        val card = doc.currentPage().formulas.firstOrNull { it.id == id } ?: return
+        if (readOnlyReferenceMode) return
+        val card = viewPage().formulas.firstOrNull { it.id == id } ?: return
+        pushUndoSnapshot(viewPage())
         card.latex = newLatex
         if (bgColor != null) card.bgColor = bgColor
         recomputeSelectionBounds()
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
     fun updateTextContent(id: String, newText: String) {
-        val card = doc.currentPage().texts.firstOrNull { it.id == id } ?: return
+        if (readOnlyReferenceMode) return
+        val card = viewPage().texts.firstOrNull { it.id == id } ?: return
+        pushUndoSnapshot(viewPage())
         card.text = newText
         recomputeSelectionBounds()
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
     private fun InkStroke.isVisibleOnPage(): Boolean =
@@ -431,7 +453,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun getSelectedOrRecentStrokes(): List<InkStroke> {
-        val page = doc.currentPage()
+        val page = viewPage()
         if (selectedStrokeIds.isNotEmpty()) {
             return page.strokes.filter { it.id in selectedStrokeIds }
         }
@@ -455,7 +477,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun replaceSelectedStrokesWithText(text: String) {
-        val page = doc.currentPage()
+        if (readOnlyReferenceMode) return
+        val page = viewPage()
         val targets = getSelectedOrRecentStrokes()
         val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
         val targetX = insertX(targetBounds?.left ?: 100f)
@@ -465,7 +488,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             pushUndoSnapshot(page)
             page.strokes.removeAll { it.id in targetIds }
             clearSelection()
-        }
+        } else pushUndoSnapshot(page)
         page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
         notifyHistoryAndSave()
     }
@@ -475,17 +498,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private fun insertY(y: Float) = if (pageBoundary == null) y else y.coerceIn(0f, A4_HEIGHT - 80f)
 
     fun insertTextNearStrokes(text: String) {
-        val page = doc.currentPage()
+        if (readOnlyReferenceMode) return
+        val page = viewPage()
         val targets = getSelectedOrRecentStrokes()
         val b = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
         val targetX = insertX(b?.left ?: 100f)
         val targetY = insertY(if (b != null) b.bottom + 24f else 140f)
+        pushUndoSnapshot(viewPage())
         page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
         notifyHistoryAndSave()
     }
 
     fun replaceSelectedStrokesWithFormula(latex: String, bgColor: Int = Color.TRANSPARENT) {
-        val page = doc.currentPage()
+        if (readOnlyReferenceMode) return
+        val page = viewPage()
         val targets = getSelectedOrRecentStrokes()
         val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
         val targetX = insertX(targetBounds?.left ?: 120f)
@@ -495,21 +521,23 @@ class MathBoardCanvasView @JvmOverloads constructor(
             pushUndoSnapshot(page)
             page.strokes.removeAll { it.id in targetIds }
             clearSelection()
-        }
+        } else pushUndoSnapshot(page)
         page.formulas.add(FormulaCard(x = targetX, y = targetY, latex = latex, bgColor = bgColor))
         notifyHistoryAndSave()
     }
 
     fun updateVideoCover(id: String, coverBase64: String) {
-        val card = doc.currentPage().videos.firstOrNull { it.id == id } ?: return
+        if (readOnlyReferenceMode) return
+        val card = viewPage().videos.firstOrNull { it.id == id } ?: return
+        pushUndoSnapshot(viewPage())
         card.coverBase64 = coverBase64
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
     fun deleteSelection() {
+        if (readOnlyReferenceMode) return
         if (!hasSelection()) return
-        val page = doc.currentPage()
+        val page = viewPage()
         pushUndoSnapshot(page)
         page.strokes.removeAll { it.id in selectedStrokeIds }
         page.formulas.removeAll { it.id in selectedFormulaIds }
@@ -523,8 +551,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun duplicateSelection() {
+        if (readOnlyReferenceMode) return
         if (!hasSelection()) return
-        val page = doc.currentPage()
+        val page = viewPage()
         pushUndoSnapshot(page)
         val (dx, dy) = selectionDelta(32f, 32f).let { (x, y) ->
             if (x != 0f || y != 0f) x to y else selectionDelta(-32f, -32f)
@@ -558,13 +587,27 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
+    internal var panePage: NotePage? = null
+    private fun viewPage() = panePage ?: doc.currentPage()
+    internal fun syncFocus() {
+        listener?.onHistoryChanged(undoStack.isNotEmpty(),redoStack.isNotEmpty())
+        listener?.onSelectionChanged(hasSelection())
+        listener?.onZoomChanged((zoom*100).toInt())
+    }
+    internal fun historyGgbKeys() = (undoStack + redoStack).flatMap { it.geogebras }.map { it.ggbFileName }.toSet()
+
+    internal fun invalidatePeerHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        clearSelection()
+    }
     internal var readOnlyReferenceMode = false
-    internal fun exportPagePayload() = SelectionPayload.fromPage(doc.currentPage(),
+    internal fun exportPagePayload() = SelectionPayload.fromPage(viewPage(),
         SelectionPayload.Bounds(0f,0f,A4_WIDTH,A4_HEIGHT))
 
     internal fun putGgb(card: GeoGebraCard, update: Boolean = false) {
         if (readOnlyReferenceMode) return
-        val page = doc.currentPage()
+        val page = viewPage()
         val index = page.geogebras.indexOfFirst { it.id == card.id }
         if (update && index < 0) return
         pushUndoSnapshot(page)
@@ -588,7 +631,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     internal fun exportSelectionPayload(): SelectionPayload? {
         val b = selectionBounds ?: return null
-        val page = doc.currentPage()
+        val page = viewPage()
         val selected = NotePage(
             strokes = page.strokes.filter { it.id in selectedStrokeIds }.toMutableList(),
             formulas = page.formulas.filter { it.id in selectedFormulaIds }.toMutableList(),
@@ -607,7 +650,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val added = payload.place(if (whole) A4_WIDTH/2 else center.x, if (whole) A4_HEIGHT/2 else center.y,
             if (pageBoundary != null) A4_WIDTH else null,
             if (pageBoundary != null) A4_HEIGHT else null)
-        val page = doc.currentPage()
+        val page = viewPage()
         pushUndoSnapshot(page)
         clearSelection()
         page.strokes.addAll(added.strokes); selectedStrokeIds.addAll(added.strokes.map { it.id })
@@ -623,8 +666,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun undo() {
+        if (readOnlyReferenceMode) return
         if (undoStack.isEmpty()) return
-        val page = doc.currentPage()
+        val page = viewPage()
         redoStack.addLast(snapshotPage(page))
         restorePage(page, undoStack.removeLast())
         clearSelection()
@@ -632,8 +676,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun redo() {
+        if (readOnlyReferenceMode) return
         if (redoStack.isEmpty()) return
-        val page = doc.currentPage()
+        val page = viewPage()
         undoStack.addLast(snapshotPage(page))
         restorePage(page, redoStack.removeLast())
         clearSelection()
@@ -641,7 +686,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun clearPageHandwriting(): Boolean {
-        val page = doc.currentPage()
+        val page = viewPage()
         if (page.strokes.none { it.tool.isHandwriting && visibleInk(it) }) return false
         pushUndoSnapshot(page)
         page.strokes.removeAll { it.tool.isHandwriting && visibleInk(it) }
@@ -651,49 +696,55 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun addFormulaCard(latex: String, bgColor: Int = Color.TRANSPARENT) {
-        val page = doc.currentPage()
+        if (readOnlyReferenceMode) return
+        val page = viewPage()
         val y = 130f + (page.formulas.size % 7) * 120f
+        pushUndoSnapshot(viewPage())
         page.formulas.add(FormulaCard(x = 90f, y = y, latex = latex, bgColor = bgColor))
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
     fun addTextCard(worldX: Float, worldY: Float, text: String) {
+        if (readOnlyReferenceMode) return
         if (!onPaper(worldX, worldY)) return
-        val page = doc.currentPage()
+        val page = viewPage()
+        pushUndoSnapshot(viewPage())
         page.texts.add(TextCard(x = insertX(worldX), y = insertY(worldY), text = text, color = activeColor))
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
-    fun selectedGraph() = doc.currentPage().graphs.firstOrNull { it.id in selectedGraphIds }?.copy()
+    fun selectedGraph() = viewPage().graphs.firstOrNull { it.id in selectedGraphIds }?.copy()
 
     fun saveGraph(card: GraphCard) {
-        val graphs = doc.currentPage().graphs
+        if (readOnlyReferenceMode) return
+        val graphs = viewPage().graphs
         val index = graphs.indexOfFirst { it.id == card.id }
+        pushUndoSnapshot(viewPage())
         if (index >= 0) graphs[index] = card
         else if (onPaper(card.x, card.y)) graphs.add(card) else return
         recomputeSelectionBounds()
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
     fun addVideoCard(card: VideoCard) {
+        if (readOnlyReferenceMode) return
         if (!onPaper(card.x, card.y)) return
-        doc.currentPage().videos.add(card)
-        listener?.onDocumentMutated()
-        invalidate()
+        pushUndoSnapshot(viewPage())
+        viewPage().videos.add(card)
+        notifyHistoryAndSave()
     }
 
     fun addImageCard(base64Png: String, width: Float = 460f, height: Float = 320f) {
-        val page = doc.currentPage()
+        if (readOnlyReferenceMode) return
+        val page = viewPage()
         val y = 150f + (page.images.size % 4) * 60f
+        pushUndoSnapshot(viewPage())
         page.images.add(ImageCard(x = 120f, y = y, width = width, height = height, imageBase64 = base64Png))
-        listener?.onDocumentMutated()
-        invalidate()
+        notifyHistoryAndSave()
     }
 
     internal fun insertReference(png:String, aspect:Float, left:Float) {
+        if (readOnlyReferenceMode) return
         val w = minOf(620f, 800f*aspect, (width-left)*.75f/zoom, height*.7f*aspect/zoom)
         if (w <= 0) return
         val h = w/aspect
@@ -702,13 +753,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val card = ImageCard(x=if(pageBoundary==null) x else x.coerceIn(0f,A4_WIDTH-w),
             y=if(pageBoundary==null) y else y.coerceIn(0f,A4_HEIGHT-h),width=w,height=h,imageBase64=png)
         clearSelection()
-        doc.currentPage().images.add(card)
+        pushUndoSnapshot(viewPage())
+        viewPage().images.add(card)
         selectedImageIds.add(card.id)
         recomputeSelectionBounds()
         notifyHistoryAndSave()
     }
 
-    internal fun referenceTarget() = doc.currentPage()
+    internal fun referenceTarget() = viewPage()
     internal var onAudienceFrame: (() -> Unit)? = null
     internal fun drawAudience(c:Canvas,w:Float,h:Float,policy:com.mathboard.nativeapp.feature.presentation.ViewportPolicy) {
         val a4 = pageBoundary != null
@@ -719,7 +771,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         c.translate(t.translateX,t.translateY)
         c.scale(t.scale,t.scale)
         if(a4) c.clipRect(pageRect) else c.drawColor(doc.paperTheme.pageColor)
-        renderPageToCanvas(c,doc.currentPage(),doc.paperTheme,pdfBgBitmap,a4)
+        renderPageToCanvas(c,viewPage(),doc.paperTheme,pdfBgBitmap,a4)
         activeStroke?.let { drawSingleStroke(c,it,null) }
         renderLaserTrail(c)
         c.restore()
@@ -730,7 +782,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val h = A4_HEIGHT.toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        renderPageToCanvas(c, doc.currentPage(), doc.paperTheme, pdfBgBitmap, drawA4Bounds = true)
+        renderPageToCanvas(c, viewPage(), doc.paperTheme, pdfBgBitmap, drawA4Bounds = true)
         return bmp
     }
 
@@ -750,7 +802,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         canvas.drawColor(doc.paperTheme.pageColor)
         canvas.scale(scale, scale)
         canvas.translate(-bounds.left, -bounds.top)
-        renderPageToCanvas(canvas, doc.currentPage(), doc.paperTheme, pdfBgBitmap, doc.mode == CanvasMode.A4_PAGED)
+        renderPageToCanvas(canvas, viewPage(), doc.paperTheme, pdfBgBitmap, doc.mode == CanvasMode.A4_PAGED)
         return image
     }
 
@@ -775,7 +827,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
      * ONNX and online VLM formula OCR accuracy.
      */
     fun exportInkOnlyForOcrBitmap(): Bitmap {
-        val page = doc.currentPage()
+        val page = viewPage()
         val strokes: List<InkStroke> = when {
             selectedStrokeIds.isNotEmpty() -> page.strokes.filter { it.id in selectedStrokeIds }
             hasSelection() -> return exportSelectionOrPageBitmap()
@@ -869,7 +921,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (!hasFittedOnce && w > 0 && h > 0) fitPageToView()
+        if ((!hasFittedOnce || w != oldw) && w > 0 && h > 0) fitPageToView()
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
@@ -904,15 +956,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
             stopPull()
             isPanning = false
             listener?.onCanvasContact()
-            contactPage = doc.currentPage()
+            contactPage = viewPage()
             outsideDown = false
             strokeEndedAtEdge = false
             eraserChanged = false
-        } else if (contactPage !== doc.currentPage()) {
+        } else if (contactPage !== viewPage()) {
             resetContact()
             return true
         }
         val primaryTool = event.getToolType(0)
+        if (event.pointerCount > 1) opening = null
 
         // 1. Two-finger pinch-zoom & pan
         if (event.pointerCount >= 2 && primaryTool == MotionEvent.TOOL_TYPE_FINGER) {
@@ -940,7 +993,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         if (action == MotionEvent.ACTION_DOWN) {
             val p = screenToWorld(event.x,event.y,.5f,0f)
-            opening = doc.currentPage().geogebras.lastOrNull {
+            opening = viewPage().geogebras.lastOrNull {
                 onPaper(p.x,p.y) && openRect(it).contains(p.x,p.y)
             }
         }
@@ -953,7 +1006,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             return true
         }
         if (readOnlyReferenceMode) {
-            if (activeTool == ToolType.LASSO) {
+            if (activeTool == ToolType.LASSO && (primaryTool != MotionEvent.TOOL_TYPE_FINGER || !palmRejection.stylusOnlyWriting)) {
                 if (action == MotionEvent.ACTION_DOWN) clearSelection()
                 handleLassoTouch(event)
             } else handleSingleFingerPan(event)
@@ -1142,7 +1195,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         )
                         if (fitted.all { onPaper(it.x, it.y) }) stroke = stroke.copy(points = fitted.toMutableList())
                     }
-                    val page = doc.currentPage()
+                    val page = viewPage()
                     pushUndoSnapshot(page)
                     if (wasSnapped && originalStroke != null) {
                         page.strokes.add(originalStroke)
@@ -1172,14 +1225,27 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return true
     }
 
+    private var resizeLeft = false
+    private var resizeTop = false
+
+    private fun resizeFactor(x: Float, y: Float, bounds: RectF): Float {
+        val dx = (x-lastDragWorldX) * (if (resizeLeft) -1 else 1)
+        val dy = (y-lastDragWorldY) * (if (resizeTop) -1 else 1)
+        val w = bounds.width()
+        val h = bounds.height()
+        return (1f + (dx*w + dy*h) / max(1f,w*w+h*h)).coerceIn(.85f,1.18f)
+    }
+
     private fun isNearResizeHandle(wx: Float, wy: Float): Boolean {
         val b = selectionBounds ?: return false
         val hitR = max(28f, 34f / zoom)
-        return hypot((wx - b.right).toDouble(), (wy - b.bottom).toDouble()) <= hitR
+        resizeLeft = wx < b.centerX()
+        resizeTop = wy < b.centerY()
+        return hypot(wx - (if (resizeLeft) b.left else b.right), wy - (if (resizeTop) b.top else b.bottom)) <= hitR
     }
 
     private fun hitTestAndSelectCard(wx: Float, wy: Float): VideoCard? {
-        val page = doc.currentPage()
+        val page = viewPage()
         val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         page.formulas.lastOrNull { f ->
             mathPaint.textSize = f.fontSize
@@ -1267,7 +1333,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     isDraggingSelection = true
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
-                    pendingTapVideo = doc.currentPage().videos.firstOrNull { it.id in selectedVideoIds }
+                    pendingTapVideo = viewPage().videos.firstOrNull { it.id in selectedVideoIds }
                     invalidate()
                     return
                 }
@@ -1287,10 +1353,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (isResizingSelection) {
                     val b = selectionBounds ?: return
-                    val oldW = max(40f, b.width())
-                    val newW = max(40f, wp.x - b.left)
-                    val factor = (newW / oldW).coerceIn(0.85f, 1.18f)
-                    scaleSelection(factor)
+                    scaleSelection(resizeFactor(wp.x, wp.y, b))
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                     return
@@ -1371,9 +1434,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (isResizingSelection) {
                     val b = selectionBounds ?: return
-                    val oldW = max(40f, b.width())
-                    val newW = max(40f, wp.x - b.left)
-                    scaleSelection((newW / oldW).coerceIn(0.85f, 1.18f))
+                    scaleSelection(resizeFactor(wp.x, wp.y, b))
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                 } else if (isDraggingSelection) {
@@ -1418,7 +1479,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (b.width() <= page.width + 20f && b.height() <= page.height + 20f) return shiftX to shiftY
 
         // An oversized group may span both page edges. Keep each member reachable.
-        val content = doc.currentPage()
+        val content = viewPage()
         fun misses(x: Float, y: Float, w: Float, h: Float) =
             x + shiftX >= page.width || y + shiftY >= page.height || x + shiftX + w <= 0 || y + shiftY + h <= 0
         if (content.geogebras.any { it.id in selectedGgbIds && misses(it.x,it.y,it.width,it.height) } ||
@@ -1445,7 +1506,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private fun moveSelectionBy(requestX: Float, requestY: Float) {
         val (dx, dy) = selectionDelta(requestX, requestY)
         if (dx == 0f && dy == 0f) return
-        val page = doc.currentPage()
+        val page = viewPage()
         if (!transformSaved) {
             pushUndoSnapshot(page)
             transformSaved = true
@@ -1483,7 +1544,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             return
         }
         val region = LassoRegion(lassoPathPoints, rectangle)
-        val page = doc.currentPage()
+        val page = viewPage()
         page.strokes.forEach { if (region.hits(it)) selectedStrokeIds.add(it.id) }
         val mp = Paint(Paint.ANTI_ALIAS_FLAG)
         page.formulas.forEach { f ->
@@ -1508,7 +1569,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun recomputeSelectionBounds() {
-        val page = doc.currentPage()
+        val page = viewPage()
         var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
         fun include(x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -1560,7 +1621,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 lastTouchY = event.y
                 if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
                     doc.mode == CanvasMode.A4_PAGED && doc.design.pullToAdd &&
-                    doc.activePageIndex == doc.pages.lastIndex) {
+                    panePage == null && doc.activePageIndex == doc.pages.lastIndex) {
                     panOriginY = offsetY
                     pullStartX = event.x
                     pullStartY = event.y
@@ -1755,7 +1816,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val steps = if (erasingNow) {
             kotlin.math.ceil(hypot(sx-hoverX, sy-hoverY) / eraserRadius.coerceAtLeast(1f)).toInt().coerceIn(1, 128)
         } else 1
-        val page = doc.currentPage()
+        val page = viewPage()
         for (step in 1..steps) {
             val t = step.toFloat() / steps
             val x = (hoverX + t*(sx-hoverX) - offsetX)/zoom
@@ -1822,7 +1883,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         canvas.translate(offsetX, offsetY)
         canvas.scale(zoom, zoom)
 
-        val page = doc.currentPage()
+        val page = viewPage()
         if (doc.mode == CanvasMode.A4_PAGED) {
             canvas.drawRoundRect(RectF(10f, 14f, A4_WIDTH + 10f, A4_HEIGHT + 14f), 8f, 8f, shadowPaint)
             renderPageToCanvas(canvas, page, theme, pdfBgBitmap, drawA4Bounds = true)
@@ -1877,8 +1938,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
             val handleR = max(11f, 13f / zoom)
             val hFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B57D0"); style = Paint.Style.FILL }
             val hStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = max(2.5f, 3f / zoom) }
-            canvas.drawCircle(b.right, b.bottom, handleR, hFill)
-            canvas.drawCircle(b.right, b.bottom, handleR, hStroke)
+            if (!readOnlyReferenceMode) {
+                fun corner(x: Float, y: Float) {
+                    canvas.drawCircle(x, y, handleR, hFill)
+                    canvas.drawCircle(x, y, handleR, hStroke)
+                }
+                corner(b.left,b.top)
+                corner(b.left,b.bottom)
+                corner(b.right,b.top)
+                corner(b.right,b.bottom)
+            }
         }
 
         renderLaserTrail(canvas)
@@ -1920,7 +1989,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         private val a4Boundary = PageBoundary(A4_WIDTH, A4_HEIGHT)
         private val pageRect = RectF(0f, 0f, a4Boundary.width, a4Boundary.height)
 
-        private val bitmapCache = LruCache<String, Bitmap>(24)
+        private val bitmapCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+        }
         private fun decodeCachedBitmap(key: String, b64: String): Bitmap? {
             if (b64.isBlank()) return null
             bitmapCache.get(key)?.let { if (!it.isRecycled) return it }

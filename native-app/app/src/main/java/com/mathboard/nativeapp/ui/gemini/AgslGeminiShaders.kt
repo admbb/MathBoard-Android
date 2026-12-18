@@ -128,7 +128,7 @@ fun Modifier.geminiAuroraBorder(
         onDrawWithContent {
             drawContent()
             drawRoundRect(
-                brush = brush,
+                brush = if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) brush else Brush.horizontalGradient(listOf(Color(0xff4285f4),Color(0xff9b72cb))),
                 cornerRadius = CornerRadius(radiusPx, radiusPx),
                 style = Stroke(width = strokePx)
             )

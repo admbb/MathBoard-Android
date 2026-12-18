@@ -11,16 +11,39 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class GgbFileStoreTest {
-    private fun zip(name: String): ByteArray {
+    private fun zip(name: String, content: String = "test"): ByteArray {
         val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { it.putNextEntry(ZipEntry(name)); it.write("test".toByteArray()); it.closeEntry() }
+        ZipOutputStream(out).use {
+            if (name == "geogebra_thumbnail.png") { it.putNextEntry(ZipEntry("geogebra.xml")); it.write(1); it.closeEntry() }
+            it.putNextEntry(ZipEntry(name)); it.write(content.toByteArray()); it.closeEntry() }
         return out.toByteArray()
+    }
+
+    @Test fun sizeModeAndPruning() {
+        val dir = Files.createTempDirectory("ggb-cleanup").toFile()
+        try {
+            val store = GgbFileStore(dir)
+            assertThrows(IllegalArgumentException::class.java) { store.validate(ByteArray(GgbFileStore.MAX_BYTES+1)) }
+            for (mode in listOf("geometry", "3d", "graphing")) {
+                val bytes = zip("geogebra.xml", """<?xml version="1.0"?><geogebra app="$mode"/>""")
+                assertEquals(mode,store.validate(bytes))
+                val key = store.store(bytes)
+                store.pruneUnreferenced(emptySet())
+                assertArrayEquals(bytes,store.read(key))
+                val later = System.currentTimeMillis()+48L*3600000
+                store.pruneUnreferenced(setOf(key),later)
+                assertArrayEquals(bytes,store.read(key))
+                store.pruneUnreferenced(emptySet(),later)
+                assertFalse(dir.resolve(key).exists())
+            }
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun backupRoundTripAndValidation() {
         val source = GgbFileStore(Files.createTempDirectory("ggb-source").toFile())
         val destination = GgbFileStore(Files.createTempDirectory("ggb-dest").toFile())
         val bytes = zip("geogebra.xml")
+        assertTrue(runCatching { source.store(zip("random.txt")) }.isFailure)
         assertNull(source.thumbnailBytes(bytes))
         assertArrayEquals("test".toByteArray(), source.thumbnailBytes(zip("geogebra_thumbnail.png")))
         val key = source.store(bytes)

@@ -11,9 +11,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -169,6 +169,10 @@ import kotlinx.coroutines.launch
  * Floats transparently above the 90Hz pure Kotlin + Rust MathBoardCanvasView.
  */
 interface GeminiWorkspaceActions {
+    fun toggleCompare()
+    fun swapPanes()
+    fun copyAcross(whole: Boolean)
+    fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean)
     fun onSelectTool(tool: ToolType)
     fun onSelectColor(color: Int)
     fun onLassoMode(mode: LassoMode)
@@ -286,6 +290,18 @@ fun GeminiWorkspaceOverlay(
             if (!wideInsert && state.insertOpen) { state.insertOpen = false; state.activeSheet = WorkspaceSheet.INSERT_HUB }
         }
         Box(modifier = Modifier.fillMaxSize()) {
+            val comparison = state.compare
+            state.compareTick
+            val locked = comparison?.let { if (it.active.ordinal == 0) it.left.readOnly else it.right.readOnly } == true
+            if (comparison != null) {
+                androidx.activity.compose.BackHandler(enabled = !state.geoGebraOpen && state.activeSheet == null) { actions.toggleCompare() }
+                Row(Modifier.fillMaxSize()) {
+                    repeat(2) { i ->
+                        Box(Modifier.weight(1f).fillMaxHeight().border(if (i == comparison.active.ordinal) 2.dp else 0.5.dp,
+                            if (i == comparison.active.ordinal) Color(0xff1a73e8) else Color.LightGray))
+                    }
+                }
+            }
             // 1. Top Floating Gemini Chrome Bar (stays visible while Orca AI is Right-Docked / Floating / Minimized!)
             AnimatedVisibility(
                 visible = !state.focusMode && !isAiFullscreen,
@@ -297,7 +313,8 @@ fun GeminiWorkspaceOverlay(
                     .then(if (state.hideStatusBar) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                GeminiTopBar(state = state, actions = actions)
+                if (comparison == null) GeminiTopBar(state = state, actions = actions)
+                else CompareHeader(comparison, actions, state.compareTick)
             }
 
             // 2. Focus Mode Exit Pill
@@ -358,6 +375,10 @@ fun GeminiWorkspaceOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        if (comparison != null) Button(onClick = { actions.copyAcross(false) }) {
+                            Text(if (comparison.active.ordinal == 0) "复制到右侧 →" else "← 复制到左侧")
+                        }
+                        if (locked) return@Row
                         if (state.selectedCardType == "graph") {
                             TextButton(onClick = actions::onEditGraph) {
                                 Text("编辑函数图像", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -437,10 +458,12 @@ fun GeminiWorkspaceOverlay(
             }
 
             if (!state.focusMode && !isAiFullscreen) {
-                CanvasToolDock(state, actions)
-                BrushWheel(state, actions)
-                QuickActionWheel(state, actions)
-                DeskOverlay(state)
+                if (!locked) {
+                    CanvasToolDock(state, actions)
+                    BrushWheel(state, actions)
+                    QuickActionWheel(state, actions)
+                }
+                if (comparison == null) DeskOverlay(state)
             }
 
             androidx.compose.animation.AnimatedVisibility(
@@ -1314,6 +1337,7 @@ private fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("页面导览（共 ${doc.pages.size} 页）", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { state.activeSheet = null; actions.toggleCompare() }) { Text("左右对照") }
             Button(onClick = { actions.onAddPage(); if (!state.insertWide || !state.insertPinned) state.activeSheet = null }) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
