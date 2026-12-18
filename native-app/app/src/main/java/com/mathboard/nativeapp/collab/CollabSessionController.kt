@@ -23,11 +23,11 @@ internal class CollabSessionController(private val a:MainActivity) {
     var members by mutableStateOf(emptyList<Pair<String,String>>())
     var running by mutableStateOf(false)
     private var session:Session?=null
-    fun start(url:String,room:String,name:String,key:String) {
+    fun start(url:String,room:String,name:String,key:String,publicAddress:String=url) {
         if(a.uiState.compare!=null) {status="请先退出左右对照";return}
         if(running) return
         runCatching {
-            val s=Session(url.trimEnd('/'),room,name,key)
+            val s=Session(url.trimEnd('/'),room,name,key,publicAddress.trimEnd('/'))
             session=s;running=true;s.start()
         }.onFailure {stop();status="检查服务地址与密钥"}
     }
@@ -42,7 +42,7 @@ internal class CollabSessionController(private val a:MainActivity) {
     fun page() { session?.page() }
     fun switching(doc:NotebookDoc) { if(running && session?.book!==doc) stop() }
 
-    private inner class Session(url:String,room:String,name:String,key:String) {
+    private inner class Session(url:String,room:String,name:String,key:String,private val publicAddress:String) {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         val client=LanCollabClient(url,room,key,name,scope,::receive) { message->
             status=message
@@ -170,7 +170,7 @@ internal class CollabSessionController(private val a:MainActivity) {
             when(val type=f.getString("type")) {
                 "joined" -> {
                     code=client.room
-                    link=client.address+"/join/"+code+if(client.key.isEmpty()) "" else "#room=$code&key="+client.key
+                    link=publicAddress+"/join/"+code+if(client.key.isEmpty()) "" else "#room=$code&key="+client.key
                     host=f.getBoolean("host")
                     edit=f.getBoolean("edit");follow=f.getBoolean("follow")
                     status="已连接"
