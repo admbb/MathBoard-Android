@@ -1,6 +1,8 @@
 # MathBoard Android
 
-7.18.0-notebook-smx620 · versionCode 840 · Android 10+ · arm64-v8a
+7.19.0-notebook-smx620 · versionCode 841 · Android 10+ · arm64-v8a
+
+应用启动时检查 GitHub 正式版更新。可在「更多 → 设置 → 应用更新」下载并校验更新包，再通过系统安装界面确认安装。更新包使用新签名，首次从旧签名版本迁移前请备份笔记。
 
 适配 Samsung Galaxy Tab S10 FE+（SM-X620）的数学教学笔记工作台。支持无限画布和 A4 分页、PDF 底图、图片资料、离线作图与课堂演示。90 Hz 是目标设备的刷新率，实际帧率需在目标平板测量。
 

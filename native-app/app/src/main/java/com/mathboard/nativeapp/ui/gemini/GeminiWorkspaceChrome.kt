@@ -280,6 +280,16 @@ fun GeminiWorkspaceOverlay(
     geoGebraController: GeoGebraSidebarController,
     actions: GeminiWorkspaceActions
 ) {
+    val updateContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        val update = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { AppUpdates.check() }.getOrNull()
+        }
+        val installed = updateContext.packageManager.getPackageInfo(updateContext.packageName, 0).longVersionCode
+        if (update != null && update.code > installed) {
+            android.widget.Toast.makeText(updateContext, "发现新版本 ${update.name}，请在设置中更新", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     GeminiComposeTheme(darkTheme = state.isDarkUi) {
         val isAiFullscreen = (state.showGeminiAi && state.aiWindowMode == AiWindowMode.FULLSCREEN) ||
             (state.geoGebraOpen && state.geoGebraWindowMode == AiWindowMode.FULLSCREEN) ||
