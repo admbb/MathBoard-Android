@@ -1,6 +1,8 @@
 package com.mathboard.nativeapp.ui.gemini
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -24,32 +26,32 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
             val p = if (i == 0) state.left else state.right
             var menu by remember { mutableStateOf(false) }
             Box(Modifier.weight(1f), contentAlignment = if (i == 0) Alignment.CenterStart else Alignment.CenterEnd) {
-            val lift by animateDpAsState(if (state.active.ordinal == i) 5.dp else 2.dp, spring(stiffness = 500f))
-            Surface(shape = CircleShape,shadowElevation = lift) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),
+            WorkspacePill {
+                Row(Modifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment=Alignment.CenterVertically) {
-                    if(i==0) {
-                        Text("笔记",color=Color(0xff1a73e8))
-                        listOf("PDF","图库").forEachIndexed { index,title ->
-                            TextButton({
-                                actions.changePane(1,0,null,false)
-                                actions.toggleCompare()
-                                desk.showNotes=false
-                                desk.folder=index==1
-                                desk.open=true
-                                desk.expanded=true
-                            }) { Text(title) }
-                        }
-                    }
-                    if (state.active.ordinal == i) Text("●",color=Color(0xff1a73e8))
+                    if (state.active.ordinal == i) Box(Modifier.padding(start=7.dp).size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape))
                     Box {
-                        TextButton({ menu = true }) { Text(p.doc.title.take(8)+" ▾") }
+                        Row(Modifier.clickable {menu=true}.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){ Icon(Icons.Rounded.Book,"选本",Modifier.size(17.dp)); Text(p.doc.title,Modifier.widthIn(max=116.dp),fontSize=14.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis);Icon(Icons.Rounded.ArrowDropDown,null,Modifier.size(16.dp)) }
                         DropdownMenu(menu,{ menu = false }) {
                             if (menu) {
                                 val docs by produceState(emptyList<com.mathboard.nativeapp.storage.BookSummary>(),tick) {
                                     value = actions.bookSummaries().filter { it.mode == CanvasMode.A4_PAGED }
                                 }
                                 Text("仅支持 A4 讲义对照",Modifier.padding(12.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(i==0) {
+                        HorizontalDivider()
+                        listOf("PDF","图库").forEachIndexed { index,title ->
+                            DropdownMenuItem({Text(title+" 预览")},{
+                                menu=false
+                                actions.changePane(1,0,null,false)
+                                actions.toggleCompare()
+                                desk.showNotes=false
+                                desk.folder=index==1
+                                desk.open=true
+                                desk.expanded=true
+                            })
+                        }
+                    }
                                 docs.forEach { book ->
                                     DropdownMenuItem({ Text(book.title) }, {
                                         menu = false
@@ -59,20 +61,25 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
                             }
                         }
                     }
-                    IconButton({ actions.changePane(i,-1,null,false) },Modifier.size(36.dp),enabled=p.pageIndex>0) { Text("◀") }
+                    IconButton({ actions.changePane(i,-1,null,false) },Modifier.size(36.dp),enabled=p.pageIndex>0) { Icon(Icons.Rounded.ChevronLeft,"上一页") }
                     Text("${p.pageIndex+1}/${p.doc.pages.size}")
-                    IconButton({ actions.changePane(i,1,null,false) },Modifier.size(36.dp),enabled=p.pageIndex<p.doc.pages.lastIndex) { Text("▶") }
-                    TextButton({ actions.changePane(i,0,null,true) }) { Text(if (p.readOnly) "只读 · 解锁" else "编辑 · 锁定") }
+                    IconButton({ actions.changePane(i,1,null,false) },Modifier.size(36.dp),enabled=p.pageIndex<p.doc.pages.lastIndex) { Icon(Icons.Rounded.ChevronRight,"下一页") }
+                    Surface(onClick={actions.changePane(i,0,null,true)},shape=CircleShape,
+                        color=if(state.active.ordinal==i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(Modifier.padding(horizontal=11.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Icon(if(p.readOnly) Icons.Rounded.Lock else Icons.Rounded.Edit,if(p.readOnly) "解锁编辑" else "锁定只读",Modifier.size(16.dp))
+                            Text(if(p.readOnly) "只读" else "编辑",fontSize=12.sp)
+                        }
+                    }
                 }
             }
             }
-            if (i == 0) Surface(shape=CircleShape,shadowElevation=3.dp) {
-                Row {
-                    TextButton({desk.panel=!desk.panel}) { Text("投屏") }
-                    TextButton(actions::swapPanes) { Text("⇄ 交换") }
-                    TextButton({ actions.copyAcross(true) }) { Text(if (state.active.ordinal==0) "整页 →" else "← 整页") }
-                    TextButton(actions::toggleCompare) { Text("退出对照") }
-                }
+            if (i == 0) WorkspacePill {
+                IconButton({desk.panel=!desk.panel},Modifier.size(38.dp)){Icon(Icons.Rounded.Cast,"投屏",Modifier.size(20.dp))}
+                IconButton(actions::swapPanes,Modifier.size(38.dp)){Icon(Icons.Rounded.SwapHoriz,"交换两栏")}
+                IconButton({actions.copyAcross(true)},Modifier.size(38.dp)){Icon(Icons.Rounded.ContentCopy,"复制整页到另一侧",Modifier.size(19.dp))}
+                VerticalDivider(Modifier.height(18.dp))
+                IconButton(actions::toggleCompare,Modifier.size(38.dp)){Icon(Icons.Rounded.Close,"退出对照",Modifier.size(20.dp))}
             }
         }
     }

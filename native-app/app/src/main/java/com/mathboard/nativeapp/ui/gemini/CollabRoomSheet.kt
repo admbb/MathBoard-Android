@@ -1,0 +1,140 @@
+package com.mathboard.nativeapp.ui.gemini
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.net.nsd.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.google.zxing.*
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.*
+import com.mathboard.nativeapp.collab.*
+import kotlinx.coroutines.*
+
+@Suppress("DEPRECATION")
+private fun discover(ctx:Context,found:(String)->Unit):()->Unit {
+    val nsd=ctx.getSystemService(NsdManager::class.java)
+    val listener=object:NsdManager.DiscoveryListener {
+        override fun onServiceFound(info:NsdServiceInfo) {
+            runCatching { nsd.resolveService(info,object:NsdManager.ResolveListener {
+                override fun onResolveFailed(s:NsdServiceInfo,c:Int) {}
+                override fun onServiceResolved(s:NsdServiceInfo) {
+                    if(s.host is java.net.Inet4Address) found("http://"+s.host.hostAddress+":"+s.port)
+                }
+            }) }
+        }
+        override fun onServiceLost(info:NsdServiceInfo) {}
+        override fun onDiscoveryStarted(s:String) {}
+        override fun onDiscoveryStopped(s:String) {}
+        override fun onStartDiscoveryFailed(s:String,c:Int) {}
+        override fun onStopDiscoveryFailed(s:String,c:Int) {}
+    }
+    runCatching {nsd.discoverServices("_mathboard._tcp.",NsdManager.PROTOCOL_DNS_SD,listener)}
+    return {runCatching {nsd.stopServiceDiscovery(listener)}}
+}
+
+private fun readCode(ctx:Context,uri:Uri):String {
+    val b=ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver,uri)) { decoder,info,_ ->
+        decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetSampleSize((maxOf(info.size.width,info.size.height)/1200).coerceAtLeast(1))
+    }
+    val pixels=IntArray(b.width*b.height)
+    b.getPixels(pixels,0,b.width,0,0,b.width,b.height)
+    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(b.width,b.height,pixels)))).text
+}
+
+@Composable internal fun CollabRoomSheet(room:CollabSessionController) {
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var url by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(android.os.Build.MODEL) }
+    var entry by remember { mutableStateOf("") }
+    var encrypt by remember { mutableStateOf(false) }
+    fun decode(uri:Uri) {
+        scope.launch {
+            runCatching {withContext(Dispatchers.IO) {try {readCode(ctx,uri)} finally {
+                if(uri.authority==ctx.packageName+".roomqr") java.io.File(ctx.cacheDir,"room-qr/scan.jpg").delete()
+            }}}
+                .onSuccess { entry=it }.onFailure {room.status="无法识别二维码"}
+        }
+    }
+    val scan=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(::decode) }
+    val capture=remember {
+        val dir=java.io.File(ctx.cacheDir,"room-qr").apply { mkdirs() }
+        androidx.core.content.FileProvider.getUriForFile(ctx,ctx.packageName+".roomqr",java.io.File(dir,"scan.jpg"))
+    }
+    val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok->
+        if(ok) decode(capture)
+    }
+    Text("局域网协作",style=MaterialTheme.typography.titleLarge)
+    if(!room.running) {
+        var discovered by remember { mutableStateOf("") }
+        DisposableEffect(Unit) {
+            val stop=discover(ctx) { scope.launch { discovered=it;if(url.isBlank()) url=it } }
+            onDispose {stop()}
+        }
+        if(discovered.isNotBlank()) TextButton({url=discovered}) {Text("发现服务 · "+discovered)}
+        OutlinedTextField(url,{url=it.trim()},Modifier.fillMaxWidth(),label={Text("中继地址 http://主机:8787")},singleLine=true)
+        OutlinedTextField(name,{name=it.take(20)},Modifier.fillMaxWidth(),label={Text("显示名称")},singleLine=true)
+        Text("建房将分享当前整本笔记及附件。请使用可信局域网，默认仅观摩。")
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Switch(encrypt,{encrypt=it})
+            Text("  加密房间")
+            Spacer(Modifier.weight(1f))
+            Button({room.start(url,"",name,if(encrypt) newKey() else "")},enabled=url.isNotBlank()){Text("创建房间")}
+        }
+        OutlinedTextField(entry,{entry=it.trim()},Modifier.fillMaxWidth(),label={Text("六位房间码或完整邀请链接")},singleLine=true)
+        Row {
+            TextButton({runCatching {camera.launch(capture)}.onFailure {room.status="请从图库选择二维码"}}) {Text("扫码")}
+            TextButton({scan.launch("image/*")}) {Text("图库")}
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton({
+                val parts=entry.split("/join/",limit=2)
+                val code=parts.last().substringBefore('#')
+                if(!Regex("[0-9]{6}").matches(code)) room.status="请输入六位房间码"
+                else room.start(if(parts.size==2) parts.first() else url,code,name,entry.substringAfter("&key=",""))
+            }) {Text("加入并新建副本")}
+        }
+    } else {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("房间 "+room.code+" · "+room.members.size+" 人",Modifier.weight(1f))
+            TextButton({room.stop()}) {Text("退出房间")}
+        }
+        if(room.status!="已连接") TextButton({ room.reconnect() }) { Text("重新同步") }
+        if(room.link.isNotBlank()) {
+            val qr=remember(room.link) {
+                val m=QRCodeWriter().encode(room.link,BarcodeFormat.QR_CODE,420,420)
+                Bitmap.createBitmap(IntArray(420*420) { if(m[it%420,it/420]) -16777216 else -1 },
+                    420,420,Bitmap.Config.ARGB_8888).asImageBitmap()
+            }
+            Image(qr,"房间二维码",Modifier.fillMaxWidth().height(175.dp))
+            SelectionContainer {Text(room.link,style=MaterialTheme.typography.bodySmall)}
+        }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("允许编辑")
+            Switch(room.edit,{room.policy(it,room.follow)},enabled=room.host)
+            Spacer(Modifier.weight(1f))
+            Text("跟随翻页")
+            Switch(room.follow,{room.policy(room.edit,it)},enabled=room.host)
+        }
+        room.members.forEach { (id,label)->
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(label,Modifier.weight(1f))
+                if(room.host&&!label.endsWith("HOST")) TextButton({room.policy(room.edit,room.follow,id)}) {Text("移出")}
+            }
+        }
+    }
+    if(room.status.isNotEmpty()) Text(room.status,color=MaterialTheme.colorScheme.primary)
+}

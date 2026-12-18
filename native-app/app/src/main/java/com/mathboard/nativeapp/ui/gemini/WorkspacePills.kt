@@ -30,7 +30,7 @@ import kotlin.math.sin
 internal fun WorkspacePill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
         shadowElevation = 4.dp, border = BorderStroke(.6.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
@@ -44,7 +44,7 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
         val inline = maxWidth >= 620.dp
         val compact = maxWidth < 530.dp
         val button = Modifier.size(if (compact) 32.dp else 38.dp)
-        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = (maxWidth - if (compact) 180.dp else if (tools && maxWidth >= 620.dp) 370.dp else 250.dp).coerceAtLeast(80.dp))
+        WorkspacePill(Modifier.align(Alignment.CenterStart).widthIn(max = (maxWidth - if (compact) 180.dp else if (tools && maxWidth >= 620.dp) 414.dp else if(state.room?.running==true) 288.dp else 250.dp).coerceAtLeast(80.dp))
             .onGloballyPositioned { state.topLeftBounds = it.boundsInRoot() }) {
             IconButton({ state.showBookshelfDrawer = true }, button) {
                 Icon(Icons.AutoMirrored.Rounded.MenuBook, "书架", Modifier.size(21.dp))
@@ -108,6 +108,7 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                         null, Modifier.size(20.dp), castTint)
                 }
                 if(!inline) DropdownMenu(tools,{tools=false}) {
+                    DropdownMenuItem({Text("局域网协作")},{tools=false;state.activeSheet=WorkspaceSheet.LAN_SYNC})
                     DropdownMenuItem({Text("资料预览")},{tools=false;preview()},leadingIcon={Icon(Icons.Rounded.FolderOpen,null)})
                     DropdownMenuItem({Text("演播投屏")},{tools=false;d.panel=!d.panel},leadingIcon={Icon(Icons.Rounded.Cast,null,tint=castTint)})
                     DropdownMenuItem({Text("左右对照")},{tools=false;actions.toggleCompare()},leadingIcon={Icon(Icons.Rounded.ViewWeek,null)})
@@ -118,6 +119,12 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 action("演播投屏",d.panel,{d.panel=!d.panel}) { Icon(Icons.Rounded.Cast,null,Modifier.size(20.dp),castTint) }
                 action("左右对照",false,actions::toggleCompare) { Icon(Icons.Rounded.ViewWeek,null,Modifier.size(21.dp)) }
                 VerticalDivider(Modifier.height(18.dp).padding(horizontal=3.dp))
+            }
+            state.room?.let { room ->
+                if(room.running || (inline && tools)) action("局域网协作",room.running,{state.activeSheet=WorkspaceSheet.LAN_SYNC}) {
+                    if(room.running) Text("● "+room.members.size,color=if(room.status=="已连接") Color(0xff008365) else colors.error,fontSize=12.sp)
+                    else Icon(Icons.Rounded.GroupAdd,null,Modifier.size(21.dp))
+                }
             }
             action("AI", state.showGeminiAi, {
                 if (state.showGeminiAi) {

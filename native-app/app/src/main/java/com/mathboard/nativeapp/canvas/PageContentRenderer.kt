@@ -37,6 +37,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
         style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.parseColor("#94A3B8")
     }
     for (im in page.images) {
+        if (im.isDeleted) continue
         val bmp = decodeCachedBitmap("img_${im.id}_${im.imageBase64.hashCode()}", im.imageBase64)
         val rect = RectF(im.x, im.y, im.x + im.width, im.y + im.height)
         if (bmp != null) canvas.drawBitmap(bmp, null, rect, null)
@@ -44,6 +45,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
     }
 
     for (g in page.geogebras) {
+        if (g.isDeleted) continue
         val r = RectF(g.x,g.y,g.x+g.width,g.y+g.height)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         p.color = Color.WHITE
@@ -77,11 +79,13 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
     }
     // 2. Native Vector Function Graph Cards
     for (g in page.graphs) {
+        if (g.isDeleted) continue
         FunctionPlot.draw(canvas, g, theme.isDark)
     }
 
     // 3. Native Video Note Cards (Bilibili / YouTube)
     for (v in page.videos) {
+        if (v.isDeleted) continue
         drawVideoCard(canvas, v, theme)
     }
 
@@ -93,6 +97,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
         }
         val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 34f }
         for (f in page.formulas) {
+            if (f.isDeleted) continue
             mathPaint.textSize = f.fontSize
             val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mathPaint)
             val rect = RectF(f.x, f.y, f.x + mw + 44f, f.y + mh + 30f)
@@ -111,6 +116,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
 
     // 5. Native Text Cards
     for (t in page.texts) {
+        if (t.isDeleted) continue
         val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (theme.isDark && t.color == Color.parseColor("#111827")) Color.WHITE else t.color
             textSize = t.fontSize
@@ -124,6 +130,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
 
     // 6. All S Pen Ink Strokes & Shapes (rendered on top so you can annotate over graphs/videos/images!)
     for (s in page.strokes) {
+        if (s.isDeleted) continue
         MathBoardCanvasView.drawSingleStroke(canvas, s, null)
     }
 }

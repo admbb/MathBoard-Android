@@ -170,6 +170,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (!rendered) endPreview()
         frontVisible = rendered
     }
+    internal var roomSample: ((InkStroke,Boolean)->Unit)? = null
+    internal var remoteInk: com.mathboard.nativeapp.collab.RemoteInk? = null
     private var activeStroke: InkStroke? = null
     private var activeStrokeSnapped: Boolean = false
     private var preSnapStroke: InkStroke? = null
@@ -1088,6 +1090,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         // 2.5. 90Hz Fade-Out Laser Pointer (never mutates page strokes or undo history)
         if (effectiveTool == ToolType.LASER) {
             handleLaserTouch(event)
+            roomSample?.let { send -> laserTrail.lastOrNull()?.let { p ->
+                send(InkStroke(id="laser",tool=ToolType.PEN,color=laserColor,width=laserRadius*.4f,
+                    points=mutableListOf(StrokePoint(p.x,p.y))),true)
+            } }
             return true
         }
 
@@ -1177,6 +1183,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 val stroke = activeStroke ?: return true
                 if (activeStrokeSnapped || strokeEndedAtEdge) return true
                 val cur = recordSamples(stroke, event)
+                roomSample?.invoke(stroke,false)
                 if (strokeEndedAtEdge || stroke.tool.isGeometry ||
                     (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) {
                     endPreview()
@@ -1946,6 +1953,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (pageBoundary != null) canvas.clipRect(pageRect)
             val p = badgePaint
             for (card in page.geogebras) {
+                if(card.isDeleted) continue
                 val r = openRect(card)
                 val scale = cardScale(card)
                 p.color = 0xffe2ebff.toInt()
@@ -1978,6 +1986,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
             canvas.restoreToCount(saved)
         }
 
+        remoteInk?.let { ink ->
+            val token=canvas.save()
+            if(pageBoundary!=null) canvas.clipRect(pageRect)
+            ink.draw(canvas,viewPage().id,zoom)
+            canvas.restoreToCount(token)
+        }
         // Draw active lasso loop
         if (lassoPathPoints.size >= 2) {
             val a = lassoPathPoints.first()

@@ -37,6 +37,10 @@ class VideoCoverResolver {
         .build()
 
     suspend fun resolveToCard(rawInput: String, timestampNote: String): VideoCard = withContext(Dispatchers.IO) {
+        DouyinShare.extract(rawInput)?.let { link ->
+            return@withContext VideoCard(x=120f,y=160f,title=DouyinShare.title(rawInput),author="抖音",
+                sourceUrl=DouyinShare.resolve(link,httpClient),timestampNote=timestampNote.ifBlank { "00:00" })
+        }
         val normalized = normalizeUrl(rawInput)
         val parsed = normalized.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("请输入有效的视频链接或 B 站 BV 号")
@@ -250,6 +254,7 @@ class VideoCoverResolver {
 
         fun looksLikeVideoInput(raw: String): Boolean {
             val t = raw.trim()
+            if (DouyinShare.extract(t)!=null) return true
             if (t.isBlank() || t.contains('\n')) return false
             if (t.matches(Regex("^BV[0-9A-Za-z]{10}$"))) return true
             val low = t.lowercase()
@@ -261,6 +266,9 @@ class VideoCoverResolver {
         fun buildEmbedSpec(sourceUrl: String, timestampNote: String = "00:00"): EmbedPlaybackSpec {
             if (sourceUrl.startsWith("content://") || sourceUrl.startsWith("file://")) {
                 return EmbedPlaybackSpec("本地视频", sourceUrl, isDirectVideo = true)
+            }
+            DouyinShare.extract(sourceUrl)?.let { link ->
+                return EmbedPlaybackSpec("抖音",link)
             }
             val normalized = normalizeUrl(sourceUrl)
             val urlObj = normalized.toHttpUrlOrNull()

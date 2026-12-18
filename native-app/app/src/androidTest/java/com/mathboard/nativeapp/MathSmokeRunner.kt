@@ -19,7 +19,11 @@ import kotlin.math.abs
 
 /** Run with adb shell am instrument -w com.mathboard.nativeapp.debug.test/com.mathboard.nativeapp.MathSmokeRunner */
 class MathSmokeRunner : Instrumentation() {
+    private var relay:String?=null
+    private var join:String=""
     override fun onCreate(arguments: Bundle?) {
+        relay=arguments?.getString("relay")
+        join=arguments?.getString("join").orEmpty()
         inkOnly = arguments?.getString("ink") == "true"
         super.onCreate(arguments)
         start()
@@ -593,6 +597,12 @@ class MathSmokeRunner : Instrumentation() {
     private var inkOnly = false
 
     override fun onStart() {
+        relay?.let { url ->
+            val result=runCatching { roomCheck(url,join) }
+            finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
+                Bundle().apply { putString("stream",result.getOrElse { it.stackTraceToString() }) })
+            return
+        }
         if (inkOnly) {
             val result = runCatching { checkLiveInk() }
             finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,

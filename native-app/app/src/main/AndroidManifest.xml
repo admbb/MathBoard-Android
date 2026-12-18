@@ -16,6 +16,13 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MathBoardNative">
 
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.roomqr"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/room_qr_paths" />
+        </provider>
+
         <meta-data
             android:name="com.samsung.android.keepalive.density"
             android:value="true" />

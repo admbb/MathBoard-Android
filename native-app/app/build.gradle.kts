@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 839
-        versionName = "7.17.2-notebook-smx620"
+        versionCode = 840
+        versionName = "7.18.0-notebook-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -26,6 +26,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             applicationIdSuffix = when {
+                providers.gradleProperty("roomPeer").isPresent -> ".debug.roompeer"
                 providers.gradleProperty("inkTest").isPresent -> ".debug.inktest"
                 providers.gradleProperty("isolatedMigration").isPresent -> ".debug.migration"
                 else -> ".debug"
@@ -105,6 +106,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
 
     // Native OkHttp + Coroutines/Flow for SSE Streaming, Online OCR & Video Card Resolver
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 

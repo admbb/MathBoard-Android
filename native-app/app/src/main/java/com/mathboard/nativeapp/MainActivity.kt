@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     internal val uiState = GeminiWorkspaceState()
     internal var currentDoc: NotebookDoc
         get() = workspace.currentDoc
-        set(value) { workspace.currentDoc = value }
+        set(value) { uiState.room?.switching(value); workspace.currentDoc = value }
     private var pendingExportGgbBase64: String? = null
 
     private val micPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -242,6 +242,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             listener = this@MainActivity
         }
         rootFrame.addView(canvasView)
+        uiState.room = com.mathboard.nativeapp.collab.CollabSessionController(this)
         uiState.desk.activity = this
         uiState.desk.resize = { fraction ->
             splitRow?.let { row ->
@@ -374,6 +375,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     internal fun syncUiStateFromDoc() {
+        uiState.room?.page()
         workspace.publish(uiState.activeTool)
         val page = currentDoc.currentPage()
         uiState.design = currentDoc.design
@@ -414,7 +416,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         uiState.activeTool
     }
 
-    override fun toggleCompare() = dispatch(WorkspaceEvent.Compare)
+    override fun toggleCompare() {
+        if(uiState.room?.running==true) {
+            android.widget.Toast.makeText(this,"请先退出协作房间",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        dispatch(WorkspaceEvent.Compare)
+    }
     override fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean) = dispatch(WorkspaceEvent.Pane(i,delta,book,lock))
     override fun swapPanes() = dispatch(WorkspaceEvent.Swap)
     override fun copyAcross(whole:Boolean) = dispatch(WorkspaceEvent.Copy(whole))
@@ -448,6 +456,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onDestroy() {
+        uiState.room?.stop()
         workspace.detach()
         uiState.desk.stop()
         super.onDestroy()
@@ -663,9 +672,10 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         persistPageEdit()
     }
 
-    override fun onStrokeAppended() = persistPageEdit()
+    override fun onStrokeAppended() = persistPageEdit(true)
 
-    private fun persistPageEdit() {
+    private fun persistPageEdit(appended:Boolean=false) {
+        uiState.room?.changed(appended)
         uiState.compare?.let {
             val peer = paneBoard(1-it.active.ordinal)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>MathBoard · 实时板书</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#20242c;color:white;font:15px system-ui}
+header{height:54px;display:flex;gap:12px;align-items:center;padding:0 16px;background:#171920}
+button{color:white;border:0;background:#354057;border-radius:20px;padding:8px 15px}
+button:disabled{opacity:.4}button.active{background:#246ade}
+#state{margin-right:auto;color:#b6d4ff}
+canvas{display:block;margin:auto;height:min(calc(100dvh - 54px),141.45vw);width:auto;background:#fcf9f2;touch-action:none}
+@media(max-width:540px){strong{display:none}header{padding:4px;gap:4px;font-size:12px}}
+</style>
+<header><strong>MathBoard</strong><span id="state">连接中</span><span id="page"></span>
+<button id="pen" disabled>批注</button><button id="undo" disabled>撤销</button></header>
+<canvas id="board" width="1240" height="1754"></canvas>
+<script type="module">
+import {gcm} from '/ciphers/aes.js'
+import {sha256} from '/hashes/sha2.js'
+import {bytesToHex} from '/hashes/utils.js'
+const room=location.pathname.split('/').pop(), params=new URLSearchParams(location.hash.slice(1))
+const random=n=>crypto.getRandomValues(new Uint8Array(n)), id=bytesToHex(random(16))
+const un64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+const key=params.has('key')?un64(params.get('key')):null
+const enc=new TextEncoder(),dec=new TextDecoder()
+const seal=(nonce,type)=>gcm(key,nonce,enc.encode(room+':'+type))
+function open(bytes,type){return key?seal(bytes.slice(0,12),type).decrypt(bytes.slice(12)):bytes}
+function pack(text,type){
+  if(!key) return text
+  const nonce=random(12), bytes=seal(nonce,type).encrypt(enc.encode(text))
+  let raw=String.fromCharCode(...nonce)
+  for(let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.slice(i,i+8192))
+  return btoa(raw)
+}
+const $=id=>document.getElementById(id),canvas=$('board'),ctx=canvas.getContext('2d')
+let ws,ticket,resume,active,meta,bg,draft,writable=false,tries=0,seq=0,last=0,sent=0
+const strokes=new Map(),live=new Map(),mine=[],pending=new Map()
+function send(type,data,to){
+  if(ws.readyState===1) ws.send(JSON.stringify({type,body:pack(data,type),to}))
+}
+function greater(a,b){return !b||a.version>b.version||(a.version===b.version&&a.versionNonce>b.versionNonce)}
+function merge(d){
+  if(d.kind!=='strokes')return
+  const v=d.value, k=d.page+':strokes:'+v.id
+  if(greater(v,strokes.get(k)?.value)) strokes.set(k,d)
+  live.delete(v.id)
+}
+function paint(s){
+  const pts=s.points
+  if(!pts.length)return
+  ctx.save()
+  ctx.strokeStyle='#'+(s.color&0xffffff).toString(16).padStart(6,'0')
+  ctx.lineWidth=s.width;ctx.globalAlpha=(s.alpha??255)/255;ctx.lineCap='round';ctx.lineJoin='round'
+  if(s.dashed)ctx.setLineDash([14,9])
+  const a=pts[0],b=pts.at(-1),w=b.x-a.x,h=b.y-a.y
+  ctx.beginPath();ctx.moveTo(a.x,a.y)
+  if(s.tool==='RECT')ctx.rect(a.x,a.y,w,h)
+  else if(s.tool==='OVAL'){ctx.beginPath();ctx.ellipse(a.x+w/2,a.y+h/2,Math.abs(w/2),Math.abs(h/2),0,0,7)}
+  else if(s.tool==='TRIANGLE'){ctx.moveTo(a.x+w/2,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(a.x,b.y);ctx.closePath()}
+  else if(['LINE','ARROW'].includes(s.tool))ctx.lineTo(b.x,b.y)
+  else {for(const p of pts)ctx.lineTo(p.x,p.y);ctx.lineTo(b.x+.01,b.y)}
+  ctx.stroke();ctx.restore()
+}
+function draw(){
+  ctx.clearRect(0,0,1240,1754)
+  if(bg)ctx.drawImage(bg,0,0)
+  for(const d of strokes.values())if(d.page===active&&!d.value.isDeleted)paint(d.value)
+  for(const [k,l] of live){
+    if(performance.now()-l.at>=3000){live.delete(k);continue}
+    if(l.page!==active)continue
+    paint(l.stroke)
+    const p=l.stroke.points.at(-1)
+    if(p){ctx.fillStyle='#255ec4';ctx.font='24px sans-serif';ctx.fillText(l.name,p.x+9,p.y-12)}
+  }
+  if(draft)paint(draft)
+}
+setInterval(()=>{if(live.size)draw()},300)
+async function preview({page,hash}){
+  if(page!==active||!/^\w{64}$/.test(hash))return
+  const n=++seq
+  const res=await fetch('/rooms/'+room+'/blobs/'+hash,{headers:{Authorization:'Bearer '+ticket}})
+  const bytes=new Uint8Array(await res.arrayBuffer())
+  if(bytesToHex(sha256(bytes))!==hash)throw Error()
+  const image=await createImageBitmap(new Blob([open(bytes,'blob')],{type:'image/png'}))
+  if(n===seq&&active===page){bg?.close();bg=image;draw()}else image.close()
+}
+function connect(){
+  ws=new WebSocket('ws://'+location.host)
+  ws.onopen=()=>ws.send(JSON.stringify({type:'join',name:'浏览器',id,resume,room,encrypted:!!key}))
+  ws.onclose=e=>{
+    $('state').textContent=e.code===4004?'已移出':e.code===4003?'房间或密钥无效':'正在重连'
+    if(e.code<4000)setTimeout(connect,Math.min(30000,1000*2**tries++))
+  }
+  ws.onmessage=e=>{
+    const f=JSON.parse(e.data)
+    if(f.type==='joined'){ticket=f.ticket;resume=f.resume;tries=0;send('sync_vector','web:'+JSON.stringify(Object.fromEntries([...strokes].map(([k,d])=>[k,{version:d.value.version,nonce:d.value.versionNonce}]))));return}
+    if(f.type==='members'){
+      writable=f.edit
+      $('state').textContent=room+' · '+f.list.length+'人 · '+(writable?'可批注':'观摩')
+      $('pen').disabled=!writable
+      $('undo').disabled=!writable
+      if(!writable){draft=null;$('pen').classList.remove('active')}
+      else for(const d of pending.values())send('delta_batch',JSON.stringify([d]))
+      return
+    }
+    try{
+      const raw=key?dec.decode(open(un64(f.body),f.type)):f.body
+      if(f.type==='sync_vector'){
+        if(!raw.startsWith('web')&&writable){
+          const vector=JSON.parse(raw)
+          for(const [k,d] of pending){
+            if(greater(d.value,{version:vector[k]?.version??-1,versionNonce:vector[k]?.nonce}))send('delta_batch',JSON.stringify([d]),f.from)
+            else if(f.host)pending.delete(k)
+          }
+        }
+        return
+      }
+      if(f.type==='page_sync'){
+        if(active!==raw){draft=null;active=raw;bg?.close();bg=null}
+        $('page').textContent=(meta?.pages.findIndex(p=>p.id===active)+1)+' / '+meta?.pages.length
+      }else{
+        const b=JSON.parse(raw)
+        if(f.type==='room_meta')meta=b
+        if(f.type==='preview')preview(b).catch(()=>$('state').textContent='底图加载失败')
+        if(f.type==='delta_batch')b.forEach(merge)
+        if(f.type==='live_stroke'||f.type==='presence'){
+          const k=b.stroke.id,old=live.get(k)
+          if(old)b.stroke.points=old.stroke.points.slice(b.laser?-16:-3000).concat(b.stroke.points)
+          live.set(k,{...b,name:f.name,at:performance.now()})
+        }
+      }
+      draw()
+    }catch{$('state').textContent='密钥或消息无效'}
+  }
+}
+$('pen').onclick=()=>$('pen').classList.toggle('active')
+function point(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*1240/r.width,y:(e.clientY-r.top)*1754/r.height,pressure:e.pressure||.5,tilt:0}}
+canvas.onpointerdown=e=>{
+  if(!e.isPrimary||!active||!writable||!$('pen').classList.contains('active'))return
+  canvas.setPointerCapture(e.pointerId);sent=0
+  draft={id:bytesToHex(random(16)),tool:'PEN',color:-3666894,width:4,points:[point(e)],version:1,versionNonce:crypto.getRandomValues(new Uint32Array(1))[0]>>>1}
+}
+canvas.onpointermove=e=>{
+  if(!draft||!e.isPrimary)return
+  draft.points.push(point(e));draw()
+  if(performance.now()-last>40){
+    send('live_stroke',JSON.stringify({page:active,stroke:{...draft,points:draft.points.slice(sent)}}))
+    sent=draft.points.length;last=performance.now()
+  }
+}
+function commit(d){merge(d);pending.set(d.page+':strokes:'+d.value.id,d);send('delta_batch',JSON.stringify([d]));draw()}
+canvas.onpointerup=e=>{
+  if(!draft||!e.isPrimary)return
+  const d={page:active,kind:'strokes',value:draft};draft=null;mine.push(d);commit(d)
+}
+canvas.onpointercancel=()=>{draft=null;draw()}
+$('undo').onclick=()=>{
+  const d=mine.pop();if(!d)return
+  const v=strokes.get(d.page+':strokes:'+d.value.id).value
+  commit({...d,value:{...v,version:v.version+1,isDeleted:true}})
+}
+connect()
+</script></html>

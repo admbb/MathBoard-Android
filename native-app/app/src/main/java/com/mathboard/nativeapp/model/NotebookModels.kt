@@ -130,7 +130,7 @@ data class StrokePoint(
 
 @kotlinx.serialization.Serializable
 data class InkStroke(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     val tool: ToolType,
     val color: Int,
     val width: Float,
@@ -139,32 +139,41 @@ data class InkStroke(
     val nibStyle: PenNibStyle = PenNibStyle.FOUNTAIN,
     val dashed: Boolean = false,
     val filled: Boolean = false,
-    val doubleArrow: Boolean = false
-)
+    val doubleArrow: Boolean = false,
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class FormulaCard(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var x: Float,
     var y: Float,
     var latex: String,
     var fontSize: Float = 34f,
-    var bgColor: Int = Color.TRANSPARENT
-)
+    var bgColor: Int = Color.TRANSPARENT,
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class TextCard(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var x: Float,
     var y: Float,
     var text: String,
     var color: Int = 0xFF0F172A.toInt(),
-    var fontSize: Float = 30f
-)
+    var fontSize: Float = 30f,
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class GraphCard(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var x: Float,
     var y: Float,
     var width: Float = 520f,
@@ -179,12 +188,15 @@ data class GraphCard(
     val colors: List<Int> = emptyList(),
     val hidden: Set<Int> = emptySet(),
     val degrees: Boolean = false,
-    val inputs: List<String> = emptyList()
-)
+    val inputs: List<String> = emptyList(),
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class VideoCard(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var x: Float,
     var y: Float,
     var width: Float = 440f,
@@ -193,18 +205,24 @@ data class VideoCard(
     var author: String = "",
     var sourceUrl: String,
     var timestampNote: String = "00:00",
-    @kotlinx.serialization.SerialName("blobKey") var coverBase64: String = ""
-)
+    @kotlinx.serialization.SerialName("blobKey") var coverBase64: String = "",
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class ImageCard(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var x: Float,
     var y: Float,
     var width: Float = 420f,
     var height: Float = 300f,
-    @kotlinx.serialization.SerialName("blobKey") var imageBase64: String
-)
+    @kotlinx.serialization.SerialName("blobKey") var imageBase64: String,
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 enum class BookCover(val label: String, val base: Int, val accent: Int) {
@@ -227,7 +245,7 @@ data class NotebookDesign(
 
 @kotlinx.serialization.Serializable
 data class GeoGebraCard(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var x: Float,
     var y: Float,
     var width: Float = 440f,
@@ -235,12 +253,15 @@ data class GeoGebraCard(
     var title: String,
     var ggbFileName: String,
     var appMode: String = "graphing",
-    @kotlinx.serialization.SerialName("blobKey") var previewBase64: String = ""
-)
+    @kotlinx.serialization.SerialName("blobKey") var previewBase64: String = "",
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class NotePage(
-    val id: String = UUID.randomUUID().toString(),
+    override val id: String = UUID.randomUUID().toString(),
     var paperStyle: PaperStyle = PaperStyle.GRID,
     var bookmarked: Boolean = false,
     var pdfFileName: String? = null,
@@ -252,8 +273,11 @@ data class NotePage(
     val videos: MutableList<VideoCard> = mutableListOf(),
     val images: MutableList<ImageCard> = mutableListOf(),
     var artwork: String? = null,
-    val geogebras: MutableList<GeoGebraCard> = mutableListOf()
-)
+    val geogebras: MutableList<GeoGebraCard> = mutableListOf(),
+    override var version: Long = 0,
+    override var versionNonce: Int = 0,
+    override var isDeleted: Boolean = false
+) : BoardElement
 
 @kotlinx.serialization.Serializable
 data class NotebookDoc(
@@ -302,4 +326,11 @@ data class NotebookDoc(
         activePageIndex = safeIdx
         return pages[safeIdx]
     }
+}
+
+interface BoardElement {
+    val id: String
+    var version: Long
+    var versionNonce: Int
+    var isDeleted: Boolean
 }

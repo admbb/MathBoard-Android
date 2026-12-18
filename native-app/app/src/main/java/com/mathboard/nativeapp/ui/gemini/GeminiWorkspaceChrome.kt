@@ -513,7 +513,7 @@ fun GeminiWorkspaceOverlay(
                     shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp
                 ) {
                     Column {
-                        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (state.insertOpen) TextButton(onClick = { state.activeSheet = null }) { Text("‹  返回插入") }
                             Spacer(Modifier.weight(1f))
                             IconToggleButton(checked = state.insertPinned, onCheckedChange = { state.insertPinned = it }) {
@@ -1187,7 +1187,7 @@ private fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("插入视频笔记卡片", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Text("支持从平板本地导入 MP4/MOV/MKV 视频，或粘贴 B 站 / YouTube 链接，插入后轻点即可悬浮边看边记。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("可直接粘贴抖音分享文案、B 站或 YouTube 链接。视频受限时可从卡片外部打开。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FilledTonalButton(
             onClick = {
                 state.activeSheet = null
@@ -1197,14 +1197,14 @@ private fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
         ) {
             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("从平板选择本地视频文件（MP4 / MOV / MKV）", fontWeight = FontWeight.SemiBold)
+            Text("选择本地视频", fontWeight = FontWeight.SemiBold)
         }
         HorizontalDivider()
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text("粘贴 B 站 BV 号 / 链接 或 YouTube 链接") },
-            singleLine = true,
+            label = { Text("视频链接、抖音分享文案或 BV 号") },
+            maxLines = 4,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         )
@@ -1256,7 +1256,7 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             action("专注全屏书写", Icons.Rounded.Fullscreen) { state.activeSheet = null; actions.onToggleFocusMode() }
             action("备份 .mathnote", Icons.Rounded.Save) { state.activeSheet = null; actions.onExportMathNote() }
             action("恢复 .mathnote", Icons.Rounded.UploadFile) { state.activeSheet = null; actions.onImportMathNote() }
-            action("多设备同步", Icons.Rounded.CloudSync) { state.activeSheet = WorkspaceSheet.LAN_SYNC }
+            action("局域网协作与同步", Icons.Rounded.CloudSync) { state.activeSheet = WorkspaceSheet.LAN_SYNC }
             action("编辑笔记本信息", Icons.Rounded.Description) { state.activeSheet = WorkspaceSheet.RENAME_DOC }
             action("在线 AI 与 Orca", Icons.Rounded.Settings) { state.activeSheet = WorkspaceSheet.SETTINGS }
         } else {
@@ -1350,6 +1350,8 @@ private fun LanSyncSheet(state: GeminiWorkspaceState, lanSyncClient: LanSyncClie
     var status by remember { mutableStateOf("可与桌面端 / Homelab Sync 服务双向同步当前笔记本。") }
     val scope = rememberCoroutineScope()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        state.room?.let { CollabRoomSheet(it) }
+        HorizontalDivider()
         Text("多设备同步", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("MathBoard Sync HTTPS 地址") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

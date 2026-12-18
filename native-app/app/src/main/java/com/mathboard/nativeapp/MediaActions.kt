@@ -47,13 +47,19 @@ internal fun MainActivity.smartClipboardPaste() {
 }
 
 internal fun MainActivity.insertVideoUrl(url: String, timestamp: String) {
-    Toast.makeText(this, "正在解析视频信息与封面…", Toast.LENGTH_SHORT).show()
+    val board=canvasView
+    val page=board.referenceTarget()
+    Toast.makeText(this, "正在解析视频链接…", Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
         try {
             val card = videoResolver.resolveToCard(url, timestamp)
+            if(board!==canvasView||page!==board.referenceTarget()||board.readOnlyReferenceMode) {
+                Toast.makeText(this@insertVideoUrl,"页面已切换或只读，请重新插入",Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             canvasView.addVideoCard(card)
             writes.request(currentDoc)
-            Toast.makeText(this@insertVideoUrl, "已插入视频卡片，轻点卡片即可应用内播放", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@insertVideoUrl, if(card.author=="抖音") "已插入抖音卡片，轻点打开原视频" else "已插入视频卡片，轻点卡片即可应用内播放", Toast.LENGTH_SHORT).show()
         } catch (e: Throwable) {
             Toast.makeText(this@insertVideoUrl, e.message ?: "视频解析失败", Toast.LENGTH_LONG).show()
         }

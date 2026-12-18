@@ -1,7 +1,9 @@
 package com.mathboard.nativeapp.ui.gemini
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
@@ -86,14 +88,19 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
     val expandedWheel = state.wheelExpanded
     val bars = WindowInsets.navigationBars
     val gestureBar = bars.getBottom(density) <= with(density) { 28.dp.roundToPx() }
-    val safeSides = if (expandedWheel && gestureBar) WindowInsetsSides.Start
+    val safeSides = if (gestureBar) WindowInsetsSides.Start
         else WindowInsetsSides.Bottom + WindowInsetsSides.Start
     Box(Modifier.align(Alignment.BottomStart)
         .windowInsetsPadding(bars.only(safeSides))
 ) {
-        Crossfade(targetState = expandedWheel, label = "brush wheel") { expanded ->
-        if (!expanded) {
-            Surface(Modifier.size(48.dp).systemGestureExclusion().clip(CircleShape).clickable {
+        val progress by animateFloatAsState(if(expandedWheel) 1f else 0f,
+            tween(265,easing=FastOutSlowInEasing),label="画笔圆盘")
+        val inset = if(gestureBar) with(density){bars.getBottom(density).toDp()} else 0.dp
+        Box(Modifier.size(200.dp),contentAlignment=Alignment.BottomStart) {
+        if (progress<1f) {
+            Surface(Modifier.padding(bottom=inset).size(48.dp).graphicsLayer {
+                alpha=(1f-progress*2.4f).coerceIn(0f,1f)
+            }.systemGestureExclusion().clip(CircleShape).clickable {
                 state.wheelExpanded = true }
                 .semantics { contentDescription = "展开画笔圆盘" }, shape = CircleShape,
                 color = theme.surfaceContainerLow, shadowElevation = 5.dp) {
@@ -102,19 +109,26 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     else Box(Modifier.size(21.dp).background(Color(state.activeColor), CircleShape))
                 }
             }
-        } else {
-            Box(Modifier.size(200.dp)) {
+        }
+        if(progress>0f) {
+            Box(Modifier.size(200.dp).graphicsLayer {
+                transformOrigin=TransformOrigin(0f,1f)
+                scaleX=.24f+.76f*progress
+                scaleY=scaleX
+                translationY=-inset.toPx()*(1f-progress)
+                alpha=(progress*2.4f).coerceIn(0f,1f)
+            }) {
                 val surface = theme.surfaceContainerLow.copy(alpha = .97f)
                 val outline = theme.outlineVariant
                 Canvas(Modifier.fillMaxSize()) {
                     val r = 196.dp.toPx()
                     val bounds = Size(r * 2, r * 2)
                     val origin = Offset(0f - r, size.height - r)
-                    drawArc(surface, 270f, 90f, true, origin, bounds)
+                    drawArc(surface, 270f, 90f, false, Offset(-172.dp.toPx(),size.height-172.dp.toPx()), Size(344.dp.toPx(),344.dp.toPx()),style=Stroke(48.dp.toPx()))
                     drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(1.dp.toPx()))
                     val inner = 148.dp.toPx()
                     val innerOrigin = Offset(0f - inner, size.height - inner)
-                    drawArc(theme.surface.copy(alpha = .96f), 270f, 90f, true, innerOrigin, Size(inner * 2, inner * 2))
+                    drawArc(theme.surfaceContainerLow.copy(alpha = .66f), 270f, 90f, true, innerOrigin, Size(inner * 2, inner * 2))
                     drawArc(outline.copy(alpha = .55f), 270f, 90f, false, innerOrigin, Size(inner * 2, inner * 2), style = Stroke(1.dp.toPx()))
                 }
                 @Composable fun endpoint(x: Float, y: Float, label: String, action: () -> Unit,

@@ -13,6 +13,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun MainActivity.selectCanvasMode(mode: CanvasMode) {
+    if(uiState.room?.let { it.guest }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     canvasView.changeMode(mode)
     writes.request(currentDoc)
     canvasView.invalidate()
@@ -24,6 +28,10 @@ internal fun MainActivity.selectPaperStyle(style: PaperStyle) = changeBackground
 internal fun MainActivity.applyTemplate() = changeBackground(currentDoc.design.style, currentDoc.design.template)
 
 internal fun MainActivity.changeBackground(style: PaperStyle, artwork: String?) {
+    if(uiState.room?.let { it.guest }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     val page = currentDoc.currentPage()
     if (page.pdfFileName != null || (currentDoc.design.coverPage && currentDoc.activePageIndex == 0)) return
     page.paperStyle = style
@@ -35,6 +43,10 @@ internal fun MainActivity.changeBackground(style: PaperStyle, artwork: String?) 
 }
 
 internal fun MainActivity.selectPaperTheme(theme: PaperTheme) {
+    if(uiState.room?.let { it.guest }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     currentDoc.paperTheme = theme
     writes.request(currentDoc)
     canvasView.invalidate()
@@ -52,6 +64,10 @@ internal fun MainActivity.toggleBookmark() {
 }
 
 internal fun MainActivity.navigatePage(delta: Int) {
+    if(uiState.room?.let { it.guest && it.follow }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     uiState.compare?.let { changePane(it.active.ordinal,delta,null,false); return }
     val next = (currentDoc.activePageIndex + delta).coerceIn(0, currentDoc.pages.lastIndex)
     if (next == currentDoc.activePageIndex) return
@@ -61,6 +77,10 @@ internal fun MainActivity.navigatePage(delta: Int) {
 }
 
 internal fun MainActivity.jumpToPage(idx: Int) {
+    if(uiState.room?.let { it.guest && it.follow }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     if (idx !in currentDoc.pages.indices) return
     currentDoc.activePageIndex = idx
     writes.request(currentDoc)
@@ -68,6 +88,10 @@ internal fun MainActivity.jumpToPage(idx: Int) {
 }
 
 internal fun MainActivity.addPage() {
+    if(uiState.room?.let { it.guest }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     currentDoc.insertPage()
     writes.request(currentDoc)
     loadActivePageIntoCanvas(resetView = currentDoc.mode == CanvasMode.A4_PAGED)
@@ -80,6 +104,10 @@ internal fun MainActivity.pullReleased() {
 }
 
 internal fun MainActivity.deletePage(idx: Int) {
+    if(uiState.room?.let { it.guest }==true) {
+        Toast.makeText(this,"当前页由房主管理",Toast.LENGTH_SHORT).show()
+        return
+    }
     if (currentDoc.pages.size <= 1 || idx !in currentDoc.pages.indices) return
     if (currentDoc.design.coverPage && (idx == 0 || currentDoc.pages.size <= 2)) return
     currentDoc.pages.removeAt(idx)

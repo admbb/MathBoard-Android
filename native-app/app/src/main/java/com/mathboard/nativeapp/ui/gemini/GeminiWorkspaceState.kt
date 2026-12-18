@@ -43,6 +43,7 @@ enum class WorkspaceSheet {
 }
 
 class GeminiWorkspaceState {
+    internal var room:com.mathboard.nativeapp.collab.CollabSessionController?=null
     internal var compare by mutableStateOf<SplitCompareState?>(null)
     internal var compareTick by mutableStateOf(0)
     internal val desk = com.mathboard.nativeapp.feature.presentation.Studio()
