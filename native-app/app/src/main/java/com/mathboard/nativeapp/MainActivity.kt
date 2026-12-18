@@ -659,6 +659,12 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onDocumentMutated() {
         canvasView.invalidatePageContent()
+        persistPageEdit()
+    }
+
+    override fun onStrokeAppended() = persistPageEdit()
+
+    private fun persistPageEdit() {
         uiState.compare?.let {
             val peer = paneBoard(1-it.active.ordinal)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()

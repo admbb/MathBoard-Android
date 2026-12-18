@@ -52,6 +52,15 @@ internal fun checkStaticPage() {
         replay.recycle()
         frame(true, 0.75f).recycle()
         check(cache.recordings == 1)
+        page.strokes.add(InkStroke(tool=ToolType.PEN,color=Color.RED,width=9f,
+            points=mutableListOf(StrokePoint(10f,40f),StrokePoint(1020f,1440f))))
+        cache.appended(page)
+        val appended = frame(true)
+        val complete = frame(false)
+        check(appended.sameAs(complete)) { "Incremental ink differs from direct hardware draw" }
+        check(cache.recordings == 1)
+        appended.recycle()
+        complete.recycle()
         background.eraseColor(Color.CYAN)
         frame(true).recycle()
         check(cache.recordings == 2)

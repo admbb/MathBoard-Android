@@ -82,8 +82,16 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
         }
     }
     val theme = MaterialTheme.colorScheme
-    Box(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = if (state.desk.expanded) state.desk.width + 16.dp else 0.dp)) {
-        Crossfade(targetState = state.wheelExpanded && !state.desk.expanded, label = "brush wheel") { expanded ->
+    // Let the quadrant reach the screen edge. Keep controls clear of button navigation.
+    val expandedWheel = state.wheelExpanded && !state.desk.expanded
+    val bars = WindowInsets.navigationBars
+    val gestureBar = bars.getBottom(density) <= with(density) { 28.dp.roundToPx() }
+    val safeSides = if (expandedWheel && gestureBar) WindowInsetsSides.Start
+        else WindowInsetsSides.Bottom + WindowInsetsSides.Start
+    Box(Modifier.align(Alignment.BottomStart)
+        .windowInsetsPadding(bars.only(safeSides))
+        .padding(start = if (state.desk.expanded) state.desk.width + 16.dp else 0.dp)) {
+        Crossfade(targetState = expandedWheel, label = "brush wheel") { expanded ->
         if (!expanded) {
             Surface(Modifier.size(48.dp).systemGestureExclusion().clip(CircleShape).clickable { if (state.desk.expanded) state.desk.retract()
                 state.wheelExpanded = true }
@@ -188,7 +196,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
         }
         }
         AnimatedVisibility(!state.desk.expanded && state.wheelExpanded && state.wheelSettings, enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomStart)
+            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
                 .offset(x = (availableWidth - 280.dp).coerceIn(0.dp, 200.dp))
                 .width(minOf(272.dp, (availableWidth - 16.dp).coerceAtLeast(1.dp))).heightIn(max = 340.dp)) {
             Surface(shape = RoundedCornerShape(18.dp), color = theme.surfaceContainerLow, shadowElevation = 8.dp) {

@@ -1,7 +1,6 @@
 package com.mathboard.nativeapp.canvas
 
 import com.mathboard.nativeapp.model.snapshotPage
-import com.mathboard.nativeapp.model.restorePage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -70,6 +69,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         fun onPagePull(percent: Int) {}
         fun onPullReleased() {}
         fun onDocumentMutated()
+        fun onStrokeAppended() = onDocumentMutated()
         fun onZoomChanged(zoomPercent: Int)
         fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean)
         fun onSelectionChanged(hasSelection: Boolean)
@@ -153,16 +153,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
             field = value
         }
     private var frontVisible = false
+    private var predicting = false
     private fun endPreview() {
         if (frontVisible) inkRenderer?.clear()
         frontVisible = false
     }
 
+    private fun strokeNeedsPrediction(tool: ToolType) = tool.isHandwriting &&
+        !(tool == ToolType.HIGHLIGHTER && highlighterStraight)
+
     private fun preview(event: MotionEvent) {
         val stroke = activeStroke ?: return
         if (readOnlyReferenceMode || event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS ||
-            !stroke.tool.isHandwriting || (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) return
-        val rendered = inkRenderer?.update(this, stroke, predictedPoint, offsetX, offsetY, zoom, pageBoundary != null) == true
+            (stroke.tool != ToolType.PEN && stroke.tool != ToolType.PENCIL)) return
+        val rendered = inkRenderer?.update(this, stroke, offsetX, offsetY, zoom, pageBoundary != null) == true
         if (!rendered) endPreview()
         frontVisible = rendered
     }
@@ -225,8 +229,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var hoverEraser: Boolean = false
 
     // Undo / Redo snapshots
-    private val undoStack = ArrayDeque<NotePage>()
-    private val redoStack = ArrayDeque<NotePage>()
+    private val undoStack = ArrayDeque<PageEdit>()
+    private val redoStack = ArrayDeque<PageEdit>()
 
     private val hoverRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f }
     private val hoverFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -620,7 +624,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         listener?.onSelectionChanged(hasSelection())
         listener?.onZoomChanged((zoom*100).toInt())
     }
-    internal fun historyGgbKeys() = (undoStack + redoStack).flatMap { it.geogebras }.map { it.ggbFileName }.toSet()
+    internal fun historyGgbKeys() = (undoStack + redoStack).filterIsInstance<PageEdit.Snapshot>().flatMap { it.content.geogebras }.map { it.ggbFileName }.toSet()
 
     internal fun invalidatePeerHistory() {
         staticPage.dirty()
@@ -696,8 +700,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (readOnlyReferenceMode) return
         if (undoStack.isEmpty()) return
         val page = viewPage()
-        redoStack.addLast(snapshotPage(page))
-        restorePage(page, undoStack.removeLast())
+        redoStack.addLast(undoStack.removeLast().applyTo(page))
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -706,8 +709,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (readOnlyReferenceMode) return
         if (redoStack.isEmpty()) return
         val page = viewPage()
-        undoStack.addLast(snapshotPage(page))
-        restorePage(page, redoStack.removeLast())
+        undoStack.addLast(redoStack.removeLast().applyTo(page))
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -978,9 +980,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
-        if (action != MotionEvent.ACTION_MOVE || event.pointerCount > 1) endPreview()
+        if (action == MotionEvent.ACTION_UP && frontVisible) {
+            inkRenderer?.finish(this)
+            frontVisible = false
+        } else if (action != MotionEvent.ACTION_MOVE || event.pointerCount > 1) endPreview()
         // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
         if (action == MotionEvent.ACTION_DOWN) {
+            predicting = false
             stopPull()
             isPanning = false
             listener?.onCanvasContact()
@@ -1109,7 +1115,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
             return true
         }
 
-        predictor?.record(event)
+        if (action == MotionEvent.ACTION_DOWN && isStylus && effectiveTool.isHandwriting && isAttachedToWindow) {
+            requestUnbufferedDispatch(event)
+        }
+        if (action != MotionEvent.ACTION_DOWN && predicting) predictor?.record(event)
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
@@ -1146,6 +1155,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 removeCallbacks(holdSnapRunnable)
                 predictedPoint = null
                 preview(event)
+                predicting = !frontVisible && strokeNeedsPrediction(effectiveTool)
+                if (predicting) predictor?.record(event)
                 invalidate()
                 return true
             }
@@ -1181,7 +1192,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
 
                 predictedPoint = null
-                val predEvent = runCatching { predictor?.predict() }.getOrNull()
+                preview(event)
+                if (frontVisible) {
+                    // No predicted points in the persistent layer, and no full View redraw per sample.
+                    onAudienceFrame?.invoke()
+                    return true
+                }
+                val predEvent = if (predicting) runCatching { predictor?.predict() }.getOrNull() else null
                 if (predEvent != null) {
                     try {
                         if (predEvent.pointerCount > 0) {
@@ -1195,8 +1212,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         predEvent.recycle()
                     }
                 }
-                preview(event)
-                invalidate()
+                postInvalidateOnAnimation()
                 return true
             }
 
@@ -1228,14 +1244,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         if (fitted.all { onPaper(it.x, it.y) }) stroke = stroke.copy(points = fitted.toMutableList())
                     }
                     val page = viewPage()
-                    pushUndoSnapshot(page)
+                    pushEdit(PageEdit.RemoveStroke(stroke.id))
                     if (wasSnapped && originalStroke != null) {
                         page.strokes.add(originalStroke)
                         pushUndoSnapshot(page)
                         page.strokes.removeAt(page.strokes.lastIndex)
                     }
                     page.strokes.add(stroke)
-                    notifyHistoryAndSave()
+                    notifyHistoryAndSave(appended = true)
                 }
                 return true
             }
@@ -1758,7 +1774,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     private fun appendIfMoved(stroke: InkStroke, pt: StrokePoint) {
         val prev = stroke.points.lastOrNull()
-        if (prev == null || hypot((pt.x - prev.x).toDouble(), (pt.y - prev.y).toDouble()) >= 0.7) {
+        if (prev == null || (pt.x-prev.x)*(pt.x-prev.x) + (pt.y-prev.y)*(pt.y-prev.y) >= 0.49f) {
             stroke.points.add(pt)
         }
     }
@@ -1875,16 +1891,18 @@ class MathBoardCanvasView @JvmOverloads constructor(
         hoverY = sy
     }
 
-    private fun pushUndoSnapshot(page: NotePage) {
-        undoStack.addLast(snapshotPage(page))
+    private fun pushUndoSnapshot(page: NotePage) = pushEdit(PageEdit.Snapshot(snapshotPage(page)))
+
+    private fun pushEdit(edit: PageEdit) {
+        undoStack.addLast(edit)
         if (undoStack.size > 60) undoStack.removeFirst()
         redoStack.clear()
     }
 
-    private fun notifyHistoryAndSave() {
-        staticPage.dirty()
+    private fun notifyHistoryAndSave(appended: Boolean = false) {
+        if (appended) staticPage.appended(viewPage()) else staticPage.dirty()
         listener?.onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
-        listener?.onDocumentMutated()
+        if (appended) listener?.onStrokeAppended() else listener?.onDocumentMutated()
         invalidate()
     }
 
@@ -1917,6 +1935,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
             renderAllContent(canvas, page, theme)
         }
 
+    }
+
+    private fun drawOpenBadges(canvas: Canvas, page: NotePage) {
         if (page.geogebras.isNotEmpty()) {
             canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
@@ -1946,6 +1967,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         if (doc.mode != CanvasMode.A4_PAGED) renderInfiniteGrid(canvas, theme)
         staticPage.draw(canvas, viewPage(), doc, pdfBgBitmap, renderStatic)
+        drawOpenBadges(canvas, viewPage())
         if (!frontVisible || !canvas.isHardwareAccelerated) activeStroke?.let {
             val saved = canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
@@ -2137,7 +2159,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
         }
         private val brushes = ThreadLocal.withInitial { StrokeBrush() }
-        internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?) {
+        internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null) {
             val brush = brushes.get()!!
             val pts = stroke.points
             if (pts.isEmpty()) return
@@ -2257,6 +2279,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     PenNibStyle.FOUNTAIN -> {
                         val speedThin = (1f - (dist / 42f).coerceIn(0f, 0.28f))
                         val endTaper = when {
+                            frontStart != null -> if (frontStart + i <= 1) 0.86f else 1f
                             i <= 2 && n > 6 -> 0.72f + 0.14f * i
                             i >= n - 2 && n > 6 -> 0.72f + 0.14f * (n - 1 - i)
                             else -> 1f

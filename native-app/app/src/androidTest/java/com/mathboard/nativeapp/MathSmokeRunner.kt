@@ -20,6 +20,7 @@ import kotlin.math.abs
 /** Run with adb shell am instrument -w com.mathboard.nativeapp.debug.test/com.mathboard.nativeapp.MathSmokeRunner */
 class MathSmokeRunner : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
+        inkOnly = arguments?.getString("ink") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -589,7 +590,15 @@ class MathSmokeRunner : Instrumentation() {
         } finally { temp.deleteRecursively() }
     }
 
+    private var inkOnly = false
+
     override fun onStart() {
+        if (inkOnly) {
+            val result = runCatching { checkLiveInk() }
+            finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
+                Bundle().apply { putString("stream",result.getOrElse { it.stackTraceToString() }) })
+            return
+        }
         val result = runCatching {
             System.loadLibrary("digitalink")
             val ort = ai.onnxruntime.OrtEnvironment.getEnvironment()

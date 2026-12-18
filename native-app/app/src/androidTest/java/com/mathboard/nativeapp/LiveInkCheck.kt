@@ -1,0 +1,86 @@
+package com.mathboard.nativeapp
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import com.mathboard.nativeapp.canvas.MathBoardCanvasView
+import com.mathboard.nativeapp.model.*
+import java.io.File
+
+// Runs only in the throwaway package. Never inject input into a user's notebook.
+internal fun Instrumentation.checkLiveInk(): String {
+    check(targetContext.packageName.endsWith(".debug.inktest"))
+    val activity = startActivitySync(Intent(targetContext,MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+    val view = activity.canvasView
+    val page = NotePage()
+    val book = NotebookDoc(pages=mutableListOf(page))
+    val origin = IntArray(2)
+    val visible = MathBoardCanvasView::class.java.getDeclaredField("frontVisible").apply { isAccessible=true }
+    fun main(block:()->Unit) {
+        var failure:Throwable? = null
+        runOnMainSync { failure=runCatching(block).exceptionOrNull() }
+        failure?.let { throw it }
+    }
+    try {
+        waitForIdleSync()
+        main {
+            activity.currentDoc = book
+            view.bindDocument(book)
+            view.getLocationOnScreen(origin)
+            activity.uiState.wheelExpanded = true
+            activity.uiState.wheelPinned = true
+            view.activeTool = ToolType.PEN
+            view.activeWidth = 14f
+            view.activeColor = android.graphics.Color.BLUE
+            view.autoStraightenLine = false
+        }
+        SystemClock.sleep(650)
+        val begin=SystemClock.uptimeMillis()
+        val times=mutableListOf<Long>()
+        val props=MotionEvent.PointerProperties().apply { id=0; toolType=MotionEvent.TOOL_TYPE_STYLUS }
+        val x0=view.width/2-180
+        val y0=view.height/2
+        fun send(i:Int,action:Int) {
+            val coords=MotionEvent.PointerCoords().apply { x=x0+i*1.5f; y=y0.toFloat(); pressure=.9f }
+            val event=MotionEvent.obtain(begin,SystemClock.uptimeMillis(),action,1,arrayOf(props),arrayOf(coords),
+                0,0,1f,1f,0,0,InputDevice.SOURCE_STYLUS,0)
+            try {
+                val start=System.nanoTime()
+                check(view.onTouchEvent(event))
+                if(action==MotionEvent.ACTION_MOVE) times.add(System.nanoTime()-start)
+            } finally { event.recycle() }
+        }
+        fun capture(name:String) {
+            SystemClock.sleep(180)
+            val image=checkNotNull(uiAutomation.takeScreenshot())
+            try {
+                File(targetContext.cacheDir,name+".png").outputStream().use {
+                    image.compress(Bitmap.CompressFormat.PNG,100,it)
+                }
+                for (x in 30..330 step 30) {
+                    val pixel=image.getPixel(origin[0]+x0+x,origin[1]+y0)
+                    check(android.graphics.Color.blue(pixel)-android.graphics.Color.red(pixel)>90) {
+                        "Missing ink at "+x+" in "+name
+                    }
+                }
+            } finally { image.recycle() }
+        }
+        checkStaticPage()
+        main { send(0,MotionEvent.ACTION_DOWN) }
+        for(i in 1..240) {
+            SystemClock.sleep(4)
+            main { send(i,MotionEvent.ACTION_MOVE) }
+        }
+        main { check(visible.getBoolean(view)); check(page.strokes.isEmpty()) }
+        capture("live")
+        main { send(240,MotionEvent.ACTION_UP); check(page.strokes.size==1) }
+        capture("committed")
+        main { view.undo(); check(page.strokes.isEmpty()); view.redo(); check(page.strokes.size==1) }
+        times.sort()
+        return "240 injected MOVE events, handler median="+times[120]/1000+"us p95="+times[227]/1000+"us"
+    } finally { main { activity.finish() } }
+}

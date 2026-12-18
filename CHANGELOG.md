@@ -1,5 +1,12 @@
 # MathBoard Android 版本记录
 
+## 7.17.2 · 839
+
+- 展开左下角画笔圆盘时贴合手势导航屏幕底边，收起按钮和设置面板保留安全间距。
+- S Pen 钢笔和铅笔请求无缓冲输入，前缓冲只画新线段，正常帧提交后清理预览。软件回退保留预测。追加笔画使用单笔撤销及有上限的增量显示列表。
+- SM-X620 独立测试包注入 240 个移动事件，7.17.1 与本版的处理函数中位数分别为 704 和 183 微秒，P95 分别为 1503 和 230 微秒。该测试不包含真实 EMR 采样和屏幕显示延迟。300 笔页面追加笔迹后硬件回放与直接绘制像素一致。
+- 复验时用 -PinkTest 构建 assembleDebug 和 assembleDebugAndroidTest，安装后执行 adb shell am instrument -w -e ink true com.mathboard.nativeapp.debug.inktest.test/com.mathboard.nativeapp.MathSmokeRunner。仅在独立测试包中运行。
+
 ## 7.17.1 · 838
 
 - ML Kit Digital Ink 升级至 19.0.0，适配 recognition 包名。ONNX Runtime Android 升级至 1.24.2。
