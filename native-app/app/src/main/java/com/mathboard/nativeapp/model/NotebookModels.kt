@@ -206,6 +206,18 @@ data class NotebookDesign(
     val imports: List<String> = emptyList()
 )
 
+data class GeoGebraCard(
+    val id: String = UUID.randomUUID().toString(),
+    var x: Float,
+    var y: Float,
+    var width: Float = 440f,
+    var height: Float = 300f,
+    var title: String,
+    var ggbFileName: String,
+    var appMode: String = "graphing",
+    var previewBase64: String = ""
+)
+
 data class NotePage(
     val id: String = UUID.randomUUID().toString(),
     var paperStyle: PaperStyle = PaperStyle.GRID,
@@ -218,7 +230,8 @@ data class NotePage(
     val graphs: MutableList<GraphCard> = mutableListOf(),
     val videos: MutableList<VideoCard> = mutableListOf(),
     val images: MutableList<ImageCard> = mutableListOf(),
-    var artwork: String? = null
+    var artwork: String? = null,
+    val geogebras: MutableList<GeoGebraCard> = mutableListOf()
 )
 
 data class NotebookDoc(
@@ -252,7 +265,7 @@ data class NotebookDoc(
             val first = pages.first()
             if (!first.bookmarked && first.pdfFileName == null && first.strokes.isEmpty() &&
                 first.images.isEmpty() && first.graphs.isEmpty() && first.texts.isEmpty() &&
-                first.videos.isEmpty() && first.formulas.isEmpty() && pages.size > 1) {
+                first.videos.isEmpty() && first.formulas.isEmpty() && first.geogebras.isEmpty() && pages.size > 1) {
                 pages.removeAt(0)
                 activePageIndex = (activePageIndex - 1).coerceAtLeast(0)
             }

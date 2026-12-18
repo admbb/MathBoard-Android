@@ -6,6 +6,7 @@ import android.util.AtomicFile
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
+import com.mathboard.nativeapp.model.GeoGebraCard
 import com.mathboard.nativeapp.model.ImageCard
 import com.mathboard.nativeapp.model.InkStroke
 import com.mathboard.nativeapp.model.NotePage
@@ -210,6 +211,15 @@ internal object NotebookJson {
                     .put("graphs", graphsArr)
                     .put("videos", videosArr)
                     .put("images", imagesArr)
+                    .put("geogebras", JSONArray().apply {
+                        p.geogebras.forEach { card ->
+                            put(JSONObject().put("id", card.id).put("x", card.x.toDouble())
+                                .put("y", card.y.toDouble()).put("width", card.width.toDouble())
+                                .put("height", card.height.toDouble()).put("title", card.title)
+                                .put("ggbFileName", card.ggbFileName).put("appMode", card.appMode)
+                                .put("previewBase64", card.previewBase64))
+                        }
+                    })
             )
         }
         return JSONObject()
@@ -352,6 +362,18 @@ internal object NotebookJson {
                     )
                 )
             }
+            val geogebras = mutableListOf<GeoGebraCard>()
+            val ggbArray = po.optJSONArray("geogebras") ?: JSONArray()
+            for (j in 0 until ggbArray.length()) {
+                val g = ggbArray.getJSONObject(j)
+                geogebras.add(GeoGebraCard(
+                    id = g.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    x = g.optDouble("x", 120.0).toFloat(), y = g.optDouble("y", 160.0).toFloat(),
+                    width = g.optDouble("width", 440.0).toFloat(), height = g.optDouble("height", 300.0).toFloat(),
+                    title = g.optString("title"), ggbFileName = g.optString("ggbFileName"),
+                    appMode = g.optString("appMode", "graphing"), previewBase64 = g.optString("previewBase64")
+                ))
+            }
             val style = runCatching { PaperStyle.valueOf(po.optString("paperStyle", "GRID")) }.getOrDefault(PaperStyle.GRID)
             val pdfName = po.optString("pdfFileName", "").takeIf { it.isNotBlank() && it != "null" }
             pages.add(
@@ -367,7 +389,8 @@ internal object NotebookJson {
                     texts = texts,
                     graphs = graphs,
                     videos = videos,
-                    images = images
+                    images = images,
+                    geogebras = geogebras
                 )
             )
         }

@@ -1675,7 +1675,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         texts = page.texts.map { it.copy() }.toMutableList(),
         graphs = page.graphs.map { it.copy(expressions = it.expressions.toList(), markers = it.markers.toList(), colors = it.colors.toList(), hidden = it.hidden.toSet(), inputs = it.inputs.toList()) }.toMutableList(),
         videos = page.videos.map { it.copy() }.toMutableList(),
-        images = page.images.map { it.copy() }.toMutableList()
+        images = page.images.map { it.copy() }.toMutableList(),
+        geogebras = page.geogebras.map { it.copy() }.toMutableList()
     )
 
     private fun restorePage(page: NotePage, snapshot: NotePage) {
@@ -1685,6 +1686,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.graphs.clear(); page.graphs.addAll(snapshot.graphs)
         page.videos.clear(); page.videos.addAll(snapshot.videos)
         page.images.clear(); page.images.addAll(snapshot.images)
+        page.geogebras.clear(); page.geogebras.addAll(snapshot.geogebras)
     }
 
     private fun pushUndoSnapshot(page: NotePage) {
