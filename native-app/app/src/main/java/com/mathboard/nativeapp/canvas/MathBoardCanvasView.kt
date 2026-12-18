@@ -200,8 +200,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var hoverEraser: Boolean = false
 
     // Undo / Redo snapshots
-    private val undoStack = ArrayDeque<List<InkStroke>>()
-    private val redoStack = ArrayDeque<List<InkStroke>>()
+    private val undoStack = ArrayDeque<NotePage>()
+    private val redoStack = ArrayDeque<NotePage>()
 
     private val hoverRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f }
     private val hoverFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -548,9 +548,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun undo() {
         if (undoStack.isEmpty()) return
         val page = doc.currentPage()
-        redoStack.addLast(cloneStrokes(page.strokes))
-        page.strokes.clear()
-        page.strokes.addAll(undoStack.removeLast())
+        redoStack.addLast(snapshotPage(page))
+        restorePage(page, undoStack.removeLast())
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -558,9 +557,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun redo() {
         if (redoStack.isEmpty()) return
         val page = doc.currentPage()
-        undoStack.addLast(cloneStrokes(page.strokes))
-        page.strokes.clear()
-        page.strokes.addAll(redoStack.removeLast())
+        undoStack.addLast(snapshotPage(page))
+        restorePage(page, redoStack.removeLast())
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -1671,8 +1669,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
         hoverY = sy
     }
 
+    private fun snapshotPage(page: NotePage): NotePage = page.copy(
+        strokes = cloneStrokes(page.strokes).toMutableList(),
+        formulas = page.formulas.map { it.copy() }.toMutableList(),
+        texts = page.texts.map { it.copy() }.toMutableList(),
+        graphs = page.graphs.map { it.copy(expressions = it.expressions.toList(), markers = it.markers.toList(), colors = it.colors.toList(), hidden = it.hidden.toSet(), inputs = it.inputs.toList()) }.toMutableList(),
+        videos = page.videos.map { it.copy() }.toMutableList(),
+        images = page.images.map { it.copy() }.toMutableList()
+    )
+
+    private fun restorePage(page: NotePage, snapshot: NotePage) {
+        page.strokes.clear(); page.strokes.addAll(snapshot.strokes)
+        page.formulas.clear(); page.formulas.addAll(snapshot.formulas)
+        page.texts.clear(); page.texts.addAll(snapshot.texts)
+        page.graphs.clear(); page.graphs.addAll(snapshot.graphs)
+        page.videos.clear(); page.videos.addAll(snapshot.videos)
+        page.images.clear(); page.images.addAll(snapshot.images)
+    }
+
     private fun pushUndoSnapshot(page: NotePage) {
-        undoStack.addLast(cloneStrokes(page.strokes))
+        undoStack.addLast(snapshotPage(page))
         if (undoStack.size > 60) undoStack.removeFirst()
         redoStack.clear()
     }
