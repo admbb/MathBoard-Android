@@ -1,8 +1,11 @@
 package com.mathboard.nativeapp.storage
 
 import com.mathboard.nativeapp.model.NotebookDoc
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
@@ -43,6 +46,54 @@ internal class GgbFileStore(private val directory: File) {
         val bytes = file.readBytes()
         require(digest(bytes) == key) { "GGB 文件校验失败" }
         return bytes
+    }
+
+    /** A missing or undecodable thumbnail is represented by an empty preview. */
+    fun previewBase64(bytes: ByteArray): String {
+        val png = thumbnailBytes(bytes) ?: return ""
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024 && sample < (1 shl 29)) sample *= 2
+        val decoded = BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply {
+            inSampleSize = sample
+        }) ?: return ""
+        val scale = minOf(1f, 512f / maxOf(decoded.width, decoded.height))
+        val preview = if (scale < 1f) Bitmap.createScaledBitmap(decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        return try {
+            val out = ByteArrayOutputStream()
+            check(preview.compress(Bitmap.CompressFormat.PNG, 100, out)) { "缩略图编码失败" }
+            Base64.getEncoder().encodeToString(out.toByteArray())
+        } finally {
+            if (preview !== decoded) preview.recycle()
+            decoded.recycle()
+        }
+    }
+
+    internal fun thumbnailBytes(bytes: ByteArray): ByteArray? {
+        require(bytes.size in 1..MAX_BYTES) { "GGB 文件大小超出限制" }
+        validateZip(bytes)
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory && entry.name == "geogebra_thumbnail.png") {
+                    val out = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val n = zip.read(buffer)
+                        if (n < 0) break
+                        require(out.size() + n <= 8 * 1024 * 1024) { "GGB 缩略图过大" }
+                        out.write(buffer, 0, n)
+                    }
+                    return out.toByteArray()
+                }
+                zip.closeEntry()
+            }
+        }
+        return null
     }
 
     fun pack(doc: NotebookDoc, json: JSONObject): JSONObject {

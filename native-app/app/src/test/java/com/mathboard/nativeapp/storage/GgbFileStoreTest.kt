@@ -21,6 +21,8 @@ class GgbFileStoreTest {
         val source = GgbFileStore(Files.createTempDirectory("ggb-source").toFile())
         val destination = GgbFileStore(Files.createTempDirectory("ggb-dest").toFile())
         val bytes = zip("geogebra.xml")
+        assertNull(source.thumbnailBytes(bytes))
+        assertArrayEquals("test".toByteArray(), source.thumbnailBytes(zip("geogebra_thumbnail.png")))
         val key = source.store(bytes)
         assertEquals(key, source.store(bytes))
         val doc = NotebookDoc()
@@ -32,6 +34,7 @@ class GgbFileStoreTest {
         assertEquals(card, NotebookJson.fromJson(json).currentPage().geogebras.single())
         assertTrue(NotebookJson.fromJson(JSONObject("""{"pages":[{"id":"old"}]}""")).currentPage().geogebras.isEmpty())
         assertTrue(runCatching { source.store(zip("../escape")) }.isFailure)
+        assertTrue(runCatching { source.thumbnailBytes(zip("../escape")) }.isFailure)
         assertTrue(runCatching { destination.restore(JSONObject().put("ggb_blobs", JSONObject().put(key, "YWJj"))) }.isFailure)
     }
 }
