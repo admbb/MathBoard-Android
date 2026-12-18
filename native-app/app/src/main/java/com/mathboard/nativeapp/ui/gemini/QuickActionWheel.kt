@@ -68,11 +68,11 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
         QuickItem("公式", Icons.Rounded.Functions) {
             state.editingFormulaId = null; state.formulaInitialLatex = ""; state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
         },
-        QuickItem("计算绘图", Icons.Rounded.Calculate) { state.graphToEdit = null; state.activeSheet = WorkspaceSheet.RUST_CALC },
-        QuickItem("GeoGebra", Icons.Rounded.ShowChart) { actions.onToggleGeoGebra() },
-        QuickItem("视频笔记", Icons.Rounded.PlayCircleOutline) { state.activeSheet = WorkspaceSheet.VIDEO_INSERT },
-        QuickItem("手写公式", Icons.Rounded.AutoStories) { selectInk { actions.onRunOcr() } },
-        QuickItem("手写文字", Icons.Rounded.TextFields) { selectInk { actions.onConvertHandwritingToText() } },
+        QuickItem("绘图", Icons.Rounded.Calculate) { state.graphToEdit = null; state.activeSheet = WorkspaceSheet.RUST_CALC },
+        QuickItem("几何", Icons.Rounded.ShowChart) { actions.onToggleGeoGebra() },
+        QuickItem("视频", Icons.Rounded.PlayCircleOutline) { state.activeSheet = WorkspaceSheet.VIDEO_INSERT },
+        QuickItem("转式", Icons.Rounded.AutoStories) { selectInk { actions.onRunOcr() } },
+        QuickItem("转字", Icons.Rounded.TextFields) { selectInk { actions.onConvertHandwritingToText() } },
         QuickItem("AI", Icons.Rounded.AutoAwesome) {
             state.aiInitialIncludeCanvas = false
             if (state.aiWindowMode == AiWindowMode.MINIMIZED) state.aiWindowMode = AiWindowMode.DOCKED_RIGHT
@@ -81,7 +81,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
     )
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
-        val height = minOf(420.dp, (maxHeight - 100.dp).coerceAtLeast(1.dp))
+        val height = minOf(360.dp, (maxHeight - 140.dp).coerceAtLeast(1.dp))
         val listMode = WheelLayout.quickNeedsList(height.value)
         val width = minOf(maxWidth, if (showLabels || listMode) 310.dp else 230.dp)
         val radius = height.value / 2f - 22f
@@ -95,8 +95,8 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                             val r = size.height / 2 - 22.dp.toPx()
                             val bounds = Size(r * 2, r * 2)
                             val origin = Offset(size.width - r, size.height / 2 - r)
-                            drawArc(outline, 90f, 180f, false, origin, bounds, style = Stroke(44.dp.toPx(), cap = StrokeCap.Round))
-                            drawArc(background, 90f, 180f, false, origin, bounds, style = Stroke(42.dp.toPx(), cap = StrokeCap.Round))
+                            drawArc(background, 90f, 180f, true, origin, bounds)
+                            drawArc(outline, 90f, 180f, false, origin, bounds, style = Stroke(1.dp.toPx()))
                         }
                         if (listMode) {
                             Column(Modifier.align(Alignment.CenterStart).width((width - 65.dp).coerceAtLeast(1.dp))
@@ -113,27 +113,23 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                                 }
                             }
                         } else items.forEachIndexed { index, item ->
-                            val angle = Math.toRadians(-70.0 + 140.0 * index / (items.size - 1))
-                            val x = width.value - radius * cos(angle).toFloat()
-                            val y = height.value / 2f + radius * sin(angle).toFloat()
-                            val itemWidth = if (showLabels) 112f else 40f
-                            Row(Modifier.offset((x - itemWidth + 20f).dp, (y - 20f).dp)
-                                .width(itemWidth.dp).height(40.dp).clip(RoundedCornerShape(20.dp))
+                            val angle = Math.toRadians(if (index < 5) -62.0 + 31.0 * index else -52.0 + 52.0 * (index - 5))
+                            val itemRadius = if (index < 5) radius - 27f else radius * .47f
+                            val x = width.value - itemRadius * cos(angle).toFloat()
+                            val y = height.value / 2f + itemRadius * sin(angle).toFloat()
+                            Column(Modifier.offset((x - 24f).dp, (y - 24f).dp)
+                                .size(48.dp).clip(RoundedCornerShape(12.dp))
                                 .clickable { finishAction(); item.action() }
-                                .semantics { contentDescription = item.label }, verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End) {
-                                if (showLabels) Text(item.label, fontSize = 12.sp, maxLines = 1,
+                                .semantics { contentDescription = item.label }, horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center) {
+                                Icon(item.icon, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                                if (labels) Text(item.label, fontSize = 11.sp, maxLines = 1,
                                     fontWeight = FontWeight.Medium, color = scheme.onSurface)
-                                Spacer(Modifier.width(4.dp))
-                                Box(Modifier.size(34.dp).border(1.dp, scheme.outlineVariant, CircleShape)
-                                    .background(scheme.surfaceContainerLow, CircleShape), contentAlignment = Alignment.Center) {
-                                    Icon(item.icon, null, Modifier.size(19.dp), tint = scheme.onSurfaceVariant)
-                                }
-                                Spacer(Modifier.width(8.dp))
                             }
                         }
                         IconButton(onClick = {
                             state.quickWheelPinned = !state.quickWheelPinned
+                            if (!state.quickWheelPinned) state.quickWheelExpanded = false
                             prefs.edit().putBoolean("quick_wheel_pinned", state.quickWheelPinned).apply()
                         }, modifier = Modifier.align(Alignment.TopEnd).size(42.dp).systemGestureExclusion()
                             .background(if (state.quickWheelPinned) scheme.primary else scheme.surfaceContainerHigh, CircleShape)) {
@@ -158,8 +154,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                 }
             }
             Surface(modifier = Modifier.align(Alignment.CenterEnd)
-                .offset(x = if (state.quickWheelExpanded) 20.dp else 0.dp)
-                .size(if (state.quickWheelExpanded) 76.dp else 46.dp).systemGestureExclusion()
+                .size(if (state.quickWheelExpanded) 36.dp else 46.dp).systemGestureExclusion()
                 .clip(CircleShape).clickable {
                     if (state.quickWheelExpanded && state.quickWheelPinned) {
                         state.quickWheelPinned = false
@@ -169,7 +164,7 @@ internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: Gem
                     state.quickWheelExpanded = !state.quickWheelExpanded
                 }, shape = CircleShape, color = scheme.surfaceContainerLow, shadowElevation = 4.dp) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(if (state.quickWheelExpanded) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline,
+                    Icon(if (state.quickWheelExpanded) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
                         if (state.quickWheelExpanded) "收起快捷转盘" else "展开快捷转盘", tint = scheme.onSurfaceVariant)
                 }
             }

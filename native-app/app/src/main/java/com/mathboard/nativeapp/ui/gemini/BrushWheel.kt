@@ -57,8 +57,8 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
     val availableWidth = LocalConfiguration.current.screenWidthDp.dp
     val haptic = LocalHapticFeedback.current
     val palette = if (tool == ToolType.HIGHLIGHTER) ToolPresets.markerColors else
-        (state.quickColors + listOf(0xff1c1c1e.toInt(), 0xffd31e24.toInt(), 0xff1455c6.toInt(),
-            0xff116b48.toInt(), 0xff7c3aed.toInt())).distinct().take(6)
+        listOf(0xff111827.toInt(), 0xff1d4ed8.toInt(), 0xffc92a2a.toInt(),
+            0xff1b7f4b.toInt(), 0xff6d28d9.toInt(), 0xffb45309.toInt())
     val currentSize = when (tool) {
         ToolType.ERASER -> state.eraserRadius
         ToolType.HIGHLIGHTER -> state.highlighterWidth
@@ -99,8 +99,8 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     val r = 150.dp.toPx()
                     val bounds = Size(r * 2, r * 2)
                     val origin = Offset(18.dp.toPx() - r, 182.dp.toPx() - r)
-                    drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(38.dp.toPx(), cap = StrokeCap.Round))
-                    drawArc(surface, 270f, 90f, false, origin, bounds, style = Stroke(36.dp.toPx(), cap = StrokeCap.Round))
+                    drawArc(surface, 270f, 90f, true, origin, bounds)
+                    drawArc(outline, 270f, 90f, false, origin, bounds, style = Stroke(1.dp.toPx()))
                 }
                 @Composable fun endpoint(x: Float, y: Float, label: String, action: () -> Unit,
                                           icon: @Composable () -> Unit) {
@@ -110,6 +110,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                 }
                 endpoint(0f, 14f, if (state.wheelPinned) "取消固定圆盘" else "固定圆盘", {
                     state.wheelPinned = !state.wheelPinned
+                    if (!state.wheelPinned) state.wheelExpanded = false
                     prefs.edit().putBoolean("wheel_pinned", state.wheelPinned).apply()
                 }) { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp),
                     if (state.wheelPinned) theme.onPrimary else theme.onSurfaceVariant) }
@@ -122,9 +123,11 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     val x = point.x
                     val y = point.y
                     val selected = if (tool == ToolType.ERASER) state.eraserMode.ordinal == i else palette[i] == state.activeColor
-                    Box(Modifier.offset((x - 14).dp, (y - 14).dp).size(28.dp)
+                    val dotSize = if (selected) 32f else 27f
+                    Box(Modifier.offset((x - dotSize / 2).dp, (y - dotSize / 2).dp).size(dotSize.dp)
                         .clip(CircleShape).background(if (tool == ToolType.ERASER) theme.surfaceContainerHigh else Color(palette[i]))
                         .border(if (selected) 2.dp else 1.dp, if (selected) theme.primary else theme.outlineVariant, CircleShape)
+                        .border(if (selected) 3.dp else 0.dp, if (selected) Color.White else Color.Transparent, CircleShape)
                         .clickable {
                             if (tool == ToolType.ERASER) actions.onChangeEraserMode(EraserMode.entries[i])
                             else actions.onSelectColor(palette[i])
@@ -162,7 +165,7 @@ internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWor
                     },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(if (tool == ToolType.ERASER) Icons.Rounded.AutoFixNormal else Icons.Rounded.Edit,
-                        null, Modifier.size(20.dp), tint = theme.primary)
+                        null, Modifier.size(20.dp), tint = if (tool == ToolType.ERASER) theme.onSurface else Color(state.activeColor))
                     Text("${"%.1f".format(displayed)} px", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     LinearProgressIndicator(
                         progress = { ((currentSize - sizeRange.start) / (sizeRange.endInclusive - sizeRange.start)).coerceIn(0f, 1f) },
