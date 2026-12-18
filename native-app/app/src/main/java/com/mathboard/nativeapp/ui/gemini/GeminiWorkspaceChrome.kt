@@ -452,7 +452,7 @@ fun GeminiWorkspaceOverlay(
             }
 
             val currentSheet = state.activeSheet
-            val sideSheet = wideInsert && currentSheet != null && currentSheet != WorkspaceSheet.PAGE_NAV && currentSheet != WorkspaceSheet.BOOKSHELF && currentSheet != WorkspaceSheet.INSERT_HUB
+            val sideSheet = wideInsert && currentSheet != null && currentSheet != WorkspaceSheet.BOOKSHELF && currentSheet != WorkspaceSheet.INSERT_HUB
             @Composable
             fun sheetContent(sheet: WorkspaceSheet) {
                 when (sheet) {
@@ -1307,7 +1307,7 @@ private fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("页面导览（共 ${doc.pages.size} 页）", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Button(onClick = { actions.onAddPage(); state.activeSheet = null }) {
+            Button(onClick = { actions.onAddPage(); if (!state.insertWide || !state.insertPinned) state.activeSheet = null }) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("新增一页")
@@ -1322,7 +1322,7 @@ private fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
                     modifier = Modifier
                         .width(132.dp)
                         .border(if (isCur) 2.dp else 1.dp, if (isCur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                        .clickable { actions.onJumpToPage(idx); state.activeSheet = null }
+                        .clickable { actions.onJumpToPage(idx); if (!state.insertWide || !state.insertPinned) state.activeSheet = null }
                 ) {
                     Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         PagePreview(page, state.paperTheme, idx)
