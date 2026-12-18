@@ -76,6 +76,7 @@ import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
@@ -92,6 +93,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -438,7 +440,7 @@ fun GeminiWorkspaceOverlay(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                    visible = wideInsert && state.insertOpen && !isAiFullscreen && !state.focusMode,
+                    visible = wideInsert && state.insertOpen && state.activeSheet == null && !isAiFullscreen && !state.focusMode,
                     enter = slideInHorizontally { it } + fadeIn(),
                     exit = slideOutHorizontally { it } + fadeOut(),
                     modifier = Modifier.align(Alignment.CenterEnd).statusBarsPadding().navigationBarsPadding()
@@ -449,46 +451,65 @@ fun GeminiWorkspaceOverlay(
                 onDispose { state.insertBounds = null }
             }
 
-            // 5. All Material 3 ModalBottomSheets (Unified Android Gemini Interaction)
             val currentSheet = state.activeSheet
-            if (currentSheet == WorkspaceSheet.RUST_CALC && !isAiFullscreen) {
-                androidx.compose.ui.window.Dialog(
-                    onDismissRequest = { state.activeSheet = null },
-                    properties = androidx.compose.ui.window.DialogProperties(
-                        usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-                ) {
-                    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
-                        RustCalcSheet(state, actions)
-                    }
+            val sideSheet = wideInsert && currentSheet != null && currentSheet != WorkspaceSheet.PAGE_NAV && currentSheet != WorkspaceSheet.BOOKSHELF && currentSheet != WorkspaceSheet.INSERT_HUB
+            @Composable
+            fun sheetContent(sheet: WorkspaceSheet) {
+                when (sheet) {
+                    WorkspaceSheet.NOTEBOOK -> NotebookSettings(state, actions)
+                    WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions, false)
+                    WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
+                    WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
+                    WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions)
+                    WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
+                    WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)
+                    WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)
+                    WorkspaceSheet.MORE_HUB -> MoreHubSheet(state, actions)
+                    WorkspaceSheet.RENAME_DOC -> RenameDocSheet(state, actions)
+                    WorkspaceSheet.LAN_SYNC -> LanSyncSheet(state, lanSyncClient, actions)
+                    WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, orcaLanClient, actions)
+                    WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
+                    WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
                 }
-            } else if (currentSheet != null && !isAiFullscreen) {
-                ModalBottomSheet(
-                    onDismissRequest = { state.activeSheet = null },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            }
+            if (sideSheet && !isAiFullscreen && !state.focusMode && currentSheet != null) {
+                Surface(
+                    modifier = Modifier.align(Alignment.CenterEnd).statusBarsPadding().navigationBarsPadding()
+                        .imePadding().padding(top = 64.dp, bottom = 10.dp, end = 10.dp)
+                        .fillMaxHeight().width(if (currentSheet == WorkspaceSheet.RUST_CALC) 520.dp else 420.dp)
+                        .onGloballyPositioned { state.sideSheetBounds = it.boundsInRoot() },
+                    shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp
                 ) {
-                    Box(modifier = Modifier.imePadding()) {
-                        when (currentSheet) {
-                            WorkspaceSheet.NOTEBOOK -> NotebookSettings(state, actions)
-                            WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions, false)
-                            WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
-                            WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
-                            WorkspaceSheet.RUST_CALC -> Unit
-                            WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
-                            WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)
-                            WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)
-                            WorkspaceSheet.MORE_HUB -> MoreHubSheet(state, actions)
-                            WorkspaceSheet.RENAME_DOC -> RenameDocSheet(state, actions)
-                            WorkspaceSheet.LAN_SYNC -> LanSyncSheet(state, lanSyncClient, actions)
-                            WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, orcaLanClient, actions)
-                            WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
-                            WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
+                    Column {
+                        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (state.insertOpen) TextButton(onClick = { state.activeSheet = null }) { Text("‹  返回插入") }
+                            Spacer(Modifier.weight(1f))
+                            IconToggleButton(checked = state.insertPinned, onCheckedChange = { state.insertPinned = it }) {
+                                Icon(Icons.Rounded.PushPin, contentDescription = if (state.insertPinned) "取消钉住" else "钉住",
+                                    tint = if (state.insertPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { state.activeSheet = null }) { Icon(Icons.Rounded.Close, "关闭") }
+                        }
+                        val simple = currentSheet in listOf(WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC, WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT, WorkspaceSheet.OCR_RESULT)
+                        Box(Modifier.weight(1f).then(if (simple) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+                            sheetContent(currentSheet)
                         }
                     }
                 }
+            } else if (currentSheet == WorkspaceSheet.RUST_CALC && !isAiFullscreen) {
+                androidx.compose.ui.window.Dialog(onDismissRequest = { state.activeSheet = null },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+                    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.Center) { sheetContent(currentSheet) }
+                }
+            } else if (currentSheet != null && !isAiFullscreen) {
+                ModalBottomSheet(onDismissRequest = { state.activeSheet = null },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+                    Box(Modifier.imePadding()) { sheetContent(currentSheet) }
+                }
             }
-
+            androidx.compose.runtime.DisposableEffect(sideSheet) { onDispose { state.sideSheetBounds = null } }
             // 6. Android Gemini Orca AI Window Host (Default Right-Docked + Samsung Pop-up Floating / Resizable / Minimizable / Fullscreen)
             if (state.showGeminiAi) {
                 GeminiWindowHost(
@@ -1355,6 +1376,22 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             }
         }
         Text("导出、同步与偏好", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (state.insertWide) {
+            @Composable fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, click: () -> Unit) {
+                TextButton(onClick = click, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
+                    Text(label, Modifier.weight(1f))
+                }
+            }
+            action("导出批注 PDF", Icons.Rounded.PictureAsPdf) { state.activeSheet = null; actions.onExportPdf() }
+            action("导出当前页 PNG", Icons.Rounded.Image) { state.activeSheet = null; actions.onExportPng() }
+            action("专注全屏书写", Icons.Rounded.Fullscreen) { state.activeSheet = null; actions.onToggleFocusMode() }
+            action("备份 .mathnote", Icons.Rounded.Save) { state.activeSheet = null; actions.onExportMathNote() }
+            action("恢复 .mathnote", Icons.Rounded.UploadFile) { state.activeSheet = null; actions.onImportMathNote() }
+            action("多设备同步", Icons.Rounded.CloudSync) { state.activeSheet = WorkspaceSheet.LAN_SYNC }
+            action("编辑笔记本信息", Icons.Rounded.Description) { state.activeSheet = WorkspaceSheet.RENAME_DOC }
+            action("在线 AI 与 Orca", Icons.Rounded.Settings) { state.activeSheet = WorkspaceSheet.SETTINGS }
+        } else {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GeminiActionCard(Icons.Rounded.PictureAsPdf, "导出批注 PDF", "矢量高清讲义", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onExportPdf()
@@ -1384,6 +1421,8 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             GeminiActionCard(Icons.Rounded.Settings, "在线 AI 与 Orca", "模型、密钥、工作区", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.SETTINGS
             }
+        }
+
         }
         Row(
             modifier = Modifier

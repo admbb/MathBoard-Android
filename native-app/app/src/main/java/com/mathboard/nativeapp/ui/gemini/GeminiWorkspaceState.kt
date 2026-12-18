@@ -47,6 +47,7 @@ class GeminiWorkspaceState {
     var insertPinned by mutableStateOf(false)
     var insertWide by mutableStateOf(false)
     var insertBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var sideSheetBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var topLeftBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var topRightBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var design by mutableStateOf(com.mathboard.nativeapp.model.NotebookDesign())
