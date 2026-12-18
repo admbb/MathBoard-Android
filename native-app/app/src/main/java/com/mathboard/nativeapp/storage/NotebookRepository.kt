@@ -33,6 +33,7 @@ class NotebookRepository(private val context: Context) {
     val artwork = NotebookArtwork(context)
     private val dir: File = File(context.filesDir, "mathboard_notebooks").apply { mkdirs() }
     private val pdfDir: File = File(context.filesDir, "mathboard_pdfs").apply { mkdirs() }
+    internal val ggbStore = GgbFileStore(File(context.filesDir, "mathboard_ggb"))
 
     fun getPdfFile(name: String): File = File(pdfDir, name)
 
@@ -87,16 +88,17 @@ class NotebookRepository(private val context: Context) {
         File(dir, "$docId.json").delete()
     }
 
-    fun serializeDocToJsonString(doc: NotebookDoc): String = artwork.pack(doc, NotebookJson.toJson(doc)).toString()
+    fun serializeDocToJsonString(doc: NotebookDoc): String =
+        ggbStore.pack(doc, artwork.pack(doc, NotebookJson.toJson(doc))).toString()
 
     fun importDocFromJsonString(jsonText: String): NotebookDoc {
-        val imported = NotebookJson.fromJson(JSONObject(jsonText).also(artwork::restore))
+        val imported = NotebookJson.fromJson(JSONObject(jsonText).also { artwork.restore(it); ggbStore.restore(it) })
         save(imported)
         return imported
     }
 
     fun exportMathNoteToUri(doc: NotebookDoc, uri: Uri) {
-        val payload = artwork.pack(doc, NotebookJson.toJson(doc)).toString()
+        val payload = serializeDocToJsonString(doc)
         context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(payload.toByteArray(Charsets.UTF_8))
             out.flush()
@@ -107,7 +109,7 @@ class NotebookRepository(private val context: Context) {
         val text = context.contentResolver.openInputStream(uri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
         } ?: throw IllegalStateException("无法读取 .mathnote 文件")
-        val imported = NotebookJson.fromJson(JSONObject(text).also(artwork::restore))
+        val imported = NotebookJson.fromJson(JSONObject(text).also { artwork.restore(it); ggbStore.restore(it) })
         val cloned = imported.copy(id = UUID.randomUUID().toString())
         save(cloned)
         return cloned
