@@ -531,7 +531,7 @@ fun GeminiWorkspaceOverlay(
                             GeminiPinButton(state.insertPinned, { state.insertPinned = it })
                             IconButton(onClick = { state.activeSheet = null }) { Icon(Icons.Rounded.Close, "关闭") }
                         }
-                        val simple = currentSheet in listOf(WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC, WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT, WorkspaceSheet.OCR_RESULT)
+                        val simple = currentSheet in listOf(WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC, WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT)
                         Box(Modifier.weight(1f).then(if (simple) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
                             sheetContent(currentSheet)
                         }
