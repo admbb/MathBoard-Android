@@ -150,18 +150,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val sampler = StylusSampler()
     private var stylusPen = false
     private var eraserChanged = false
-    internal var inkRenderer: InkRendererAdapter? = null
-        set(value) {
-            if (field !== value) endPreview()
-            field = value
-        }
     internal var jetpackInk: JetpackInkLayer? = null
         set(value) {
             if (field !== value) endPreview()
             field = value
         }
     private var nativeWet = false
-    private var frontVisible = false
     private var predicting = false
     private fun recordPrediction(event: MotionEvent) {
         if (!predicting) return
@@ -174,22 +168,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     }
     private fun endPreview() {
-        if (nativeWet) jetpackInk?.cancel() else if (frontVisible) inkRenderer?.clear()
+        if (nativeWet) jetpackInk?.cancel()
         nativeWet = false
-        frontVisible = false
     }
 
     private fun strokeNeedsPrediction(tool: ToolType) = tool.isHandwriting &&
         !(tool == ToolType.HIGHLIGHTER && highlighterStraight)
 
-    private fun preview(event: MotionEvent) {
-        val stroke = activeStroke ?: return
-        if (readOnlyReferenceMode || event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS ||
-            (stroke.tool != ToolType.PEN && stroke.tool != ToolType.PENCIL)) return
-        val rendered = inkRenderer?.update(this, stroke, offsetX, offsetY, zoom, pageBoundary != null) == true
-        if (!rendered) endPreview()
-        frontVisible = rendered
-    }
     internal var roomSample: ((InkStroke,Boolean)->Unit)? = null
     internal var remoteInk: com.mathboard.nativeapp.collab.RemoteInk? = null
     private var activeStroke: InkStroke? = null
@@ -1050,10 +1035,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             invalidate()
             return true
         }
-        if (action == MotionEvent.ACTION_UP && frontVisible && !nativeWet) {
-            inkRenderer?.finish(this)
-            frontVisible = false
-        } else if (action != MotionEvent.ACTION_MOVE && !(nativeWet && action == MotionEvent.ACTION_UP)) endPreview()
+        if (action != MotionEvent.ACTION_MOVE && !(nativeWet && action == MotionEvent.ACTION_UP)) endPreview()
         // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
         if (action == MotionEvent.ACTION_DOWN) {
             predicting = false
@@ -1260,8 +1242,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 predictedPoint = null
                 nativeWet = !readOnlyReferenceMode && strokeNeedsPrediction(effectiveTool) &&
                     jetpackInk?.start(this, event, activeStroke!!, offsetX, offsetY, zoom, pageBoundary != null) == true
-                if (nativeWet) frontVisible = true else preview(event)
-                predicting = (nativeWet || !frontVisible) && strokeNeedsPrediction(effectiveTool)
+                predicting = strokeNeedsPrediction(effectiveTool)
                 recordPrediction(event)
                 invalidate()
                 return true
@@ -1279,9 +1260,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 val stroke = activeStroke ?: return true
                 if (activeStrokeSnapped || strokeEndedAtEdge) return true
-                val before = stroke.points.size
                 recordSamples(stroke, event)
-                if (!nativeWet && frontVisible && !strokeEndedAtEdge && stroke.points.size == before) return true
                 roomSample?.invoke(stroke,false)
                 if (strokeEndedAtEdge || stroke.tool.isGeometry ||
                     (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)) {
@@ -1311,12 +1290,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         }
                     } finally { predicted?.recycle() }
                     endPreview()
-                }
-                preview(event)
-                if (frontVisible) {
-                    // No predicted points in the persistent layer, and no full View redraw per sample.
-                    onAudienceFrame?.invoke()
-                    return true
                 }
                 val predEvent = if (predicting) runCatching { predictor?.predict() }.getOrNull() else null
                 if (predEvent != null) {
@@ -1361,7 +1334,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         else {
                             jetpackInk?.finish(this, event, stroke)
                             nativeWet = false
-                            frontVisible = false
                         }
                     } else if (!wasSnapped && stylusPen) {
                         if (autoStraightenLine && !strokeEndedAtEdge) sampler.straighten(stroke.points, zoom)
@@ -2091,7 +2063,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
         staticPage.draw(canvas, page, doc, pdfBgBitmap, renderStatic, deferred)
         drawOpenBadges(canvas, viewPage())
-        if (!frontVisible || !canvas.isHardwareAccelerated) activeStroke?.let {
+        if (!nativeWet || !canvas.isHardwareAccelerated) activeStroke?.let {
             val saved = canvas.save()
             if (pageBoundary != null) canvas.clipRect(pageRect)
             drawSingleStroke(canvas, it, predictedPoint)

@@ -22,10 +22,11 @@ internal class JetpackInkLayer(private val host: FrameLayout) {
     private data class Pending(val view: MathBoardCanvasView, val ink: InkStroke, val signature: Int)
     private val pending = linkedMapOf<InProgressStrokeId, Pending>()
     private val timeout = Runnable {
-        if (pending.isNotEmpty()) fail(IllegalStateException("Ink handoff timed out"))
+        if (active == null && pending.isNotEmpty()) fail(IllegalStateException("Ink handoff timed out"))
     }
 
     init {
+        wet.textureBitmapStore = JetpackInkTextureStore
         wet.isClickable = false
         wet.isFocusable = false
         wet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -94,7 +95,7 @@ internal class JetpackInkLayer(private val host: FrameLayout) {
         guarded {
             pending[id] = Pending(view, ink, ink.hashCode())
             wet.removeCallbacks(timeout)
-            wet.postDelayed(timeout, 1500L)
+            wet.postDelayed(timeout, 3000L)
             wet.finishStroke(event, pointer, id)
         }
     }
@@ -106,6 +107,7 @@ internal class JetpackInkLayer(private val host: FrameLayout) {
         val id = active ?: return
         active = null
         guarded { wet.cancelStroke(id, event) }
+        if (pending.isNotEmpty()) { wet.removeCallbacks(timeout); wet.postDelayed(timeout, 3000L) }
     }
 
     private inline fun guarded(action: () -> Unit): Boolean {

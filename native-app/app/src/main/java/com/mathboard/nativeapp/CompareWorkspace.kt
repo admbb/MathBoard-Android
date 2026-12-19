@@ -30,7 +30,6 @@ internal fun MainActivity.performToggleCompare() {
         canvasView.panePage = null
         canvasView.readOnlyReferenceMode = false
         canvasView.jetpackInk = jetpackInk
-        canvasView.inkRenderer = frontInk
         canvasView.setOnTouchListener(null)
         pruneUnusedGgb()
         rootFrame.addView(canvasView,0,FrameLayout.LayoutParams(-1,-1))
@@ -99,11 +98,9 @@ internal fun MainActivity.focusPane(i:Int) {
         uiState.activeToolSettingsTarget = null
     }
     paneBoard(1-i).jetpackInk = null
-    paneBoard(1-i).inkRenderer = null
     paneBoard(1-i).listener = null
     canvasView = paneBoard(i)
     canvasView.jetpackInk = if (pane(i).readOnly) null else jetpackInk
-    canvasView.inkRenderer = if (pane(i).readOnly) null else frontInk
     canvasView.listener = this
     currentDoc = pane(i).doc
     currentDoc.activePageIndex = pane(i).pageIndex
