@@ -11,6 +11,7 @@ import android.util.Base64
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.mathboard.nativeapp.model.VideoCard
+import com.mathboard.nativeapp.model.snapshot
 import com.mathboard.nativeapp.network.VideoCoverResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,10 +41,13 @@ internal fun MainActivity.importPdfFromUri(uri: Uri) {
 }
 
 internal fun MainActivity.exportPdfToUri(uri: Uri) {
+    val exportDoc=currentDoc.snapshot()
+    val maskAnswers=keepPdfTapes
+    keepPdfTapes=true
     Toast.makeText(this, "正在导出批注 PDF…", Toast.LENGTH_SHORT).show()
     lifecycleScope.launch(Dispatchers.IO) {
         try {
-            pdfEngine.exportNotebookToPdf(currentDoc, uri)
+            pdfEngine.exportNotebookToPdf(exportDoc, uri, maskAnswers)
             withContext(Dispatchers.Main) { Toast.makeText(this@exportPdfToUri, "已导出批注 PDF", Toast.LENGTH_SHORT).show() }
         } catch (e: Throwable) {
             withContext(Dispatchers.Main) { Toast.makeText(this@exportPdfToUri, "导出失败：${e.message}", Toast.LENGTH_LONG).show() }

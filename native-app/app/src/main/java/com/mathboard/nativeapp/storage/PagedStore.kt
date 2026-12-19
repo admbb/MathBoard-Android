@@ -13,8 +13,8 @@ import org.json.JSONObject
 
 private val format = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 private val digestPattern = Regex("[0-9a-f]{64}")
-private fun digest(data:ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).toHexString()
-private fun File.publish(bytes:ByteArray) {
+internal fun digest(data:ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).toHexString()
+internal fun File.publish(bytes:ByteArray) {
     val parent = requireNotNull(parentFile)
     parent.mkdirs()
     val tmp = File.createTempFile("save-", ".tmp", parent)
@@ -26,7 +26,7 @@ private fun File.publish(bytes:ByteArray) {
 
 // Link the previous immutable manifest without a second payload write or fsync.
 // Filesystems without link support retain the atomic copy path.
-private fun File.checkpoint(target:File) {
+internal fun File.checkpoint(target:File) {
     val tmp = File(parentFile,".checkpoint-"+java.util.UUID.randomUUID())
     try {
         Files.createLink(tmp.toPath(),toPath())
@@ -90,7 +90,7 @@ internal class MediaBlobStore(private val root:File) {
 }
 
 @Serializable
-private data class Manifest(val header:NotebookDoc, val versions:Map<String,String>,val schema:Int = 2)
+internal data class Manifest(val header:NotebookDoc, val versions:Map<String,String>,val schema:Int = 2)
 
 /** Publish immutable page revisions before atomically moving the single commit point. */
 internal class PagedStore(private val dir:File, private val media:MediaBlobStore) {
@@ -115,6 +115,12 @@ internal class PagedStore(private val dir:File, private val media:MediaBlobStore
         val meta = File(root,if(previous) "previous.json" else "meta.json")
         if (!meta.exists() && !previous) return NotebookJson.fromJson(JSONObject(File(dir,id+".json").readText()))
         return read(root, manifest(meta))
+    }
+
+    internal fun version(id:String,bytes:ByteArray):NotebookDoc {
+        val data = format.decodeFromString<Manifest>(bytes.decodeToString())
+        require(data.schema==2 && data.header.id==id && data.versions.isNotEmpty())
+        return read(book(id),data)
     }
 
     fun recoverCopy(id: String): NotebookDoc? {
@@ -167,7 +173,11 @@ internal class PagedStore(private val dir:File, private val media:MediaBlobStore
         require(versions.isNotEmpty())
         val next = Manifest(doc.copy(pages=mutableListOf()),versions)
         if (migrating) check(read(root,next) == doc) { "迁移验证失败，已保留原文件" }
-        if (old != null) meta.checkpoint(File(root,"previous.json"))
+        val history = VersionHistoryStore(root)
+        if (old != null) {
+            if (old != next) history.record(incoming=versions.values.toSet())
+            meta.checkpoint(File(root,"previous.json"))
+        }
         meta.publish(format.encodeToString(next).encodeToByteArray())
         val stale = if (old != null && old == committed) candidates else null
         candidates = old?.versions?.values?.toSet()?.minus(versions.values.toSet())
@@ -180,7 +190,7 @@ internal class PagedStore(private val dir:File, private val media:MediaBlobStore
             val obsolete = stale?.map { revision(root,it) } ?: File(root,"pages").listFiles()?.toList().orEmpty()
             obsolete.forEach {
                 if (it.extension=="json" && it.nameWithoutExtension.matches(digestPattern) &&
-                    it.nameWithoutExtension !in keep) it.delete()
+                    it.nameWithoutExtension !in keep && !history.references(it.nameWithoutExtension)) it.delete()
             }
         }
     }

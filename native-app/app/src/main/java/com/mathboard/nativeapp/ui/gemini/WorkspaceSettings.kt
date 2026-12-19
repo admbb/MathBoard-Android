@@ -80,6 +80,7 @@ internal fun SettingsSheet(
         verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)
     ) {
         AppUpdateCard()
+        DavCard(actions)
         GeminiSectionTitle("显示与书写偏好")
         GeminiSwitchRow("Pencil 模式（S Pen 专用书写）", state.stylusOnly, actions::onToggleStylusOnly,
             "开启后 S Pen 书写，手指滑动平移画布不误画")

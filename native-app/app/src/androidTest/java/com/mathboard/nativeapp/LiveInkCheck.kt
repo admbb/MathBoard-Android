@@ -70,6 +70,7 @@ internal fun Instrumentation.checkLiveInk(): String {
                 }
             } finally { image.recycle() }
         }
+        checkTeachingExports(activity)
         checkInkV2()
         checkStaticPage()
         main { send(0,MotionEvent.ACTION_DOWN) }
@@ -118,7 +119,43 @@ internal fun Instrumentation.checkLiveInk(): String {
     } finally { main { activity.finish() } }
 }
 
+private fun checkTeachingExports(activity:MainActivity) {
+    val page=NotePage()
+    page.tapes.add(TapeMask(x=120f,y=100f,width=400f,height=180f,revealed=true))
+    val doc=NotebookDoc(pages=mutableListOf(page))
+    val file=File.createTempFile("tape",".pdf",activity.cacheDir)
+    try {
+        for(mask in listOf(true,false)) {
+            activity.pdfEngine.exportNotebookToPdf(doc,android.net.Uri.fromFile(file),mask)
+            val fd=android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            android.graphics.pdf.PdfRenderer(fd).use { renderer ->
+                renderer.openPage(0).use { p->
+                    val bitmap=Bitmap.createBitmap(1240,1754,Bitmap.Config.ARGB_8888)
+                    p.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val color=bitmap.getPixel(213,143)
+                    bitmap.recycle()
+                    check((android.graphics.Color.blue(color)-android.graphics.Color.red(color)>60)==mask)
+                }
+            }
+        }
+        check(page.tapes.single().revealed)
+    } finally { file.delete() }
+}
+
 private fun checkInkV2() {
+    val sample=Bitmap.createBitmap(512,960,Bitmap.Config.ARGB_8888)
+    sample.eraseColor(android.graphics.Color.WHITE)
+    val canvas=android.graphics.Canvas(sample)
+    canvas.drawRect(245f,0f,265f,960f,android.graphics.Paint().apply { color=android.graphics.Color.BLACK })
+    repeat(20) { i->
+        val y=24f+46*i
+        val marker=InkStroke(tool=ToolType.HIGHLIGHTER,color=android.graphics.Color.YELLOW,width=20f,alpha=150,
+            points=MutableList(221) { StrokePoint(36f+it*2,y,.6f) })
+        check(JetpackInkMeshCache.draw(canvas,marker))
+        check(sample.getPixel(252,y.toInt())==android.graphics.Color.BLACK)
+        check(sample.getPixel(120,y.toInt())!=android.graphics.Color.WHITE)
+    }
+    sample.recycle()
     val pen = InkStroke(tool=ToolType.PEN, color=-16777216, width=5f, nibStyle=PenNibStyle.BALLPOINT,
         points=MutableList(201) { StrokePoint(it.toFloat(), 100f, .7f, .25f) })
     for (grade in PencilGrade.entries) {

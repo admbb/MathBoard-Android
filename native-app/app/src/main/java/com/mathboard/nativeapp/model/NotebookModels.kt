@@ -272,6 +272,14 @@ data class GeoGebraCard(
 ) : BoardElement
 
 @kotlinx.serialization.Serializable
+data class TapeMask(
+    val id:String = UUID.randomUUID().toString(),
+    val x:Float, val y:Float, val width:Float, val height:Float,
+    val color:Int=0xff6366f1.toInt(), val striped:Boolean=true, val label:String="",
+    val revealed:Boolean=false, val isDeleted:Boolean=false
+)
+
+@kotlinx.serialization.Serializable
 data class NotePage(
     override val id: String = UUID.randomUUID().toString(),
     var paperStyle: PaperStyle = PaperStyle.GRID,
@@ -286,6 +294,7 @@ data class NotePage(
     val images: MutableList<ImageCard> = mutableListOf(),
     var artwork: String? = null,
     val geogebras: MutableList<GeoGebraCard> = mutableListOf(),
+    val tapes: MutableList<TapeMask> = mutableListOf(),
     override var version: Long = 0,
     override var versionNonce: Int = 0,
     override var isDeleted: Boolean = false

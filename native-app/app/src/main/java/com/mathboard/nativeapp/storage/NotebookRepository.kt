@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp.storage
 
 import android.content.Context
+import com.mathboard.nativeapp.model.TapeMask
 import android.net.Uri
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.FormulaCard
@@ -34,6 +35,8 @@ class NotebookRepository(private val context: Context) {
     private val pdfDir: File = File(context.filesDir, "mathboard_pdfs").apply { mkdirs() }
     internal val ggbStore = GgbFileStore(File(context.filesDir, "mathboard_ggb"))
 
+    internal val backups by lazy { WebDavBackupManager(context.applicationContext,this) }
+    internal fun version(id:String,bytes:ByteArray) = paged.version(id,bytes)
     fun getPdfFile(name: String): File = File(pdfDir, name)
 
     private val media = MediaBlobStore(File(context.filesDir,"mathboard_blobs"))
@@ -72,11 +75,13 @@ class NotebookRepository(private val context: Context) {
     @Synchronized fun save(doc:NotebookDoc) {
         paged.save(doc)
         index.updated(doc)
+        backups.changed(doc.id)
     }
 
     @Synchronized internal fun saveFrozen(doc:NotebookDoc) {
         paged.save(doc,true)
         index.updated(doc)
+        backups.changed(doc.id)
     }
 
     @Synchronized
@@ -245,6 +250,7 @@ internal object NotebookJson {
                     .put("graphs", graphsArr)
                     .put("videos", videosArr)
                     .put("images", imagesArr)
+                    .put("tapes", JSONArray(kotlinx.serialization.json.Json.encodeToString(p.tapes)))
                     .put("geogebras", JSONArray().apply {
                         p.geogebras.forEach { card ->
                             put(JSONObject().put("id", card.id).put("x", card.x.toDouble())
@@ -429,6 +435,7 @@ internal object NotebookJson {
                     graphs = graphs,
                     videos = videos,
                     images = images,
+                    tapes = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<MutableList<TapeMask>>(po.optJSONArray("tapes")?.toString() ?: "[]"),
                     geogebras = geogebras
                 )
             )

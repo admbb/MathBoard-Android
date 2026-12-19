@@ -1,5 +1,8 @@
 package com.mathboard.nativeapp.ui.gemini
 
+import androidx.compose.runtime.*
+import androidx.compose.material3.TextButton
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +59,26 @@ internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 state.activeSheet = WorkspaceSheet.NOTEBOOK
             }
         }
+        HistoryButton(actions)
+        val host=actions as? com.mathboard.nativeapp.MainActivity
+        var pdfOptions by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        if(host!=null) {
+            if(host.currentDoc.pages.any { it.tapes.isNotEmpty() }) {
+                GeminiSectionCard {
+                    GeminiSectionTitle("本页答案胶带")
+                    Row {
+                        TextButton(onClick={host.canvasView.tape.all(false)}) {Text("全部盖上")}
+                        TextButton(onClick={host.canvasView.tape.all(true)}) {Text("全部揭开")}
+                        TextButton(onClick={host.canvasView.tape.all(null)}) {Text("清除本页",color=MaterialTheme.colorScheme.error)}
+                    }
+                }
+            }
+            if(pdfOptions) TapePdfChoice(host) { pdfOptions=false }
+        }
+        fun exportPdf() {
+            if(host?.currentDoc?.pages?.any { it.tapes.isNotEmpty() }==true) pdfOptions=true
+            else {state.activeSheet=null;actions.onExportPdf()}
+        }
         Text("导出、同步与偏好", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         if (state.insertWide) {
             @Composable fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, click: () -> Unit) {
@@ -69,7 +92,7 @@ internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 }
             }
             if (state.canvasMode == CanvasMode.A4_PAGED) action("A4 笔记本设置", Icons.Rounded.AutoStories) { state.activeSheet = WorkspaceSheet.NOTEBOOK }
-            action("导出批注 PDF", Icons.Rounded.PictureAsPdf) { state.activeSheet = null; actions.onExportPdf() }
+            action("导出批注 PDF", Icons.Rounded.PictureAsPdf) { exportPdf() }
             action("导出当前页 PNG", Icons.Rounded.Image) { state.activeSheet = null; actions.onExportPng() }
             action("专注全屏书写", Icons.Rounded.Fullscreen) { state.activeSheet = null; actions.onToggleFocusMode() }
             action("备份 .mathnote", Icons.Rounded.Save) { state.activeSheet = null; actions.onExportMathNote() }
@@ -80,7 +103,7 @@ internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
         } else {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GeminiActionCard(Icons.Rounded.PictureAsPdf, "导出批注 PDF", "矢量高清讲义", Modifier.weight(1f)) {
-                state.activeSheet = null; actions.onExportPdf()
+                exportPdf()
             }
             GeminiActionCard(Icons.Rounded.Image, "导出当前页 PNG", "高分图片保存", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onExportPng()

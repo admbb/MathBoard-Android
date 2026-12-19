@@ -496,6 +496,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         jetpackInk?.release()
         jetpackInk = null
         if (!flushWrites()) android.util.Log.w("NotebookWrites", "Save still pending after 3 seconds")
+        repository.backups.background()
         uiState.desk.stop()
         super.onStop()
     }
@@ -653,6 +654,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     override fun onOpenExternalUrl(url: String) = openExternalUrl(url)
 
     override fun onImportPdf() { if (splitRow != null) toggleCompare(); importPdfLauncher.launch(arrayOf("application/pdf")) }
+    internal var keepPdfTapes = true
     override fun onExportPdf() { exportPdfLauncher.launch("${currentDoc.title}.pdf") }
     override fun onExportPng() { exportPngLauncher.launch("${currentDoc.title}-P${currentDoc.activePageIndex + 1}.png") }
     override fun onExportMathNote() { exportMathNoteLauncher.launch("${currentDoc.title}.mathnote") }

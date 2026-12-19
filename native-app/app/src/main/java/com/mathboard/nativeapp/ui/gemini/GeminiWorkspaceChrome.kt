@@ -313,6 +313,7 @@ fun GeminiWorkspaceOverlay(
                     }
                 }
             }
+            (actions as? com.mathboard.nativeapp.MainActivity)?.let { TapeControls(it) }
             if (comparison != null) CompareDivider(state.desk)
             // 1. Top Floating Gemini Chrome Bar (stays visible while Orca AI is Right-Docked / Floating / Minimized!)
             AnimatedVisibility(
@@ -430,6 +431,10 @@ fun GeminiWorkspaceOverlay(
                             ) {
                                 Text("转公式", fontSize = 12.5.sp)
                             }
+                        }
+                        if(!locked) TextButton(onClick={ (actions as? com.mathboard.nativeapp.MainActivity)?.canvasView?.maskSelection() }) { Text("加胶带遮罩") }
+                        LibraryEntry(state,actions,true) { launch ->
+                            TextButton(onClick=launch) { Text("存为我的元件") }
                         }
                         IconButton(onClick = { actions.onDuplicateSelection() }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = "复制", modifier = Modifier.size(18.dp))

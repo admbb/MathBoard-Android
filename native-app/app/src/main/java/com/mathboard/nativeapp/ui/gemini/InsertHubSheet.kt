@@ -55,6 +55,14 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                 }
             }
             section("常用快捷")
+            entry(Icons.Rounded.Brush,"答案胶带","拖画遮盖 · 轻触揭开 · 长按管理") {
+                val board=(actions as? com.mathboard.nativeapp.MainActivity)?.canvasView
+                if(board!=null && !board.readOnlyReferenceMode) {
+                    board.clearSelection()
+                    board.tape.drawing.value=true
+                    state.insertOpen=false;state.activeSheet=null
+                }
+            }
             entry(Icons.Rounded.ContentCopy, "剪贴板粘贴") { closeIfNeeded(); actions.onSmartClipboardPaste() }
             entry(Icons.Rounded.Image, "插入图片") { closeIfNeeded(); actions.onPickGalleryImage() }
             entry(Icons.Rounded.TextFields, "文本注释") {
@@ -62,6 +70,9 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                 closeIfNeeded(); actions.onSelectTool(ToolType.TEXT)
             }
             section("数学与科学")
+            LibraryEntry(state,actions,false) { launch ->
+                entry(Icons.Rounded.Brush,"Excalidraw 元件库") { launch() }
+            }
             entry(Icons.Rounded.Functions, "LaTeX 公式") {
                 state.editingFormulaId = null; state.formulaInitialLatex = ""; route(WorkspaceSheet.FORMULA_EDITOR)
             }

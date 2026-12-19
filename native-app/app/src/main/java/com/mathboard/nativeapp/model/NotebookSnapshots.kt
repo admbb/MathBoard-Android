@@ -10,6 +10,7 @@ internal fun snapshotPage(page: NotePage): NotePage = page.copy(
     graphs = page.graphs.map { it.copy(expressions = it.expressions.toList(), markers = it.markers.toList(), colors = it.colors.toList(), hidden = it.hidden.toSet(), inputs = it.inputs.toList()) }.toMutableList(),
     videos = page.videos.map { it.copy() }.toMutableList(),
     images = page.images.map { it.copy() }.toMutableList(),
+    tapes = page.tapes.toMutableList(),
     geogebras = page.geogebras.map { it.copy() }.toMutableList()
 )
 
@@ -20,5 +21,6 @@ internal fun restorePage(page: NotePage, snapshot: NotePage) {
     page.graphs.clear(); page.graphs.addAll(snapshot.graphs)
     page.videos.clear(); page.videos.addAll(snapshot.videos)
     page.images.clear(); page.images.addAll(snapshot.images)
+    page.tapes.clear(); page.tapes.addAll(snapshot.tapes)
     page.geogebras.clear(); page.geogebras.addAll(snapshot.geogebras)
 }

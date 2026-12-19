@@ -69,7 +69,7 @@ class NativePdfEngine(
         page.pdfFileName?.let { renderPdfPageBitmap(it, page.pdfPageIndex, width, height) }
             ?: page.artwork?.let { repository.artwork.load(it, width) }
 
-    fun exportNotebookToPdf(doc: NotebookDoc, outputUri: Uri) {
+    fun exportNotebookToPdf(doc: NotebookDoc, outputUri: Uri, keepMasks:Boolean=true) {
         val pdfDoc = PdfDocument()
         try {
             val pageW = MathBoardCanvasView.A4_WIDTH.toInt()
@@ -77,15 +77,22 @@ class NativePdfEngine(
             doc.pages.forEachIndexed { idx, page ->
                 val info = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
                 val pdfPage = pdfDoc.startPage(info)
-                val canvas: Canvas = pdfPage.canvas
+                // Flatten masked pages so a PDF editor cannot remove an overlay to reveal answers.
+                val masks=if(keepMasks) page.tapes.filterNot { it.isDeleted }.mapTo(mutableListOf()) { it.copy(revealed=false) } else mutableListOf()
+                val raster=if(masks.isEmpty()) null else Bitmap.createBitmap(pageW,pageH,Bitmap.Config.ARGB_8888)
+                val canvas=raster?.let { Canvas(it) } ?: pdfPage.canvas
                 val bg = background(page, pageW, pageH)
                 MathBoardCanvasView.renderPageToCanvas(
                     canvas = canvas,
-                    page = com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(page),
+                    page = com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(page.copy(tapes=masks)),
                     theme = doc.paperTheme,
                     pdfBg = bg,
                     drawA4Bounds = true
                 )
+                if(raster!=null) {
+                    pdfPage.canvas.drawBitmap(raster,null,android.graphics.Rect(0,0,pageW,pageH),null)
+                    raster.recycle()
+                }
                 bg?.recycle()
                 pdfDoc.finishPage(pdfPage)
             }

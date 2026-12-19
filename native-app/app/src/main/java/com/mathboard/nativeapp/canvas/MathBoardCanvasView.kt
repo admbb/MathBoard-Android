@@ -141,6 +141,19 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var hasFittedOnce: Boolean = false
 
     // Active stroke / lasso / drag state
+    internal val infiniteTape get() = doc.mode != CanvasMode.A4_PAGED
+    internal val tape = StudyTape(this, ::viewPage) { change ->
+        if (!readOnlyReferenceMode) {
+            pushUndoSnapshot(viewPage())
+            change()
+            clearSelection()
+            notifyHistoryAndSave()
+        }
+    }
+    internal fun maskSelection() {
+        selectionBounds?.let { tape.add(RectF(it).apply { inset(-8f,-8f) }) }
+    }
+
     private val pageBoundary get() = if (doc.mode == CanvasMode.A4_PAGED) a4Boundary else null
     private fun onPaper(x: Float, y: Float) = pageBoundary?.contains(x, y) != false
     private var contactPage: NotePage? = null
@@ -315,6 +328,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
+        tape.stop()
         staticPage.dirty()
         resetContact()
         if (doc !== document) JetpackInkMeshCache.clear()
@@ -1026,6 +1040,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
+        if (tape.touch(event,(event.x-offsetX)/zoom,(event.y-offsetY)/zoom,zoom)) return true
         if (nativeWet && (event.pointerCount > 1 || action == MotionEvent.ACTION_CANCEL ||
                 (action == MotionEvent.ACTION_UP && event.flags and MotionEvent.FLAG_CANCELED != 0))) {
             jetpackInk?.cancel(event)
@@ -1960,6 +1975,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (!onPaper(x, y)) continue
             val dx = if (erasingNow) (sx-hoverX) / (steps * zoom) else 0f
             val dy = if (erasingNow) (sy-hoverY) / (steps * zoom) else 0f
+            if (!eraserHighlighterOnly && page.tapes.isNotEmpty()) {
+                val mask = page.tapes.lastOrNull { x in it.x..it.x+it.width && y in it.y..it.y+it.height }
+                if (mask != null) {
+                    if (!eraserChanged) pushUndoSnapshot(page)
+                    eraserChanged = true
+                    page.tapes.remove(mask)
+                    continue
+                }
+            }
             val eraser = InkEraser(x, y, eraserRadius / zoom, pageBoundary, x - dx, y - dy)
             if (eraserMode == EraserMode.PRECISION && JetpackInkBrushMapper.enabled) {
                 if (precision == null) precision = PrecisionPass(page, eraserHighlighterOnly)
@@ -2043,7 +2067,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val page = viewPage()
         if (doc.mode == CanvasMode.A4_PAGED) {
             canvas.drawRoundRect(10f, 14f, A4_WIDTH + 10f, A4_HEIGHT + 14f, 8f, 8f, shadowPaint)
-            renderPageToCanvas(canvas, page, theme, pdfBgBitmap, drawA4Bounds = true)
+            renderPageToCanvas(canvas, page, theme, pdfBgBitmap, drawA4Bounds = true, drawMasks = false)
         } else {
             renderAllContent(canvas, page, theme)
         }
@@ -2101,6 +2125,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             ink.draw(canvas,viewPage().id,zoom)
             canvas.restoreToCount(token)
         }
+        tape.draw(canvas)
         CanvasOverlayRenderer.drawSelection(canvas, lassoPathPoints, lassoMode, selectedLassoPoints,
             selectionBounds, zoom, readOnlyReferenceMode, lassoLoop, selBoxFill, lassoPaint, hFill, hStroke)
         renderLaserTrail(canvas)
@@ -2147,10 +2172,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
             page: NotePage,
             theme: PaperTheme,
             pdfBg: Bitmap?,
-            drawA4Bounds: Boolean
+            drawA4Bounds: Boolean,
+            drawMasks: Boolean = true
         ) {
             if (!drawA4Bounds) {
                 renderAllContent(canvas, page, theme)
+                if (drawMasks) page.tapes.forEach { drawTape(canvas,it) }
                 return
             }
             val saved = canvas.save()
@@ -2164,6 +2191,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     drawPaperTemplate(canvas, page.paperStyle, theme)
                 }
                 renderAllContent(canvas, page, theme)
+                if (drawMasks) page.tapes.forEach { drawTape(canvas,it) }
             } finally {
                 canvas.restoreToCount(saved)
             }
