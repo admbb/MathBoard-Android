@@ -37,7 +37,7 @@ internal class JetpackInkLayer(private val host: FrameLayout) {
                     var target: MathBoardCanvasView? = null
                     for ((id, mesh) in strokes) {
                         val p = pending.remove(id) ?: continue
-                        if (p.ink.hashCode() == p.signature && mesh.inputs.size > 0) {
+                        if (strokeSignature(p.ink) == p.signature && mesh.inputs.size > 0) {
                             JetpackInkMeshCache.putFinished(p.ink, mesh)
                         }
                         target = p.view
@@ -93,7 +93,7 @@ internal class JetpackInkLayer(private val host: FrameLayout) {
         val id = active ?: return
         active = null
         guarded {
-            pending[id] = Pending(view, ink, ink.hashCode())
+            pending[id] = Pending(view, ink, strokeSignature(ink))
             wet.removeCallbacks(timeout)
             wet.postDelayed(timeout, 3000L)
             wet.finishStroke(event, pointer, id)

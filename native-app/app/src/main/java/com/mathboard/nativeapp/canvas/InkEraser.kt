@@ -190,7 +190,7 @@ internal class PrecisionPass(private val page: NotePage, private val markersOnly
     private val candidates = EraserCandidates()
     private val queue = java.util.concurrent.ConcurrentLinkedQueue<InkEraser>()
     private var pending: java.util.concurrent.Future<*>? = null
-    private var revision = 0
+    @Volatile private var revision = 0
     private var shown = 0
     private var published = originals
 

@@ -12,6 +12,20 @@ import com.mathboard.nativeapp.model.*
 
 /** Native meshes are disposable. Never serialize a native handle or trust an ID alone
  * after a lasso transform, undo or remote edit. */
+internal fun strokeSignature(ink: InkStroke): Int = with(ink) {
+    var hash = id.hashCode()
+    fun add(value: Int) { hash = 31 * hash + value }
+    add(tool.ordinal); add(nibStyle.ordinal); add(color); add(alpha); add(width.toBits())
+    add(dashed.hashCode()); add(filled.hashCode()); add(doubleArrow.hashCode())
+    add(meshX.toBits()); add(meshY.toBits()); add(meshWidth.toBits())
+    add(inkMeshB64.length); add(System.identityHashCode(inkMeshB64))
+    add(points.size)
+    if (points.isNotEmpty()) {
+        add(points.first().hashCode()); add(points[points.size / 2].hashCode()); add(points.last().hashCode())
+    }
+    hash
+}
+
 internal object JetpackInkMeshCache {
     var enabled: Boolean
         get() = JetpackInkBrushMapper.enabled
@@ -27,11 +41,11 @@ internal object JetpackInkMeshCache {
     fun clear() = cache.evictAll()
     fun evict(id: String) { cache.remove(id) }
     fun putFinished(ink: InkStroke, mesh: Stroke) {
-        if (mesh.inputs.size <= 96000) cache.put(ink.id, Entry(ink.hashCode(), mesh))
+        if (mesh.inputs.size <= 96000) cache.put(ink.id, Entry(strokeSignature(ink), mesh))
     }
 
     fun existing(ink: InkStroke): Stroke? =
-        cache.get(ink.id)?.takeIf { it.signature == ink.hashCode() }?.mesh
+        cache.get(ink.id)?.takeIf { it.signature == strokeSignature(ink) }?.mesh
 
     fun toInkStroke(template: InkStroke, mesh: Stroke): InkStroke {
         return template.copy(points = JetpackInkBridge.extractStrokePoints(mesh.inputs))
@@ -39,7 +53,7 @@ internal object JetpackInkMeshCache {
 
     fun getOrBuild(ink: InkStroke): Stroke? {
         if (!JetpackInkBrushMapper.canRender(ink) || ink.points.isEmpty() || !ink.width.isFinite() || ink.width <= 0f) return null
-        val signature = ink.hashCode()
+        val signature = strokeSignature(ink)
         cache.get(ink.id)?.let { if (it.signature == signature) return it.mesh }
         val batch = JetpackInkBridge.batch(ink) ?: return null
         val brush = JetpackInkBrushMapper.brush(ink)
@@ -57,9 +71,17 @@ internal object JetpackInkMeshCache {
         if (!enabled || !JetpackInkBrushMapper.canRender(ink)) return false
         return try {
             val mesh = getOrBuild(ink) ?: return false
-            val saved = if (ink.tool == ToolType.HIGHLIGHTER) canvas.saveLayer(null, multiply) else canvas.save()
+            val tx = ink.meshTransform()
+            val saved = if (ink.tool == ToolType.HIGHLIGHTER) {
+                val box = mesh.shape.computeBoundingBox() ?: return false
+                val bounds = android.graphics.RectF(
+                    box.xMin * tx.m00 + tx.m20, box.yMin * tx.m11 + tx.m21,
+                    box.xMax * tx.m00 + tx.m20, box.yMax * tx.m11 + tx.m21)
+                bounds.sort()
+                bounds.inset(-2f, -2f)
+                canvas.saveLayer(bounds, multiply)
+            } else canvas.save()
             try {
-                val tx = ink.meshTransform()
                 if (ink.hasCustomMesh) {
                     canvas.translate(tx.m20, tx.m21)
                     canvas.scale(tx.m00, tx.m11)

@@ -28,3 +28,7 @@
 }
 
 -keep class com.mathboard.nativeapp.network.PaddleVlOcrEngine { native <methods>; }
+-keep class androidx.ink.nativeloader.** { *; }
+-keepclasseswithmembernames class androidx.ink.** {
+    native <methods>;
+}
