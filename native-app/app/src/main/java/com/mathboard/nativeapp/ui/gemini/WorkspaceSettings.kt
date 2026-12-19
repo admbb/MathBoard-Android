@@ -78,57 +78,21 @@ internal fun SettingsSheet(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)
     ) {
         AppUpdateCard()
-        Text("显示与书写偏好", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Pencil 模式（S Pen 专用书写）", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                Text("开启后 S Pen 书写，手指滑动平移画布不误画", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = state.stylusOnly,
-                onCheckedChange = { actions.onToggleStylusOnly(it) }
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("手绘图形停顿规整（Hold-to-Snap）", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                Text("画完直线/圆/椭圆/三角形/矩形后停顿 0.35 秒自动规整", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = state.autoStraighten,
-                onCheckedChange = { actions.onToggleAutoStraighten(it) }
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("隐藏顶部系统状态栏", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                Text("隐藏时间、电量与状态图标（下滑顶部可临时查看）", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = state.hideStatusBar,
-                onCheckedChange = { actions.onToggleHideStatusBar(it) }
-            )
-        }
+        GeminiSectionTitle("显示与书写偏好")
+        GeminiSwitchRow("Pencil 模式（S Pen 专用书写）", state.stylusOnly, actions::onToggleStylusOnly,
+            "开启后 S Pen 书写，手指滑动平移画布不误画")
+        GeminiSwitchRow("手绘图形停顿规整（Hold-to-Snap）", state.autoStraighten, actions::onToggleAutoStraighten,
+            "画完直线/圆/椭圆/三角形/矩形后停顿 0.35 秒自动规整")
+        GeminiSwitchRow("隐藏顶部系统状态栏", state.hideStatusBar, actions::onToggleHideStatusBar,
+            "隐藏时间、电量与状态图标（下滑顶部可临时查看）")
 
         HorizontalDivider()
 
-        Text("离线小模型管理（按需下载，不占安装包）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        GeminiSectionTitle("离线小模型管理（按需下载，不占安装包）")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(
                 selected = !state.useLocalFormulaOcr,
@@ -219,7 +183,7 @@ internal fun SettingsSheet(
 
         HorizontalDivider()
 
-        Text("在线 AI 与局域网 Orca", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        GeminiSectionTitle("在线 AI 与局域网 Orca")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (OnlineOcrClient.onlineProviders + ("orca_lan" to "Orca 直连")).forEach { (key, name) ->
                 FilterChip(selected = provider == key, onClick = { provider = key }, label = { Text(name) })
@@ -232,6 +196,7 @@ internal fun SettingsSheet(
             val savedKey = ocrClient.getApiKey(provider).isNotBlank()
             Text(ocrClient.getBaseUrl(provider), fontSize = 12.sp)
             OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                 value = apiKey, onValueChange = { apiKey = it },
                 label = { Text(if (savedKey) "API Key 已保存，留空保留" else "输入 API Key") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -244,6 +209,7 @@ internal fun SettingsSheet(
                 }
             }
             OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                 value = model, onValueChange = { model = it },
                 label = { Text("模型 ID（留空恢复默认）") },
                 placeholder = { Text(OnlineOcrClient.defaultModelFor(provider)) },
@@ -263,12 +229,13 @@ internal fun SettingsSheet(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(lanStatusMsg, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                         value = pairCodeInput,
                         visualTransformation = PasswordVisualTransformation(),
                         onValueChange = { pairCodeInput = it },
                         label = { Text("粘贴 Orca 配对码（orca://pair?code=...）") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,49 +261,55 @@ internal fun SettingsSheet(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                             value = lanHost,
                             onValueChange = { lanHost = it },
                             label = { Text("局域网 IP") },
                             placeholder = { Text("192.168.x.x") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            
                             modifier = Modifier.weight(2f)
                         )
                         OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                             value = lanPort,
                             onValueChange = { lanPort = it.filter { ch -> ch.isDigit() }.take(5) },
                             label = { Text("端口") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            
                             modifier = Modifier.weight(1f)
                         )
                     }
                     OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                         value = lanToken,
                         onValueChange = { lanToken = it },
                         label = { Text("设备 Token (deviceToken)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                         value = lanPubKey,
                         onValueChange = { lanPubKey = it },
                         label = { Text("服务端 Curve25519 公钥 (Base64)") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                         value = lanAgent,
                         onValueChange = { lanAgent = it },
                         label = { Text("目标 Agent（留空自动发现，如 claude / codex）") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                shape = GeminiTokens.FieldShape,
                         value = lanWorktree, onValueChange = { lanWorktree = it },
                         label = { Text("目标工作区 ID（留空自动选择）") },
                         singleLine = true, modifier = Modifier.fillMaxWidth()

@@ -1361,11 +1361,11 @@ private fun LanSyncSheet(state: GeminiWorkspaceState, lanSyncClient: LanSyncClie
     var url by remember { mutableStateOf(lanSyncClient.getServerUrl()) }
     var status by remember { mutableStateOf("可与桌面端 / Homelab Sync 服务双向同步当前笔记本。") }
     val scope = rememberCoroutineScope()
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)) {
         state.room?.let { CollabRoomSheet(it) }
-        HorizontalDivider()
-        Text("多设备同步", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("MathBoard Sync HTTPS 地址") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+        GeminiSectionCard {
+        GeminiSectionTitle("多设备同步")
+        OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("MathBoard Sync HTTPS 地址") }, singleLine = true, shape = GeminiTokens.FieldShape, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilledTonalButton(onClick = {
                 status = "正在上传…"
@@ -1379,6 +1379,7 @@ private fun LanSyncSheet(state: GeminiWorkspaceState, lanSyncClient: LanSyncClie
         Text(status, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(onClick = { lanSyncClient.saveServerUrl(url); state.activeSheet = null }) { Text("保存并关闭") }
+        }
         }
         Spacer(Modifier.height(14.dp))
     }

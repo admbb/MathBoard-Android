@@ -81,21 +81,28 @@ internal fun AppUpdateCard() {
     var release by remember { mutableStateOf<AppRelease?>(null) }
     var busy by remember { mutableStateOf(false) }
     var percent by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
     fun checkUpdate() {
-        busy = true; message = "正在检查更新…"
+        busy = true; failed = false; message = "正在检查更新…"
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { AppUpdates.check() } }.onSuccess { found ->
                 val current = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
                 release = found?.takeIf { it.code > current }
                 message = if (release == null) "当前已是最新版本" else "发现新版本 ${found?.name}"
-            }.onFailure { message = it.message ?: "检查更新失败" }
+            }.onFailure { failed = true; message = it.message ?: "检查更新失败" }
             busy = false
         }
     }
     LaunchedEffect(Unit) { checkUpdate() }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("应用更新", style = MaterialTheme.typography.titleMedium)
-        Text(message, style = MaterialTheme.typography.bodySmall)
+    GeminiSectionCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            GeminiSectionTitle("应用更新")
+            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
+                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        GeminiStatusDot(message, when { failed -> MaterialTheme.colorScheme.error; busy || release != null -> MaterialTheme.colorScheme.primary; else -> GeminiTokens.StatusGreen })
         if (busy && percent > 0) LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = !busy, onClick = { checkUpdate() }) { Text("检查更新") }
@@ -114,13 +121,12 @@ internal fun AppUpdateCard() {
                                 context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                 message = "请在系统安装界面确认更新"
-                            }.onFailure { message = it.message ?: "更新失败" }
+                            }.onFailure { failed = true; message = it.message ?: "更新失败" }
                             busy = false; percent = 0
                         }
                     }
                 }) { Text("下载更新") }
             }
         }
-        HorizontalDivider()
     }
 }

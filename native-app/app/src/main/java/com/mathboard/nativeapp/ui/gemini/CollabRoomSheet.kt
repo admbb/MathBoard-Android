@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.zxing.*
@@ -92,13 +94,15 @@ private fun readCode(ctx:Context,uri:Uri):String {
     val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok->
         if(ok) decode(capture)
     }
-    Text("局域网协作",style=MaterialTheme.typography.titleLarge)
+    Text("局域网协作",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     if(!room.running && !room.hosting) {
         var discovered by remember { mutableStateOf("") }
         DisposableEffect(Unit) {
             val stop=discover(ctx) { scope.launch { discovered=it;if(url.isBlank()) url=it } }
             onDispose {stop()}
         }
+        GeminiSectionCard {
+        GeminiSectionTitle("创建房间")
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = localHost, onClick = { localHost = true }); Text("本机建房")
             RadioButton(selected = !localHost, onClick = { localHost = false }); Text("独立中继")
@@ -114,15 +118,14 @@ private fun readCode(ctx:Context,uri:Uri):String {
             }
             Text("其他设备需连接同一网络，部分公共 Wi-Fi 会阻止设备互访。", style = MaterialTheme.typography.bodySmall)
         }
-        if (!localHost || entry.isNotBlank()) {
+        if (!localHost) {
             if(discovered.isNotBlank()) TextButton({url=discovered}) {Text("发现服务 · "+discovered)}
-            OutlinedTextField(url,{url=it.trim()},Modifier.fillMaxWidth(),label={Text("加入地址 http://主机:8787")},singleLine=true)
+            OutlinedTextField(url,{url=it.trim()},Modifier.fillMaxWidth(),label={Text("中继地址 http://主机:8787")},singleLine=true,shape=GeminiTokens.FieldShape)
         }
-        OutlinedTextField(name,{name=it.take(20)},Modifier.fillMaxWidth(),label={Text("显示名称")},singleLine=true)
-        Text("建房将分享当前整本笔记及附件。请使用可信局域网，默认仅观摩。")
+        OutlinedTextField(name,{name=it.take(20)},Modifier.fillMaxWidth(),label={Text("显示名称")},singleLine=true,shape=GeminiTokens.FieldShape)
+        Text("建房将分享当前整本笔记及附件。请使用可信局域网，默认仅观摩。",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        GeminiSwitchRow("加密房间",encrypt,{encrypt=it})
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Switch(encrypt,{encrypt=it})
-            Text("  加密房间")
             Spacer(Modifier.weight(1f))
             Button({ if (localHost) {
                 if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -132,8 +135,15 @@ private fun readCode(ctx:Context,uri:Uri):String {
                 else room.start(url,"",name,if(encrypt) newKey() else "") },
                 enabled=if(localHost) selectedAddress.isNotBlank() else url.isNotBlank()){Text("创建房间")}
         }
-        OutlinedTextField(entry,{entry=it.trim()},Modifier.fillMaxWidth(),label={Text("六位房间码或完整邀请链接")},singleLine=true)
-        Row {
+        }
+        GeminiSectionCard {
+        GeminiSectionTitle("加入房间")
+        OutlinedTextField(entry,{entry=it.trim()},Modifier.fillMaxWidth(),label={Text("六位房间码或完整邀请链接")},singleLine=true,shape=GeminiTokens.FieldShape)
+        if (localHost && entry.isNotBlank() && !entry.contains("/join/")) {
+            if(discovered.isNotBlank()) TextButton({url=discovered}) {Text("发现服务 · "+discovered)}
+            OutlinedTextField(url,{url=it.trim()},Modifier.fillMaxWidth(),label={Text("加入地址 http://主机:8787")},singleLine=true,shape=GeminiTokens.FieldShape)
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             TextButton({runCatching {camera.launch(capture)}.onFailure {room.status="请从图库选择二维码"}}) {Text("扫码")}
             TextButton({scan.launch("image/*")}) {Text("图库")}
             Spacer(Modifier.weight(1f))
@@ -144,10 +154,12 @@ private fun readCode(ctx:Context,uri:Uri):String {
                 else room.start(if(parts.size==2) parts.first() else url,code,name,entry.substringAfter("&key=",""))
             }) {Text("加入并新建副本")}
         }
+        }
     } else if (room.hosting && !room.running) {
         Text("正在启动本机协作服务…")
         TextButton({ room.stop() }) { Text("取消") }
     } else {
+        GeminiSectionCard {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("房间 "+room.code+" · "+room.members.size+" 人",Modifier.weight(1f))
             TextButton({room.stop()}) {Text("退出房间")}
@@ -159,22 +171,24 @@ private fun readCode(ctx:Context,uri:Uri):String {
                 Bitmap.createBitmap(IntArray(420*420) { if(m[it%420,it/420]) -16777216 else -1 },
                     420,420,Bitmap.Config.ARGB_8888).asImageBitmap()
             }
-            Image(qr,"房间二维码",Modifier.fillMaxWidth().height(175.dp))
+            Surface(shape=GeminiTokens.FieldShape,color=Color.White) {
+                Image(qr,"房间二维码",Modifier.fillMaxWidth().height(199.dp).padding(12.dp))
+            }
             SelectionContainer {Text(room.link,style=MaterialTheme.typography.bodySmall)}
         }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("允许编辑")
-            Switch(room.edit,{room.policy(it,room.follow)},enabled=room.host)
-            Spacer(Modifier.weight(1f))
-            Text("跟随翻页")
-            Switch(room.follow,{room.policy(room.edit,it)},enabled=room.host)
-        }
+        GeminiSwitchRow("允许编辑",room.edit,{room.policy(it,room.follow)},enabled=room.host)
+        GeminiSwitchRow("跟随翻页",room.follow,{room.policy(room.edit,it)},enabled=room.host)
         room.members.forEach { (id,label)->
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(label,Modifier.weight(1f))
-                if(room.host&&!label.endsWith("HOST")) TextButton({room.policy(room.edit,room.follow,id)}) {Text("移出")}
+                if(room.host&&!label.endsWith("HOST")) TextButton({room.policy(room.edit,room.follow,id)}) {Text("移出",color=MaterialTheme.colorScheme.error)}
             }
         }
+        }
     }
-    if(room.status.isNotEmpty()) Text(room.status,color=MaterialTheme.colorScheme.primary)
+    if(room.status.isNotEmpty()) GeminiStatusDot(room.status, when {
+        room.status == "已连接" -> GeminiTokens.StatusGreen
+        room.status.contains("失败") || room.status.contains("无法") || room.status.contains("错误") -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.primary
+    })
 }
