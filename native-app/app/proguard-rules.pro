@@ -26,3 +26,5 @@
 -keepclassmembers class com.mathboard.nativeapp.geo.GeoGebraSidebarController$JsBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+-keep class com.mathboard.nativeapp.network.PaddleVlOcrEngine { native <methods>; }
