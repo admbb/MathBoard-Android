@@ -100,15 +100,18 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     internal lateinit var pdfEngine: NativePdfEngine
     internal lateinit var ocrClient: OnlineOcrClient
     internal lateinit var localOcrEngine: LocalFormulaOcrEngine
-    internal lateinit var handwritingEngine: HandwritingToTextEngine
+    internal val handwritingEngine by lazy { HandwritingToTextEngine(applicationContext) }
     private lateinit var orcaLanClient: OrcaLanRpcClient
     private lateinit var orcaClient: OrcaAiClient
     internal lateinit var lanSyncClient: LanSyncClient
     internal lateinit var geoGebraSidebar: GeoGebraSidebarController
-    internal val videoResolver = VideoCoverResolver()
+    internal val videoResolver by lazy { VideoCoverResolver() }
 
     internal val settings by lazy { SettingsRepository(this) }
-    internal val uiState = GeminiWorkspaceState()
+    internal val uiState by lazy { GeminiWorkspaceState() }
+    private var ready = false
+    private var compatibility = false
+    private val recovery by lazy { StartupRecovery(this) }
     internal var currentDoc: NotebookDoc
         get() = workspace.currentDoc
         set(value) { uiState.room?.switching(value); workspace.currentDoc = value }
@@ -139,7 +142,9 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        workspace.checkpoint()
+        if (ready) workspace.checkpoint()
+        outState.putBoolean("compatibility", compatibility)
+        outState.putBoolean("recoveryScreen", !ready)
         outState.putString("artDoc", pendingArtDoc)
         outState.putBoolean("coverImport", pendingCover)
         super.onSaveInstanceState(outState)
@@ -191,6 +196,25 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        recovery.watch()
+        compatibility = savedInstanceState?.getBoolean("compatibility") == true
+        fun recover(detail: String) = showRecovery(detail) { safe ->
+            compatibility = safe
+            recovery.acknowledge()
+            recreate()
+        }
+        recovery.previous()?.let { recover(it); return }
+        try {
+            openWorkspace(savedInstanceState)
+            ready = true
+        } catch (error: Exception) {
+            recover(startupTrace(error))
+        } catch (error: LinkageError) {
+            recover(startupTrace(error))
+        }
+    }
+
+    private fun openWorkspace(savedInstanceState: Bundle?) {
 
         lockHighRefreshRate()
         window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
@@ -213,13 +237,17 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         pdfEngine = NativePdfEngine(this, repository)
         ocrClient = OnlineOcrClient(this)
         localOcrEngine = LocalFormulaOcrEngine(this)
-        handwritingEngine = HandwritingToTextEngine(this)
         orcaLanClient = OrcaLanRpcClient(this)
         orcaClient = OrcaAiClient(ocrClient, orcaLanClient)
         lanSyncClient = LanSyncClient(this)
         pendingArtDoc = savedInstanceState?.getString("artDoc")
         pendingCover = savedInstanceState?.getBoolean("coverImport") ?: false
-        workspace.restore(pendingArtDoc, { id -> runCatching { repository.load(id) }.getOrNull() }) {
+        if (compatibility && savedInstanceState?.getBoolean("recoveryScreen") == true) {
+            workspace.comparison = null
+            workspace.editing.value = null
+            workspace.currentDoc = NotebookDoc(title = "临时笔记")
+            pendingArtDoc = null
+        } else workspace.restore(pendingArtDoc, { id -> runCatching { repository.load(id) }.getOrNull() }) {
             runCatching { repository.summaries() }.getOrDefault(emptyList()).firstNotNullOfOrNull { book ->
                 runCatching { repository.load(book.id) }.getOrNull()
             } ?: repository.startupFallback { message ->
@@ -309,8 +337,18 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         uiState.hideStatusBar = prefs.getBoolean("hide_status_bar", false)
         uiState.useLocalFormulaOcr = prefs.getBoolean("use_local_formula_ocr", false)
         applySystemBarsVisibility(uiState.hideStatusBar)
-        lifecycleScope.launch {
-            uiState.handwritingModelDownloaded = handwritingEngine.isModelDownloaded()
+        if (!compatibility) lifecycleScope.launch {
+            uiState.handwritingModelDownloaded = try {
+                withContext(Dispatchers.IO) { handwritingEngine.isModelDownloaded() }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                android.util.Log.w("MathBoard", "Handwriting model unavailable", error)
+                false
+            } catch (error: LinkageError) {
+                android.util.Log.w("MathBoard", "Handwriting library unavailable", error)
+                false
+            }
         }
 
         // 3. 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome, GeoGebra & Video Popups
@@ -356,10 +394,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingIntent(intent)
+        if (ready) handleIncomingIntent(intent)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!ready) return super.onKeyDown(keyCode, event)
         if (uiState.compare != null && (canvasView.readOnlyReferenceMode || keyCode == KeyEvent.KEYCODE_F11)) return super.onKeyDown(keyCode,event)
         if (event.isCtrlPressed) {
             when (keyCode) {
@@ -440,8 +479,9 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     internal var frontInk: com.mathboard.nativeapp.canvas.InkRendererAdapter? = null
     override fun onStart() {
         super.onStart()
+        if (!ready) return
         workspace.resume()
-        if (frontInk == null) {
+        if (!compatibility && frontInk == null) {
             frontInk = runCatching { com.mathboard.nativeapp.canvas.FrontInk(rootFrame) }.getOrNull()
         }
         if (!canvasView.readOnlyReferenceMode) canvasView.inkRenderer = frontInk
@@ -449,6 +489,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onStop() {
+        if (!ready) return super.onStop()
         canvasView.inkRenderer = null
         frontInk?.release()
         frontInk = null
@@ -458,6 +499,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
 
     override fun onDestroy() {
+        if (!ready) return super.onDestroy()
         uiState.room?.stop()
         workspace.detach()
         uiState.desk.stop()
@@ -533,7 +575,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applySystemBarsVisibility(uiState.hideStatusBar)
+        if (ready && hasFocus) applySystemBarsVisibility(uiState.hideStatusBar)
     }
 
     private fun applySystemBarsVisibility(hideStatus: Boolean) {
