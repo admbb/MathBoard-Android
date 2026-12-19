@@ -11,6 +11,7 @@ $zip = [IO.Compression.ZipFile]::OpenRead($path)
 try {
     $libs = @($zip.Entries | Where-Object { $_.FullName -match '^lib/arm64-v8a/[^/]+\.so$' })
     if (!$libs.Count) { throw 'Missing arm64-v8a libraries' }
+    if ('libink.so' -notin $libs.Name) { throw 'Missing arm64-v8a/libink.so' }
     $bad = @()
     foreach ($entry in $libs) {
         if ($entry.CompressedLength -ne $entry.Length) { throw "Compressed library: $($entry.Name)" }

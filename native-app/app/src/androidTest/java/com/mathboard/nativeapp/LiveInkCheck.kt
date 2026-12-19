@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
+import com.mathboard.nativeapp.canvas.JetpackInkMeshCache
 import com.mathboard.nativeapp.model.*
 import java.io.File
 
@@ -19,7 +20,7 @@ internal fun Instrumentation.checkLiveInk(): String {
     val page = NotePage()
     val book = NotebookDoc(pages=mutableListOf(page))
     val origin = IntArray(2)
-    val visible = MathBoardCanvasView::class.java.getDeclaredField("frontVisible").apply { isAccessible=true }
+    val visible = MathBoardCanvasView::class.java.getDeclaredField("nativeWet").apply { isAccessible=true }
     fun main(block:()->Unit) {
         var failure:Throwable? = null
         runOnMainSync { failure=runCatching(block).exceptionOrNull() }
@@ -85,6 +86,32 @@ internal fun Instrumentation.checkLiveInk(): String {
         }
         capture("committed")
         main { view.undo(); check(page.strokes.isEmpty()); view.redo(); check(page.strokes.size==1) }
+        main {
+            val ink = page.strokes.single()
+            val mesh = checkNotNull(JetpackInkMeshCache.getOrBuild(ink))
+            check(mesh === JetpackInkMeshCache.getOrBuild(ink))
+            val decoded = JetpackInkMeshCache.toInkStroke(ink, mesh)
+            check(kotlin.math.abs(decoded.points.first().x - ink.points.first().x) < .1f)
+            check(JetpackInkMeshCache.getOrBuild(ink.copy(width = ink.width + 1f)) !== mesh)
+            JetpackInkMeshCache.evict(ink.id)
+            checkNotNull(JetpackInkMeshCache.getOrBuild(ink))
+            send(0,MotionEvent.ACTION_DOWN)
+            send(1,MotionEvent.ACTION_CANCEL)
+            check(!visible.getBoolean(view) && page.strokes.size == 1)
+        }
+        repeat(50) {
+            main { send(0,MotionEvent.ACTION_DOWN) }
+            SystemClock.sleep(5)
+            main { send(20,MotionEvent.ACTION_MOVE) }
+            SystemClock.sleep(5)
+            main { send(40,MotionEvent.ACTION_UP) }
+        }
+        SystemClock.sleep(1800)
+        main {
+            check(page.strokes.size == 51)
+            check(JetpackInkMeshCache.enabled)
+            check(page.strokes.none { view.jetpackInk?.awaiting(view, it) == true })
+        }
         times.sort()
         return "240 injected MOVE events, handler median="+times[120]/1000+"us p95="+times[227]/1000+"us"
     } finally { main { activity.finish() } }
