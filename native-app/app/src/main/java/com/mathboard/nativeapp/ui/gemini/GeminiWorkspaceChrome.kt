@@ -157,7 +157,7 @@ import com.mathboard.nativeapp.model.PenNibStyle
 import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.network.LanSyncClient
-import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
+import com.mathboard.nativeapp.network.OfflineOcrRouter
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
@@ -275,7 +275,7 @@ fun GeminiWorkspaceOverlay(
     orcaClient: OrcaAiClient,
     orcaLanClient: OrcaLanRpcClient,
     ocrClient: OnlineOcrClient,
-    localOcrEngine: LocalFormulaOcrEngine,
+    localOcrEngine: OfflineOcrRouter,
     lanSyncClient: LanSyncClient,
     geoGebraController: GeoGebraSidebarController,
     actions: GeminiWorkspaceActions
@@ -509,7 +509,7 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.LAN_SYNC -> LanSyncSheet(state, lanSyncClient, actions)
                     WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, orcaLanClient, actions)
                     WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
-                    WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions)
+                    WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions, localOcrEngine)
                 }
             }
             if (sideSheet && !isAiFullscreen && !state.focusMode && currentSheet != null) {
@@ -554,6 +554,7 @@ fun GeminiWorkspaceOverlay(
             // 6. Android Gemini Orca AI Window Host (Default Right-Docked + Samsung Pop-up Floating / Resizable / Minimizable / Fullscreen)
             if (state.showGeminiAi) {
                 GeminiWindowHost(
+                    ocr = localOcrEngine,
                     state = state,
                     orcaClient = orcaClient,
                     actions = actions
@@ -651,6 +652,7 @@ fun GeminiWorkspaceOverlay(
  */
 @Composable
 private fun GeminiWindowHost(
+    ocr: OfflineOcrRouter,
     state: GeminiWorkspaceState,
     orcaClient: OrcaAiClient,
     actions: GeminiWorkspaceActions
@@ -659,6 +661,13 @@ private fun GeminiWindowHost(
     val density = LocalDensity.current
     val chatScope = rememberCoroutineScope()
     val chat = remember { AssistantConversation(chatScope) }
+    LaunchedEffect(ocr.assistantDraft) {
+        ocr.assistantDraft?.let { draft ->
+            chat.input.value = listOf(chat.input.value, draft).filter { it.isNotBlank() }.joinToString("\n")
+            ocr.assistantDraft = null
+            state.aiWindowMode = AiWindowMode.DOCKED_RIGHT
+        }
+    }
     val saved = remember {
         WindowLayoutStore.load(
             context = context,

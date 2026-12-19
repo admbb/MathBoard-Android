@@ -12,23 +12,32 @@ internal fun MainActivity.runOcr() {
     val useLocal = uiState.useLocalFormulaOcr
     Toast.makeText(
         this,
-        if (useLocal) "正在通过本地小模型离线识别公式…"
+        if (useLocal) "正在离线识别…"
         else if (targeted) "正在识别选区公式…" else "正在识别当前页手写公式…",
         Toast.LENGTH_SHORT
     ).show()
-    recognizeBitmap(canvasView.exportInkOnlyForOcrBitmap(),useLocal)
+    val strokes = if (useLocal && (!targeted || canvasView.hasSelectedHandwriting())) canvasView.getSelectedOrRecentStrokes().toList() else emptyList()
+    if (useLocal && strokes.isNotEmpty()) {
+        try {
+            recognizeBitmap(com.mathboard.nativeapp.ink.InkRasterizer.render(strokes,1280), true, ink=true)
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(this, e.message, Toast.LENGTH_SHORT).show()
+        }
+    } else recognizeBitmap(canvasView.exportInkOnlyForOcrBitmap(),useLocal)
 }
 
-internal fun MainActivity.recognizeBitmap(bmp:Bitmap,useLocal:Boolean) {
+internal fun MainActivity.recognizeBitmap(bmp:Bitmap,useLocal:Boolean,ink:Boolean=false) {
     lifecycleScope.launch {
         try {
-            val latex = if (useLocal) {
-                localOcrEngine.recognizeBitmap(bmp)
-            } else {
-                ocrClient.recognizeBitmap(bmp)
-            }
             uiState.ocrResultIsText = false
-            uiState.ocrResultLatex = latex
+            if (useLocal) {
+                localOcrEngine.rememberInput(bmp,ink)
+                localOcrEngine.autoStart=true
+                uiState.ocrResultLatex=""
+            } else {
+                localOcrEngine.clearInput()
+                uiState.ocrResultLatex=ocrClient.recognizeBitmap(bmp)
+            }
             uiState.activeSheet = WorkspaceSheet.OCR_RESULT
         } catch (e: Throwable) {
             Toast.makeText(this@recognizeBitmap, e.message ?: "识别失败", Toast.LENGTH_LONG).show()
@@ -47,16 +56,15 @@ internal fun MainActivity.toggleUseLocalFormulaOcr(useLocal: Boolean) {
 }
 
 internal fun MainActivity.downloadLocalFormulaModel() {
-    lifecycleScope.launch { localOcrEngine.downloadModel() }
+    localOcrEngine.manage(localOcrEngine.engines.first())
 }
 
 internal fun MainActivity.cancelLocalFormulaModel() {
-    localOcrEngine.cancelDownload()
+    localOcrEngine.engines.first().cancelDownload()
 }
 
 internal fun MainActivity.deleteLocalFormulaModel() {
-    localOcrEngine.deleteModel()
-    if (uiState.useLocalFormulaOcr) onToggleUseLocalFormulaOcr(false)
+    localOcrEngine.manage(localOcrEngine.engines.first(), delete = true)
 }
 
 internal fun MainActivity.downloadHandwritingModel() {
@@ -101,6 +109,7 @@ internal fun MainActivity.convertHandwritingToText() {
                 Toast.makeText(this@convertHandwritingToText, "未识别到清晰文字，请写工整后重试", Toast.LENGTH_SHORT).show()
             } else {
                 uiState.handwritingModelDownloaded = true
+                localOcrEngine.clearInput()
                 uiState.ocrResultIsText = true
                 uiState.ocrResultLatex = text
                 uiState.activeSheet = WorkspaceSheet.OCR_RESULT

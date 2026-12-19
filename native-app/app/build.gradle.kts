@@ -46,6 +46,7 @@ android {
     }
 
     androidResources {
+        ignoreAssetsPatterns.addAll(listOf("*.gguf", "*.onnx", "*.part"))
         // Mmap-friendly uncompressed storage for instant offline font & GeoGebra JS loading
         noCompress += listOf("ttf", "js", "wasm")
     }

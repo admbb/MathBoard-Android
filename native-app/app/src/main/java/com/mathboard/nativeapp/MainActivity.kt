@@ -47,7 +47,7 @@ import com.mathboard.nativeapp.model.TextCard
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.model.VideoCard
 import com.mathboard.nativeapp.network.LanSyncClient
-import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
+import com.mathboard.nativeapp.network.OfflineOcrRouter
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
@@ -99,7 +99,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
     }
     internal lateinit var pdfEngine: NativePdfEngine
     internal lateinit var ocrClient: OnlineOcrClient
-    internal lateinit var localOcrEngine: LocalFormulaOcrEngine
+    internal lateinit var localOcrEngine: OfflineOcrRouter
     internal val handwritingEngine by lazy { HandwritingToTextEngine(applicationContext) }
     private lateinit var orcaLanClient: OrcaLanRpcClient
     private lateinit var orcaClient: OrcaAiClient
@@ -236,7 +236,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         repository = NotebookRepository(applicationContext)
         pdfEngine = NativePdfEngine(this, repository)
         ocrClient = OnlineOcrClient(this)
-        localOcrEngine = LocalFormulaOcrEngine(this)
+        localOcrEngine = OfflineOcrRouter(this)
         orcaLanClient = OrcaLanRpcClient(this)
         orcaClient = OrcaAiClient(ocrClient, orcaLanClient)
         lanSyncClient = LanSyncClient(this)
@@ -500,7 +500,15 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         super.onStop()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::localOcrEngine.isInitialized && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            localOcrEngine.trim()
+        }
+    }
+
     override fun onDestroy() {
+        if (::localOcrEngine.isInitialized) localOcrEngine.close()
         if (!ready) return super.onDestroy()
         uiState.room?.stop()
         workspace.detach()

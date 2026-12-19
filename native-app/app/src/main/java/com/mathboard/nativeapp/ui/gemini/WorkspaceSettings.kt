@@ -40,7 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mathboard.nativeapp.network.LocalFormulaOcrEngine
+import com.mathboard.nativeapp.network.*
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
 import kotlinx.coroutines.launch
@@ -49,15 +49,13 @@ import kotlinx.coroutines.launch
 internal fun SettingsSheet(
     state: GeminiWorkspaceState,
     ocrClient: OnlineOcrClient,
-    localOcrEngine: LocalFormulaOcrEngine,
+    localOcrEngine: OfflineOcrRouter,
     orcaLanClient: OrcaLanRpcClient,
     actions: GeminiWorkspaceActions
 ) {
     var provider by remember { mutableStateOf(ocrClient.getProvider()) }
     var apiKey by remember(provider) { mutableStateOf("") }
     var model by remember(provider) { mutableStateOf(ocrClient.getModel(provider)) }
-    val localOcrStatus by localOcrEngine.status.collectAsState()
-    LaunchedEffect(Unit) { localOcrEngine.refreshStatus() }
 
     val initialLan = remember { orcaLanClient.getConfig() }
     var pairCodeInput by remember { mutableStateOf("") }
@@ -92,7 +90,7 @@ internal fun SettingsSheet(
 
         HorizontalDivider()
 
-        GeminiSectionTitle("离线小模型管理（按需下载，不占安装包）")
+        GeminiSectionTitle("离线识别 · 按需下载")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(
                 selected = !state.useLocalFormulaOcr,
@@ -102,7 +100,7 @@ internal fun SettingsSheet(
             FilterChip(
                 selected = state.useLocalFormulaOcr,
                 onClick = { actions.onToggleUseLocalFormulaOcr(true) },
-                label = { Text("本地公式小模型（离线）") }
+                label = { Text("离线视觉识别") }
             )
         }
 
@@ -111,39 +109,7 @@ internal fun SettingsSheet(
             Text("在线识别服务 · " + (OnlineOcrClient.onlineProviders[vision] ?: "待配置视觉模型"), fontSize = 12.sp)
         }
 
-        // Local ONNX Formula OCR Model Card
-        GeminiSectionCard {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("离线公式小模型 (Pix2Text-MFR)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-                    val badgeText = when (localOcrStatus.state) {
-                        LocalFormulaOcrEngine.ModelState.INSTALLED -> "已下载 · ${"%.1f".format(localOcrStatus.sizeBytes / 1048576f)} MB"
-                        LocalFormulaOcrEngine.ModelState.DOWNLOADING -> "下载中 ${localOcrStatus.progressPercent}%"
-                        LocalFormulaOcrEngine.ModelState.ERROR -> "下载失败"
-                        LocalFormulaOcrEngine.ModelState.NOT_INSTALLED -> "未下载 (~112 MB)"
-                    }
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Text(badgeText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                    }
-                }
-                if (localOcrStatus.message.isNotBlank()) {
-                    Text(localOcrStatus.message, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (localOcrStatus.state == LocalFormulaOcrEngine.ModelState.DOWNLOADING) {
-                    LinearProgressIndicator(
-                        progress = { localOcrStatus.progressPercent / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(onClick = { actions.onCancelLocalFormulaModel() }) { Text("取消下载") }
-                } else if (localOcrStatus.state == LocalFormulaOcrEngine.ModelState.INSTALLED) {
-                    OutlinedButton(onClick = { actions.onDeleteLocalFormulaModel() }) {
-                        Text("删除模型释放空间", color = MaterialTheme.colorScheme.error)
-                    }
-                } else {
-                    Button(onClick = { actions.onDownloadLocalFormulaModel() }) { Text("下载离线公式小模型") }
-                }
-            }
-        }
+        OfflineModels(localOcrEngine)
 
         // Local ML Kit Chinese Handwriting-to-Text Model Card
         GeminiSectionCard {
@@ -352,4 +318,50 @@ internal fun SettingsSheet(
         }
         Spacer(Modifier.height(14.dp))
     }
+}
+
+@Composable
+private fun OfflineModels(router:OfflineOcrRouter) {
+    val preferred by router.preferred.collectAsState()
+    val mode by router.task.collectAsState()
+    val q8 by router.vl.q8.collectAsState()
+    val old by router.legacyExists.collectAsState()
+    GeminiSegmentedTabs(OcrTaskMode.entries.map { it.label },mode.ordinal,{router.selectTask(OcrTaskMode.entries[it])})
+    if(mode!=OcrTaskMode.FORMULA) Text("整题和表格自动使用 PaddleOCR-VL",style=MaterialTheme.typography.bodySmall)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cards:@Composable (OfflineOcrEngine,Modifier)->Unit={ engine,modifier ->
+            val model by engine.status.collectAsState()
+            val heavy=engine.kind==OfflineOcrKind.PADDLE_VL_09B
+            GeminiSectionCard(modifier) {
+                GeminiSectionTitle(engine.kind.title)
+                Text(if(heavy)"0.9B · 公式、混排与表格" else "MFR · 单个公式 · KV 缓存",style=MaterialTheme.typography.bodySmall)
+                if(heavy && !model.busy) GeminiSegmentedTabs(listOf("Q4","Q8"),if(q8)1 else 0,{router.quality(it==1)})
+                Text((if(model.ready)"已安装" else "需下载")+" · "+(model.total/1000000)+" MB",style=MaterialTheme.typography.bodyMedium)
+                if(model.message.isNotBlank())Text(model.message,style=MaterialTheme.typography.bodySmall)
+                if(model.busy) {
+                    LinearProgressIndicator(progress={model.percent/100f},modifier=Modifier.fillMaxWidth())
+                    OutlinedButton(onClick=engine::cancelDownload){Text("暂停下载")}
+                } else {
+                    if(!model.ready)Button(onClick={router.manage(engine)}) {Text(if(model.bytes>0)"继续下载" else "下载模型")}
+                    else FilterChip(selected=preferred==engine.kind,onClick={router.choose(engine.kind)},label={Text(if(preferred==engine.kind)"默认引擎" else "设为默认")})
+                    if(model.bytes>0) {
+                        var confirm by remember { mutableStateOf(false) }
+                        OutlinedButton(onClick={confirm=true}){Text("删除 "+(model.bytes/1000000)+" MB")}
+                        if(confirm) androidx.compose.material3.AlertDialog(
+                            onDismissRequest={confirm=false},
+                            title={Text("删除 "+engine.kind.title+"？")},
+                            text={Text(if(heavy)"将清除 Q4、Q8、视觉投影和未完成下载。笔记与其他模型不受影响。" else "清除模型和未完成下载，不会删除笔记。")},
+                            confirmButton={Button({confirm=false;router.manage(engine,true)}){Text("删除")}},
+                            dismissButton={OutlinedButton({confirm=false}){Text("取消")}})
+                    }
+                }
+            }
+        }
+        if(maxWidth>=440.dp) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            router.engines.forEach { cards(it,Modifier.weight(1f)) }
+        } else Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            router.engines.forEach { cards(it,Modifier.fillMaxWidth()) }
+        }
+    }
+    if(old) OutlinedButton(onClick=router::removeLegacy){Text("清理旧版 Pix2Text 1.0 权重")}
 }
