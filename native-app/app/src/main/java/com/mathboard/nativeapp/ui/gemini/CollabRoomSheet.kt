@@ -21,6 +21,7 @@ import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.*
 import com.mathboard.nativeapp.collab.*
+import com.mathboard.nativeapp.collab.host.LocalNetworkResolver
 import kotlinx.coroutines.*
 
 @Suppress("DEPRECATION")
@@ -62,6 +63,16 @@ private fun readCode(ctx:Context,uri:Uri):String {
     var name by remember { mutableStateOf(android.os.Build.MODEL) }
     var entry by remember { mutableStateOf("") }
     var encrypt by remember { mutableStateOf(false) }
+    var localHost by remember { mutableStateOf(true) }
+    var addresses by remember { mutableStateOf(emptyList<com.mathboard.nativeapp.collab.host.LocalAddress>()) }
+    var selectedAddress by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            addresses = withContext(Dispatchers.IO) { runCatching { LocalNetworkResolver.addresses() }.getOrDefault(emptyList()) }
+            if (addresses.none { it.address == selectedAddress }) selectedAddress = addresses.firstOrNull()?.address.orEmpty()
+            delay(5000)
+        }
+    }
     fun decode(uri:Uri) {
         scope.launch {
             runCatching {withContext(Dispatchers.IO) {try {readCode(ctx,uri)} finally {
@@ -71,6 +82,9 @@ private fun readCode(ctx:Context,uri:Uri):String {
         }
     }
     val scan=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(::decode) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) android.widget.Toast.makeText(ctx, "已关闭通知权限，仍可在系统任务管理中停止服务", android.widget.Toast.LENGTH_LONG).show()
+    }
     val capture=remember {
         val dir=java.io.File(ctx.cacheDir,"room-qr").apply { mkdirs() }
         androidx.core.content.FileProvider.getUriForFile(ctx,ctx.packageName+".roomqr",java.io.File(dir,"scan.jpg"))
@@ -79,21 +93,44 @@ private fun readCode(ctx:Context,uri:Uri):String {
         if(ok) decode(capture)
     }
     Text("局域网协作",style=MaterialTheme.typography.titleLarge)
-    if(!room.running) {
+    if(!room.running && !room.hosting) {
         var discovered by remember { mutableStateOf("") }
         DisposableEffect(Unit) {
             val stop=discover(ctx) { scope.launch { discovered=it;if(url.isBlank()) url=it } }
             onDispose {stop()}
         }
-        if(discovered.isNotBlank()) TextButton({url=discovered}) {Text("发现服务 · "+discovered)}
-        OutlinedTextField(url,{url=it.trim()},Modifier.fillMaxWidth(),label={Text("中继地址 http://主机:8787")},singleLine=true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = localHost, onClick = { localHost = true }); Text("本机建房")
+            RadioButton(selected = !localHost, onClick = { localHost = false }); Text("独立中继")
+        }
+        if (localHost) {
+            Text("本机地址")
+            if (addresses.isEmpty()) Text("未发现局域网地址，请连接 Wi-Fi 或热点")
+            addresses.forEach { address ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selectedAddress == address.address, onClick = { selectedAddress = address.address })
+                    Text("${address.interfaceName} · ${address.address}")
+                }
+            }
+            Text("其他设备需连接同一网络，部分公共 Wi-Fi 会阻止设备互访。", style = MaterialTheme.typography.bodySmall)
+        }
+        if (!localHost || entry.isNotBlank()) {
+            if(discovered.isNotBlank()) TextButton({url=discovered}) {Text("发现服务 · "+discovered)}
+            OutlinedTextField(url,{url=it.trim()},Modifier.fillMaxWidth(),label={Text("加入地址 http://主机:8787")},singleLine=true)
+        }
         OutlinedTextField(name,{name=it.take(20)},Modifier.fillMaxWidth(),label={Text("显示名称")},singleLine=true)
         Text("建房将分享当前整本笔记及附件。请使用可信局域网，默认仅观摩。")
         Row(verticalAlignment=Alignment.CenterVertically) {
             Switch(encrypt,{encrypt=it})
             Text("  加密房间")
             Spacer(Modifier.weight(1f))
-            Button({room.start(url,"",name,if(encrypt) newKey() else "")},enabled=url.isNotBlank()){Text("创建房间")}
+            Button({ if (localHost) {
+                if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                room.startLocal(selectedAddress, name, if(encrypt) newKey() else "")
+            }
+                else room.start(url,"",name,if(encrypt) newKey() else "") },
+                enabled=if(localHost) selectedAddress.isNotBlank() else url.isNotBlank()){Text("创建房间")}
         }
         OutlinedTextField(entry,{entry=it.trim()},Modifier.fillMaxWidth(),label={Text("六位房间码或完整邀请链接")},singleLine=true)
         Row {
@@ -107,6 +144,9 @@ private fun readCode(ctx:Context,uri:Uri):String {
                 else room.start(if(parts.size==2) parts.first() else url,code,name,entry.substringAfter("&key=",""))
             }) {Text("加入并新建副本")}
         }
+    } else if (room.hosting && !room.running) {
+        Text("正在启动本机协作服务…")
+        TextButton({ room.stop() }) { Text("取消") }
     } else {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("房间 "+room.code+" · "+room.members.size+" 人",Modifier.weight(1f))

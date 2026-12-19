@@ -12,6 +12,7 @@ import kotlinx.serialization.*
 import kotlinx.serialization.json.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import com.mathboard.nativeapp.collab.host.CollabHostService
 
 internal class CollabSessionController(private val a:MainActivity) {
     var status by mutableStateOf("")
@@ -22,7 +23,33 @@ internal class CollabSessionController(private val a:MainActivity) {
     var follow by mutableStateOf(true)
     var members by mutableStateOf(emptyList<Pair<String,String>>())
     var running by mutableStateOf(false)
+    var hosting by mutableStateOf(false)
     private var session:Session?=null
+    fun startLocal(ip: String, name: String, key: String) {
+        if (a.uiState.compare != null) { status = "请先退出左右对照"; return }
+        if (running || hosting) return
+        hosting = true
+        status = "正在启动本机服务…"
+        CollabHostService.onReady = { port ->
+            start("http://127.0.0.1:$port", "", name, key, "http://$ip:$port")
+        }
+        CollabHostService.onAddressChanged = { address, port ->
+            if (address.isBlank()) { link = ""; status = "没有可用的局域网地址，请连接 Wi-Fi 或热点" }
+            else {
+                session?.updatePublicAddress("http://$address:$port")
+                if (status.startsWith("没有可用") && code.isNotEmpty()) status = "已连接"
+            }
+        }
+        CollabHostService.onStopped = { error ->
+            hosting = false
+            stop()
+            if (error != null) status = error
+        }
+        runCatching { CollabHostService.start(a, ip) }.onFailure {
+            hosting = false; CollabHostService.onReady = null; CollabHostService.onStopped = null; CollabHostService.onAddressChanged = null
+            status = "本机服务启动失败：${it.message}"
+        }
+    }
     fun start(url:String,room:String,name:String,key:String,publicAddress:String=url) {
         if(a.uiState.compare!=null) {status="请先退出左右对照";return}
         if(running) return
@@ -33,6 +60,7 @@ internal class CollabSessionController(private val a:MainActivity) {
     }
     fun stop() {
         session?.close();session=null;running=false;members=emptyList()
+        if (hosting) { hosting = false; CollabHostService.onReady = null; CollabHostService.onStopped = null; CollabHostService.onAddressChanged = null; CollabHostService.stop(a) }
         link="";code="";host=false;edit=false;follow=true;status=""
     }
     fun policy(write:Boolean,lock:Boolean,kick:String="")=session?.client?.policy(write,lock,kick)
@@ -42,7 +70,11 @@ internal class CollabSessionController(private val a:MainActivity) {
     fun page() { session?.page() }
     fun switching(doc:NotebookDoc) { if(running && session?.book!==doc) stop() }
 
-    private inner class Session(url:String,room:String,name:String,key:String,private val publicAddress:String) {
+    private inner class Session(url:String,room:String,name:String,key:String,private var publicAddress:String) {
+        fun updatePublicAddress(address: String) {
+            publicAddress = address
+            if (host && code.isNotEmpty()) link = publicAddress + "/join/" + code + if (client.key.isEmpty()) "" else "#room=$code&key=" + client.key
+        }
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         val client=LanCollabClient(url,room,key,name,scope,::receive) { message->
             status=message
@@ -188,6 +220,7 @@ internal class CollabSessionController(private val a:MainActivity) {
                         val m=list.getJSONObject(it)
                         m.getString("id") to (m.getString("name")+" · "+m.getString("role"))
                     }
+                    if (hosting && host) CollabHostService.updateRoom(code, members.size)
                     viewers.retainAll(members.map { it.first }.toSet())
                     val unlocked=!edit&&f.getBoolean("edit")
                     val locked=!follow&&f.getBoolean("follow")

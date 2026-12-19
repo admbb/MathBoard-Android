@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.mjs",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test && node sync-android-assets.mjs --check",
     "start": "node server.mjs"
   },
   "keywords": [],

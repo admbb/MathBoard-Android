@@ -14,6 +14,9 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+# Ktor's optional desktop debugger detector is not available on Android.
+-dontwarn java.lang.management.ManagementFactory
+-dontwarn java.lang.management.RuntimeMXBean
 
 -keep class com.mathboard.nativeapp.rust.RustMathCore { *; }
 -keep class ai.onnxruntime.** { *; }

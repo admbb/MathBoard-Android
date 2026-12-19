@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 841
-        versionName = "7.19.0-notebook-smx620"
+        versionCode = 842
+        versionName = "7.20.0-local-host-preview"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -73,6 +73,10 @@ android {
 }
 
 dependencies {
+    implementation("io.ktor:ktor-server-core-jvm:2.3.13")
+    implementation("io.ktor:ktor-server-cio-jvm:2.3.13")
+    implementation("io.ktor:ktor-server-websockets-jvm:2.3.13")
+    implementation("org.slf4j:slf4j-nop:1.7.36")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
