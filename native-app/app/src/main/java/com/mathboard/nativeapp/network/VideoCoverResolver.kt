@@ -29,7 +29,7 @@ class VideoCoverResolver {
         val useIframeWrapper: Boolean = false
     )
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)

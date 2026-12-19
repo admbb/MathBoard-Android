@@ -28,7 +28,7 @@ class OnlineOcrClient(context: Context) {
     private val prefs: PreferenceBank.Section? by lazy { runCatching { SecureCredentialStore.open(appContext).section("cloud") }.getOrNull() }
     val secureStorageAvailable: Boolean get() = prefs != null
     private val revision = androidx.compose.runtime.mutableIntStateOf(0)
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(false)

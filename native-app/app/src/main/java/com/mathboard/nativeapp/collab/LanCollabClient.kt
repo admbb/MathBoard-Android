@@ -41,9 +41,12 @@ internal class LanCollabClient(
     private var secret=""
     @Volatile private var ticket=""
     @Volatile private var socket:WebSocket?=null
+    @Volatile private var stopped=false
+    private val callLock = Any()
+    private val activeCalls = mutableSetOf<Call>()
     private var retries=0
-    private val http=OkHttpClient.Builder().pingInterval(20,TimeUnit.SECONDS)
-        .proxy(Proxy.NO_PROXY).followRedirects(false).dns(object:Dns {
+    private val http=com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder().pingInterval(20,TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool()).proxy(Proxy.NO_PROXY).followRedirects(false).dns(object:Dns {
             override fun lookup(hostname:String):List<InetAddress> {
                 val addresses=InetAddress.getAllByName(endpoint.host).toList()
                 if(addresses.any { !it.isSiteLocalAddress&&!it.isLoopbackAddress&&!it.isLinkLocalAddress })
@@ -93,7 +96,12 @@ internal class LanCollabClient(
         }
     }
     fun reconnect() { socket?.cancel() }
-    fun stop() { socket?.cancel();socket=null;http.dispatcher.cancelAll();http.connectionPool.evictAll() }
+    fun stop() {
+        val calls = synchronized(callLock) { stopped=true; activeCalls.toList() }
+        socket?.cancel();socket=null
+        calls.forEach { it.cancel() }
+        http.connectionPool.evictAll()
+    }
     fun policy(edit:Boolean,follow:Boolean,kick:String="") {
         socket?.send(JSONObject().put("type","policy").put("edit",edit).put("follow",follow).put("kick",kick).toString())
     }
@@ -111,9 +119,18 @@ internal class LanCollabClient(
             "$room:${f.getString("type")}").decodeToString()
     }
     private val uploaded=mutableMapOf<String,String>()
+    private fun <T> execute(request: Request, block: (Response) -> T): T {
+        val call = synchronized(callLock) {
+            check(!stopped) { "协作会话已关闭" }
+            http.newCall(request).also { activeCalls.add(it) }
+        }
+        return try { call.execute().use(block) } finally { synchronized(callLock) { activeCalls.remove(call) } }
+    }
     private fun request(hash:String):Request.Builder {
+        check(!stopped) { "协作会话已关闭" }
         require(hash.matches(Regex("[a-f0-9]{64}")))
         return Request.Builder().url("$base/rooms/$room/blobs/$hash").header("Authorization","Bearer $ticket")
+            .tag(LanCollabClient::class.java, this)
     }
     fun upload(bytes:ByteArray):String {
         require(bytes.size in 1..(40*1024*1024-28)) { "附件超过 40 MB" }
@@ -121,15 +138,15 @@ internal class LanCollabClient(
         return uploaded.getOrPut(digest) {
             val data=crypto.transform(bytes,true,"$room:blob")
             val hash=sha(data)
-            if(!http.newCall(request(hash).head().build()).execute().use { it.isSuccessful }) {
-                http.newCall(request(hash).put(data.toRequestBody()).build()).execute().use {
+            if(!execute(request(hash).head().build()) { it.isSuccessful }) {
+                execute(request(hash).put(data.toRequestBody()).build()) {
                     check(it.isSuccessful) { "附件上传失败 ${it.code}" }
                 }
             }
             hash
         }
     }
-    fun download(hash:String):ByteArray = http.newCall(request(hash).build()).execute().use { res ->
+    fun download(hash:String):ByteArray = execute(request(hash).build()) { res ->
         val b=requireNotNull(res.body)
         require(res.isSuccessful&&b.contentLength() in 1..41943040) { "附件缺失或长度无效" }
         val bytes=b.bytes()

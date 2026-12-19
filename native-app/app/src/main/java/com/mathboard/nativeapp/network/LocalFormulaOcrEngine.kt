@@ -48,7 +48,7 @@ class LocalFormulaOcrEngine(private val context: Context) {
     private val decoderFile = File(modelDir, "decoder_model.onnx")
     private val tokenizerFile = File(modelDir, "tokenizer.json")
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)

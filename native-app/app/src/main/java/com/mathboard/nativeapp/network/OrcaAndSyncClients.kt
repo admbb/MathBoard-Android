@@ -34,7 +34,7 @@ class OrcaAiClient(
     private val lanClient: OrcaLanRpcClient? = null
 ) {
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
@@ -212,7 +212,7 @@ class OrcaAiClient(
 class LanSyncClient(context: Context) {
 
     private val prefs = com.mathboard.nativeapp.storage.SettingsRepository(context.applicationContext).sync
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followSslRedirects(false)

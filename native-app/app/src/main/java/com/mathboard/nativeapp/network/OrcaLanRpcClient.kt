@@ -71,7 +71,7 @@ class OrcaLanRpcClient(context: Context) {
 
     private val prefs = runCatching { SecureCredentialStore.open(context).section("orca") }.getOrNull()
     val secureStorageAvailable get() = prefs != null
-    private val wsHttpClient = OkHttpClient.Builder()
+    private val wsHttpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)
