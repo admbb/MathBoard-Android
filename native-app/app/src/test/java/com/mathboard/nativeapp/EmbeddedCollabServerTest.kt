@@ -13,6 +13,23 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class EmbeddedCollabServerTest {
+    @Test fun portConflictIsReportedAndPortIsReleased() {
+        val reserved = ServerSocket(0)
+        val port = reserved.localPort
+        val dir = Files.createTempDirectory("mathboard-port").toFile()
+        val relay = EmbeddedCollabServer(dir) { null }
+        try {
+            assertThrows(Exception::class.java) { relay.start(port) }
+        } finally { reserved.close(); relay.stop() }
+        val retry = EmbeddedCollabServer(dir) { null }
+        try {
+            retry.start(port)
+            OkHttpClient().newCall(Request.Builder().url("http://127.0.0.1:$port/health").build()).execute().use {
+                assertEquals(200, it.code)
+            }
+        } finally { retry.stop() }
+        ServerSocket(port).use { assertTrue(it.isBound) }
+    }
     @Test fun rejectsCrossOriginAndRevokesKickedClient() {
         val port = ServerSocket(0).use { it.localPort }
         val dir = Files.createTempDirectory("mathboard-kick").toFile()
@@ -49,10 +66,14 @@ class EmbeddedCollabServerTest {
             val (peer, peerEvents) = connect()
             peer.send(JSONObject().put("type", "join").put("id", "student-1").put("room", room).toString())
             val joined = JSONObject(await(peerEvents) { it.contains("\"joined\"") })
+            val (resumed, resumedEvents) = connect()
+            resumed.send(JSONObject().put("type", "join").put("id", "student-1").put("room", room).put("resume", joined.getString("resume")).toString())
+            val resumedJoin = JSONObject(await(resumedEvents) { it.contains("\"joined\"") })
+            assertEquals("closed:4001", await(peerEvents) { it.startsWith("closed:") })
             host.send(JSONObject().put("type", "policy").put("kick", "student-1").toString())
-            assertEquals("closed:4004", await(peerEvents) { it.startsWith("closed:") })
+            assertEquals("closed:4004", await(resumedEvents) { it.startsWith("closed:") })
             val (again, againEvents) = connect()
-            again.send(JSONObject().put("type", "join").put("id", "student-1").put("room", room).put("resume", joined.getString("resume")).toString())
+            again.send(JSONObject().put("type", "join").put("id", "student-1").put("room", room).put("resume", resumedJoin.getString("resume")).toString())
             assertEquals("closed:4003", await(againEvents) { it.startsWith("closed:") })
         } finally { sockets.forEach { it.cancel() }; relay.stop(); client.dispatcher.executorService.shutdown() }
     }
