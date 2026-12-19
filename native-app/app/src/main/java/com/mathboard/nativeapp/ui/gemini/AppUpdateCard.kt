@@ -29,12 +29,21 @@ internal data class ReleaseFetch(val payload: String, val etag: String?)
 
 internal object AppUpdates {
     private val client = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
-    fun parse(json: String): AppRelease? {
-        val root = JSONObject(json)
-        val assets = root.getJSONArray("assets")
+    fun parse(json: String, debug: Boolean = false): AppRelease? {
+        if (!debug) return parseAsset(JSONObject(json), false)
+        val releases = org.json.JSONArray(json)
+        return (0 until releases.length()).mapNotNull { index ->
+            val root = releases.optJSONObject(index) ?: return@mapNotNull null
+            if (root.optBoolean("draft")) null else parseAsset(root, true)
+        }.maxByOrNull { it.code }
+    }
+
+    private fun parseAsset(root: JSONObject, debug: Boolean): AppRelease? {
+        val suffix = if (debug) "-debug" else ""
+        val assets = root.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
-            val code = Regex("^MathBoard-([0-9]+)-arm64\\.apk$").matchEntire(asset.optString("name"))?.groupValues?.get(1)?.toLongOrNull() ?: continue
+            val code = Regex("^MathBoard-([0-9]+)-arm64${suffix}\\.apk$").matchEntire(asset.optString("name"))?.groupValues?.get(1)?.toLongOrNull() ?: continue
             val digest = asset.optString("digest").removePrefix("sha256:")
             val url = asset.optString("browser_download_url")
             val size = asset.optLong("size")
@@ -44,28 +53,30 @@ internal object AppUpdates {
         return null
     }
     @Synchronized fun check(context: android.content.Context, force: Boolean = false): AppRelease? {
-        val prefs = context.applicationContext.getSharedPreferences("app_update_cache", android.content.Context.MODE_PRIVATE)
-        val cached = prefs.getString("release", null)?.takeIf { runCatching { parse(it) != null }.getOrDefault(false) }
+        val debug = context.packageName.endsWith(".debug")
+        val endpoint = if (debug) "releases?per_page=30" else "releases/latest"
+        val prefs = context.applicationContext.getSharedPreferences(if (debug) "debug_update_cache" else "app_update_cache", android.content.Context.MODE_PRIVATE)
+        val cached = prefs.getString("release", null)?.takeIf { runCatching { parse(it, debug) != null }.getOrDefault(false) }
         val checked = prefs.getLong("checked_at", 0L)
-        if (!force && cached != null && isReleaseCacheFresh(System.currentTimeMillis(), checked)) return parse(cached)
-        val fetched = fetch(client, "https://api.github.com/repos/admbb/MathBoard-Android/releases/latest", cached, prefs.getString("etag", null))
-        val result = requireNotNull(parse(fetched.payload)) { "发布信息中没有可验证的安装包" }
+        if (!force && cached != null && isReleaseCacheFresh(System.currentTimeMillis(), checked)) return parse(cached, debug)
+        val fetched = fetch(client, "https://api.github.com/repos/admbb/MathBoard-Android/$endpoint", cached, prefs.getString("etag", null), debug)
+        val result = requireNotNull(parse(fetched.payload, debug)) { "发布信息中没有可验证的安装包" }
         prefs.edit().putString("release", fetched.payload).putString("etag", fetched.etag)
             .putLong("checked_at", System.currentTimeMillis()).apply()
         return result
     }
-    internal fun fetch(http: OkHttpClient, url: String, cached: String?, etag: String?): ReleaseFetch {
+    internal fun fetch(http: OkHttpClient, url: String, cached: String?, etag: String?, debug: Boolean = false): ReleaseFetch {
         val request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github+json")
         etag?.takeIf { cached != null && it.isNotBlank() }?.let { request.header("If-None-Match", it) }
         http.newCall(request.build()).execute().use {
             if (it.code == 304 && cached != null) {
-                requireNotNull(parse(cached)) { "缓存的发布信息无效" }
+                requireNotNull(parse(cached, debug)) { "缓存的发布信息无效" }
                 return ReleaseFetch(cached, it.header("ETag") ?: etag)
             }
             check(it.isSuccessful) { "检查更新失败（${it.code}）" }
             val body = it.body?.string() ?: error("更新信息为空")
-            check(parse(body) != null) { "发布信息中没有可验证的安装包" }
+            check(parse(body, debug) != null) { "发布信息中没有可验证的安装包" }
             return ReleaseFetch(body, it.header("ETag"))
         }
     }
@@ -94,6 +105,17 @@ internal object AppUpdates {
             }
             check(hash.digest().joinToString("") { "%02x".format(it) } == release.digest) { "更新文件校验失败" }
             check(temp.renameTo(target) || run { temp.copyTo(target, overwrite = true); temp.delete(); true })
+            val pm = context.packageManager
+            val flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            val apk = pm.getPackageArchiveInfo(target.absolutePath, flag)
+            val installed = pm.getPackageInfo(context.packageName, flag)
+            val signer = installed.signingInfo?.apkContentsSigners?.singleOrNull()
+            if (apk == null || apk.packageName != context.packageName || apk.longVersionCode != release.code ||
+                apk.longVersionCode <= installed.longVersionCode || signer == null ||
+                apk.signingInfo?.apkContentsSigners?.singleOrNull() != signer) {
+                target.delete()
+                error("安装包版本、应用 ID 或签名不匹配，已停止更新")
+            }
             return target
         } finally { temp.delete() }
     }

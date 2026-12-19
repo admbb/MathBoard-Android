@@ -69,7 +69,10 @@ class OrcaLanRpcClient(context: Context) {
         val scope: String = ""
     )
 
-    private val prefs = runCatching { SecureCredentialStore.open(context).section("orca") }.getOrNull()
+    private val appContext = context.applicationContext
+    private val prefs by lazy {
+        runCatching { SecureCredentialStore.open(appContext).section("orca") }.getOrNull()
+    }
     val secureStorageAvailable get() = prefs != null
     private val wsHttpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .followRedirects(false)

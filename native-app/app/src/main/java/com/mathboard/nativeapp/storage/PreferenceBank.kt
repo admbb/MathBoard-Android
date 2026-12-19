@@ -77,7 +77,7 @@ internal fun merged(current: Preferences, prefix: String, delta: Map<String, Any
 
 internal object PreferenceStores {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val banks = mutableMapOf<String, Result<PreferenceBank>>()
+    private val banks = java.util.concurrent.ConcurrentHashMap<String, Lazy<Result<PreferenceBank>>>()
     private val names = listOf("mathboard_prefs", "canvas_tools", "references", "assistant_teaching",
         "mathboard_window_layouts_v1", "mathboard_lan_sync")
 
@@ -86,10 +86,11 @@ internal object PreferenceStores {
             merged(current, "$name/", prefs.getAll(), true)
         } })
 
-    @Synchronized fun open(app: Context, name: String, serializer: () -> Serializer<Preferences>,
+    fun open(app: Context, name: String, serializer: () -> Serializer<Preferences>,
                            migrations: List<DataMigration<Preferences>>): PreferenceBank {
         val file = File(app.noBackupFilesDir, "datastore/$name.preferences_pb")
-        return banks.getOrPut(file.absolutePath) {
+        // Only callers of the same file wait for its first read. Keystore work must not block brush settings.
+        return banks.computeIfAbsent(file.absolutePath) { lazy {
             val report = {
                 android.os.Handler(app.mainLooper).post {
                     android.widget.Toast.makeText(app, "设置未写入，已保留原文件，请检查可用空间", android.widget.Toast.LENGTH_LONG).show()
@@ -104,6 +105,6 @@ internal object PreferenceStores {
                 report()
                 PreferenceBank(null, emptyPreferences(), scope, report)
             }
-        }.getOrThrow()
+        } }.value.getOrThrow()
     }
 }

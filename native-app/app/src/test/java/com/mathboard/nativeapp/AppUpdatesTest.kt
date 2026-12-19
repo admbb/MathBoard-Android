@@ -44,6 +44,12 @@ class AppUpdatesTest {
         val hash = "a".repeat(64)
         val json = """{"tag_name":"v7.19.0","body":"更新说明","assets":[{"name":"MathBoard-841-arm64.apk","digest":"sha256:$hash","size":123,"browser_download_url":"https://github.com/admbb/MathBoard-Android/releases/download/v7.19.0/MathBoard-841-arm64.apk"}]}"""
         val release = requireNotNull(AppUpdates.parse(json))
+        val debug = json.replace("-arm64.apk", "-arm64-debug.apk")
+        val next = debug.replace("841", "849")
+        val draft = debug.replace("841", "850").replace("{\"tag_name", "{\"draft\":true,\"tag_name")
+        assertNull(AppUpdates.parse(debug))
+        assertNull(AppUpdates.parse("[$json]", true))
+        assertEquals(849L, AppUpdates.parse("[$draft,$json,$debug,$next]", true)?.code)
         assertEquals(841L, release.code)
         assertEquals(hash, release.digest)
         assertEquals("更新说明", release.notes)
