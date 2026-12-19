@@ -112,12 +112,8 @@ internal fun SettingsSheet(
         }
 
         // Local ONNX Formula OCR Model Card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GeminiSectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("离线公式小模型 (Pix2Text-MFR)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
                     val badgeText = when (localOcrStatus.state) {
@@ -150,12 +146,8 @@ internal fun SettingsSheet(
         }
 
         // Local ML Kit Chinese Handwriting-to-Text Model Card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GeminiSectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("离线手写转文字 (ML Kit 中文)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -221,21 +213,17 @@ internal fun SettingsSheet(
             }) { Text("保存并设为默认 AI") }
         } else {
             Text("局域网直连 · 端到端加密", style = MaterialTheme.typography.titleMedium)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GeminiSectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(lanStatusMsg, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                        shape = GeminiTokens.FieldShape,
                         value = pairCodeInput,
                         visualTransformation = PasswordVisualTransformation(),
                         onValueChange = { pairCodeInput = it },
                         label = { Text("粘贴 Orca 配对码（orca://pair?code=...）") },
                         singleLine = true,
-                        
+
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -261,55 +249,55 @@ internal fun SettingsSheet(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                            shape = GeminiTokens.FieldShape,
                             value = lanHost,
                             onValueChange = { lanHost = it },
                             label = { Text("局域网 IP") },
                             placeholder = { Text("192.168.x.x") },
                             singleLine = true,
-                            
+
                             modifier = Modifier.weight(2f)
                         )
                         OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                            shape = GeminiTokens.FieldShape,
                             value = lanPort,
                             onValueChange = { lanPort = it.filter { ch -> ch.isDigit() }.take(5) },
                             label = { Text("端口") },
                             singleLine = true,
-                            
+
                             modifier = Modifier.weight(1f)
                         )
                     }
                     OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                        shape = GeminiTokens.FieldShape,
                         value = lanToken,
                         onValueChange = { lanToken = it },
                         label = { Text("设备 Token (deviceToken)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        
+
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                        shape = GeminiTokens.FieldShape,
                         value = lanPubKey,
                         onValueChange = { lanPubKey = it },
                         label = { Text("服务端 Curve25519 公钥 (Base64)") },
                         singleLine = true,
-                        
+
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                        shape = GeminiTokens.FieldShape,
                         value = lanAgent,
                         onValueChange = { lanAgent = it },
                         label = { Text("目标 Agent（留空自动发现，如 claude / codex）") },
                         singleLine = true,
-                        
+
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
+                        shape = GeminiTokens.FieldShape,
                         value = lanWorktree, onValueChange = { lanWorktree = it },
                         label = { Text("目标工作区 ID（留空自动选择）") },
                         singleLine = true, modifier = Modifier.fillMaxWidth()

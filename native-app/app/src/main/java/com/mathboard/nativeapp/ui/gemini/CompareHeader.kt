@@ -62,13 +62,14 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
                         }
                     }
                     IconButton({ actions.changePane(i,-1,null,false) },Modifier.size(36.dp),enabled=p.pageIndex>0) { Icon(Icons.Rounded.ChevronLeft,"上一页") }
-                    Text("${p.pageIndex+1}/${p.doc.pages.size}")
+                    Text("${p.pageIndex+1}/${p.doc.pages.size}", fontSize=13.sp, fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
                     IconButton({ actions.changePane(i,1,null,false) },Modifier.size(36.dp),enabled=p.pageIndex<p.doc.pages.lastIndex) { Icon(Icons.Rounded.ChevronRight,"下一页") }
                     Surface(onClick={actions.changePane(i,0,null,true)},shape=CircleShape,
                         color=if(state.active.ordinal==i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(Modifier.padding(horizontal=11.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            Icon(if(p.readOnly) Icons.Rounded.Lock else Icons.Rounded.Edit,if(p.readOnly) "解锁编辑" else "锁定只读",Modifier.size(16.dp))
-                            Text(if(p.readOnly) "只读" else "编辑",fontSize=12.sp)
+                            val tint = if(state.active.ordinal==i) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            Icon(if(p.readOnly) Icons.Rounded.Lock else Icons.Rounded.Edit,if(p.readOnly) "解锁编辑" else "锁定只读",Modifier.size(16.dp),tint=tint)
+                            Text(if(p.readOnly) "只读" else "编辑",fontSize=12.sp,color=tint)
                         }
                     }
                 }
@@ -97,7 +98,7 @@ internal fun CompareDivider(desk: Studio) {
                     desk.adjust((desk.fraction+dx/total).coerceIn(minFraction,1f-minFraction))
                 }
             },contentAlignment=Alignment.Center) {
-            Box(Modifier.size(6.dp,48.dp).background(Color(0xff8294ad), CircleShape))
+            Box(Modifier.size(6.dp,48.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
         }
     }
 }

@@ -528,10 +528,7 @@ fun GeminiWorkspaceOverlay(
                             if (state.insertOpen) TextButton(onClick = { state.activeSheet = null }) { Text("‹  返回插入") }
                             if (currentSheet == WorkspaceSheet.RUST_CALC) Text("函数图像", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.weight(1f))
-                            IconToggleButton(checked = state.insertPinned, onCheckedChange = { state.insertPinned = it }) {
-                                Icon(Icons.Rounded.PushPin, contentDescription = if (state.insertPinned) "取消钉住" else "钉住",
-                                    tint = if (state.insertPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            GeminiPinButton(state.insertPinned, { state.insertPinned = it })
                             IconButton(onClick = { state.activeSheet = null }) { Icon(Icons.Rounded.Close, "关闭") }
                         }
                         val simple = currentSheet in listOf(WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC, WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT, WorkspaceSheet.OCR_RESULT)
@@ -1250,7 +1247,7 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (state.canvasMode == CanvasMode.A4_PAGED) {
+        if (state.canvasMode == CanvasMode.A4_PAGED && !state.insertWide) {
             GeminiActionCard(Icons.Rounded.AutoStories, "A4 笔记本设置", "翻页手势、默认模板和封面", Modifier.fillMaxWidth()) {
                 state.activeSheet = WorkspaceSheet.NOTEBOOK
             }
@@ -1258,11 +1255,16 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
         Text("导出、同步与偏好", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         if (state.insertWide) {
             @Composable fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, click: () -> Unit) {
-                TextButton(onClick = click, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
-                    Text(label, Modifier.weight(1f))
+                Surface(onClick = click, modifier = Modifier.fillMaxWidth(), shape = GeminiTokens.CardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
+            if (state.canvasMode == CanvasMode.A4_PAGED) action("A4 笔记本设置", Icons.Rounded.AutoStories) { state.activeSheet = WorkspaceSheet.NOTEBOOK }
             action("导出批注 PDF", Icons.Rounded.PictureAsPdf) { state.activeSheet = null; actions.onExportPdf() }
             action("导出当前页 PNG", Icons.Rounded.Image) { state.activeSheet = null; actions.onExportPng() }
             action("专注全屏书写", Icons.Rounded.Fullscreen) { state.activeSheet = null; actions.onToggleFocusMode() }
@@ -1290,7 +1292,7 @@ private fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
             GeminiActionCard(Icons.Rounded.UploadFile, "恢复 .mathnote", "导入已有备份", Modifier.weight(1f)) {
                 state.activeSheet = null; actions.onImportMathNote()
             }
-            GeminiActionCard(Icons.Rounded.CloudSync, "多设备同步", "Homelab Sync", Modifier.weight(1f)) {
+            GeminiActionCard(Icons.Rounded.CloudSync, "局域网协作与同步", "房间与笔记同步", Modifier.weight(1f)) {
                 state.activeSheet = WorkspaceSheet.LAN_SYNC
             }
         }

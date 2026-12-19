@@ -83,16 +83,7 @@ internal fun ReferenceWindow(d:Studio,signal:Color,tab:Int,progress:String,onTab
                     Column(Modifier.fillMaxSize().padding(start=12.dp,end=24.dp,bottom=12.dp)) {
                         Row(Modifier.fillMaxWidth().height(52.dp).drag(false),verticalAlignment=Alignment.CenterVertically) {
                             Icon(Icons.Rounded.DragIndicator,"移动预览窗口",Modifier.size(24.dp),colors.onSurfaceVariant)
-                            Row(Modifier.background(colors.surfaceContainerHigh,CircleShape).padding(3.dp),
-                                verticalAlignment=Alignment.CenterVertically) {
-                                listOf("笔记","PDF","图库").forEachIndexed { i,name ->
-                                    Box(Modifier.width(if(b.w<350) 44.dp else 54.dp).height(30.dp)
-                                        .background(if(tab==i) colors.primaryContainer else Color.Transparent,CircleShape)
-                                        .clickable { onTab(i) },contentAlignment=Alignment.Center) {
-                                        Text(name,fontSize=13.sp,maxLines=1,color=if(tab==i) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                                    }
-                                }
-                            }
+                            GeminiSegmentedTabs(listOf("笔记", "PDF", "图库"), tab, onTab)
                             Spacer(Modifier.weight(1f))
                             IconButton({large=!large},Modifier.size(36.dp)) {
                                 Icon(if(large) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
@@ -114,13 +105,16 @@ internal fun ReferenceWindow(d:Studio,signal:Color,tab:Int,progress:String,onTab
             }
         }
         if(!d.expanded) {
-            Column(Modifier.offset(y=(maxHeight*.35f-36.dp).coerceAtLeast(0.dp))
-                .size(36.dp,76.dp).systemGestureExclusion().clickable { d.expanded=true },
-                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+            Surface(onClick={ d.expanded=true }, modifier=Modifier.offset(y=(maxHeight*.35f-36.dp).coerceAtLeast(0.dp))
+                .size(36.dp,76.dp).systemGestureExclusion(),
+                shape=RoundedCornerShape(topEnd=18.dp,bottomEnd=18.dp),color=colors.surfaceContainerLow,
+                shadowElevation=4.dp,border=BorderStroke(.6.dp,colors.outlineVariant)) {
+              Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                 Icon(when(tab){0->Icons.Rounded.MenuBook;1->Icons.Rounded.PictureAsPdf;else->Icons.Rounded.PhotoLibrary},
                     null,Modifier.size(17.dp),colors.primary)
                 Text(progress,fontSize=10.sp,maxLines=1,color=colors.onSurfaceVariant)
                 Icon(Icons.Rounded.ChevronRight,"展开资料",tint=colors.primary)
+              }
             }
         }
     }

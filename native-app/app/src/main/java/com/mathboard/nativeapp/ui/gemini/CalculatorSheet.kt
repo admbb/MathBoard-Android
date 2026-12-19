@@ -42,7 +42,7 @@ internal fun CalculatorSheet() {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GeminiSectionTitle("计算器")
-        OutlinedTextField(expression, { expression = it; result = "" }, Modifier.fillMaxWidth(),
+        OutlinedTextField(expression, { expression = it; result = ""; error = false }, Modifier.fillMaxWidth(),
             label = { Text("算式") }, singleLine = true, shape = GeminiTokens.FieldShape)
         Text(result.ifBlank { "输入算式后计算" }, modifier = Modifier.fillMaxWidth(),
             textAlign = if (error) TextAlign.Start else TextAlign.End,
@@ -56,10 +56,10 @@ internal fun CalculatorSheet() {
                 row.forEach { key ->
                     val action = {
                         when (key) {
-                            "清空" -> { expression = ""; result = "" }
-                            "⌫" -> { expression = expression.dropLast(1); result = "" }
+                            "清空" -> { expression = ""; result = ""; error = false }
+                            "⌫" -> { expression = expression.dropLast(1); result = ""; error = false }
                             "=" -> calculate()
-                            else -> { expression += when (key) { "÷" -> "/"; "×" -> "*"; "−" -> "-"; else -> key }; result = "" }
+                            else -> { expression += when (key) { "÷" -> "/"; "×" -> "*"; "−" -> "-"; else -> key }; result = ""; error = false }
                         }
                     }
                     val modifier = Modifier.weight(1f).heightIn(min = 48.dp)

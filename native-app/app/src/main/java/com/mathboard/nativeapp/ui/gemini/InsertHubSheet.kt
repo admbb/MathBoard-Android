@@ -35,11 +35,7 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                 Text("插入到画布", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold)
                 if (side) {
-                    IconToggleButton(state.insertPinned, { state.insertPinned = it }) {
-                        Icon(if (state.insertPinned) Icons.Rounded.PushPin else Icons.Rounded.PushPin,
-                            if (state.insertPinned) "取消钉住" else "钉住",
-                            tint = if (state.insertPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    GeminiPinButton(state.insertPinned, { state.insertPinned = it })
                 }
                 IconButton(onClick = { state.insertOpen = false; state.activeSheet = null }) {
                     Icon(Icons.Rounded.Close, "关闭")

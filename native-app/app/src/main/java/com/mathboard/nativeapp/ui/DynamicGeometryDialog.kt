@@ -26,6 +26,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.mathboard.nativeapp.ui.gemini.GeminiComposeTheme
+import com.mathboard.nativeapp.ui.gemini.GeminiTokens
 
 object DynamicGeometryDialog {
 
@@ -38,35 +43,32 @@ object DynamicGeometryDialog {
 
     @Composable
     fun Content(dark: Boolean, dismiss: () -> Unit, insert: (String, Float, Float) -> Unit) {
-        val context = LocalContext.current
-        val colors = when {
-            android.os.Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-            android.os.Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-            dark -> darkColorScheme()
-            else -> lightColorScheme()
-        }
         val stage = remember { DynamicGeoCanvas() }
-        MaterialTheme(colorScheme = colors) {
+        GeminiComposeTheme(darkTheme = dark) {
             Dialog(onDismissRequest = dismiss) {
-                Surface(shape = MaterialTheme.shapes.extraLarge) {
-                    Column(Modifier.widthIn(max = 560.dp).padding(16.dp)) {
+                Surface(shape = GeminiTokens.SheetShape, color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 6.dp) {
+                    Column(Modifier.widthIn(max = 560.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("原生动态几何", style = MaterialTheme.typography.titleLarge)
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Template.entries.forEach { t ->
-                                    FilterChip(stage.template == t, { stage.selectTemplate(t) }, { Text(t.title) })
+                            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Template.entries.forEach { t ->
+                                        FilterChip(stage.template == t, { stage.selectTemplate(t) }, { Text(t.title) })
+                                    }
                                 }
                             }
-                            Preview(Modifier.fillMaxWidth().aspectRatio(720f / 460f).clipToBounds()) {
+                            Preview(Modifier.fillMaxWidth().aspectRatio(720f / 460f).clip(RoundedCornerShape(16.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).clipToBounds()) {
                                 stage.drawScene(drawContext.canvas.nativeCanvas, size.width, size.height)
                             }
-                            Text(stage.describeState(), color = colors.primary)
+                            Text(stage.describeState(), color = MaterialTheme.colorScheme.primary)
                             repeat(3) { i ->
                                 Text(stage.paramLabel(i))
                                 Slider(stage.params[i], { stage.params[i] = it }, valueRange = -4f..4f)
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)) {
                             TextButton(dismiss) { Text("关闭") }
                             Button({
                                 val bmp = stage.exportSnapshotBitmap(1440, 920)

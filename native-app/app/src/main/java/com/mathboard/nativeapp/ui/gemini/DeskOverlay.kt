@@ -36,7 +36,7 @@ import kotlinx.coroutines.*
 @Composable
 internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions? = null) {
     val d = state.desk
-    val signal = if (d.frozen || d.black) Color(0xffcc8218) else Color(0xff008765)
+    val signal = if (d.frozen || d.black) GeminiTokens.StatusAmber else GeminiTokens.StatusGreen
     if (d.live) {
         if (d.feed != Feed.SOURCE) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if(state.compare!=null) 1f-d.fraction else 1f).border(2.dp,signal))
         Text(when { d.black -> "已黑屏"; d.frozen -> "画面已冻结"; else -> "投屏中 · "+d.feed.title },
@@ -45,10 +45,13 @@ internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState, actions: GeminiWo
     }
     if (d.open) ReferencePane(d,signal,actions,state.compare!=null)
     if (d.panel) Surface(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=62.dp,end=12.dp)
-        .width(308.dp).heightIn(max=460.dp),shape=RoundedCornerShape(22.dp),shadowElevation=8.dp) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+        .width(308.dp).heightIn(max=460.dp),shape=GeminiTokens.SheetShape,color=MaterialTheme.colorScheme.surfaceContainerLow,shadowElevation=8.dp) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(d.live) "投屏中 · "+d.resolution else "演播投屏",Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    GeminiSectionTitle("演播投屏")
+                    GeminiStatusDot(if(d.live) "投屏中 · "+d.resolution else "未连接",if(d.live) signal else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 IconButton({d.panel=false}) { Icon(Icons.Rounded.Close,"关闭控制台") }
             }
             if (d.displays.isEmpty()) Text("未检测到独立副屏。请连接 HDMI 或无线显示器，并检查系统显示模式。",fontSize=14.sp)
@@ -60,14 +63,14 @@ internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState, actions: GeminiWo
                 }
                 if (d.source==null) Text("打开左侧资料并选择文件后可投资料。",fontSize=12.sp)
                 if(d.live) {
-                    if(d.feed!=Feed.SOURCE) Row {
+                    if(d.feed!=Feed.SOURCE) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         ViewportPolicy.entries.forEachIndexed { i,p ->
                             TextButton({d.policy=p; d.refresh()},enabled=!d.frozen && d.policy!=p,modifier=Modifier.weight(1f)) {
                                 Text(listOf("锁整页","铺页宽","跟随")[i],fontSize=12.sp)
                             }
                         }
                     }
-                    Row {
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Button({d.frozen=!d.frozen; d.refresh()}) {Text(if(d.frozen)"解冻" else "冻结")}
                         OutlinedButton({d.black=!d.black; d.refresh()}) {Text(if(d.black)"亮屏" else "黑屏")}
                     }
@@ -213,7 +216,7 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
                 if(jump) {
                     var num by remember { mutableStateOf("") }
                     Row {
-                        OutlinedTextField(num,{num=it.filter(Char::isDigit)},Modifier.weight(1f),singleLine=true)
+                        OutlinedTextField(num,{num=it.filter(Char::isDigit)},Modifier.weight(1f),singleLine=true,shape=GeminiTokens.FieldShape)
                         TextButton({go((num.toIntOrNull()?:0)-1);jump=false}) {Text("跳转")}
                     }
                 }
@@ -225,12 +228,12 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
                 if(folder && !single) LazyVerticalGrid(GridCells.Fixed(2),state=grid) {
                     items(images,key={it.uri.toString()}) { item ->
                         val src=SourcePage(item.uri,revision=item.modified+refresh)
-                        Column(Modifier.padding(3.dp).border(1.dp,if(selected==item.uri) Color(0xff1976ff) else Color.LightGray,RoundedCornerShape(12.dp))
+                        Column(Modifier.padding(3.dp).border(1.dp,if(selected==item.uri) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(12.dp))
                             .clickable {selected=item.uri;single=true}.padding(5.dp)) {
                             Box {
                                 Preview(d.pages,src,true,false,null){}
-                                IconButton({insert(src)},Modifier.align(Alignment.TopEnd).background(Color.White, RoundedCornerShape(20.dp))) {
-                                    Icon(Icons.Rounded.Add,"整图插入",tint=Color(0xff1455c6))
+                                IconButton({insert(src)},Modifier.align(Alignment.TopEnd).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=.92f), RoundedCornerShape(20.dp))) {
+                                    Icon(Icons.Rounded.Add,"整图插入",tint=MaterialTheme.colorScheme.primary)
                                 }
                             }
                             Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=12.sp)
@@ -359,8 +362,9 @@ private fun ZoomImage(b:Bitmap,crop:Boolean,region:NormalizedRegion?,onCrop:(Nor
         }) {
         Box(Modifier.fillMaxSize().graphicsLayer {scaleX=scale;scaleY=scale;translationX=pan.x;translationY=pan.y}) {
             Image(b.asImageBitmap(),null,Modifier.fillMaxSize())
+            val selectionColor=MaterialTheme.colorScheme.primary
             if(region!=null) Canvas(Modifier.fillMaxSize()) {
-                drawRect(Color(0xff1875ee),Offset(region.left*size.width,region.top*size.height),
+                drawRect(selectionColor,Offset(region.left*size.width,region.top*size.height),
                     androidx.compose.ui.geometry.Size((region.right-region.left)*size.width,(region.bottom-region.top)*size.height),
                     style=Stroke(2.dp.toPx()/scale,pathEffect=PathEffect.dashPathEffect(floatArrayOf(10f,6f))))
             }
