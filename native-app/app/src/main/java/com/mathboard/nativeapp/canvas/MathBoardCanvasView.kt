@@ -322,6 +322,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
         staticPage.dirty()
         resetContact()
+        if (doc !== document) JetpackInkMeshCache.clear()
         doc = document
         pdfBgBitmap = pdfBitmap
         clearSelection()
@@ -1940,6 +1941,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     eraserChanged = true
                 }
                 staticPage.dirty()
+                JetpackInkMeshCache.evict(stroke.id)
                 iterator.remove()
                 pieces.forEach(iterator::add)
             }
@@ -2207,6 +2209,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
         private val brushes = ThreadLocal.withInitial { StrokeBrush() }
         internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null) {
+            if (frontStart == null && predicted == null && JetpackInkMeshCache.draw(canvas, stroke)) return
             val brush = brushes.get()!!
             val pts = stroke.points
             if (pts.isEmpty()) return
