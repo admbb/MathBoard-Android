@@ -126,7 +126,10 @@ data class StrokePoint(
     val y: Float,
     val pressure: Float = 0.5f,
     val tilt: Float = 0f
-)
+) {
+    // Timing is carried by the Ink input batch, not part of coordinate equality.
+    @kotlinx.serialization.Transient var eventTimeMs: Long = -1L
+}
 
 @kotlinx.serialization.Serializable
 data class InkStroke(

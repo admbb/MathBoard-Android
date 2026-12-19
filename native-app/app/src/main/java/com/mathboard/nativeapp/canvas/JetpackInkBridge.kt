@@ -17,10 +17,13 @@ internal object JetpackInkBridge {
     fun batch(ink: InkStroke): MutableStrokeInputBatch? {
         val batch = MutableStrokeInputBatch()
         val path = if (ink.tool.isGeometry) ink.outlines().first() else ink.points
+        val origin = path.firstOrNull()?.eventTimeMs ?: -1L
+        var elapsed = -1L
         for (i in path.indices) {
             val p = path[i]
             if (!p.x.isFinite() || !p.y.isFinite()) return null
-            batch.add(InputToolType.STYLUS, p.x, p.y, i * 4L,
+            elapsed = if (origin >= 0 && p.eventTimeMs >= origin) maxOf(elapsed + 1, p.eventTimeMs - origin) else maxOf(elapsed + 1, i * 4L)
+            batch.add(InputToolType.STYLUS, p.x, p.y, elapsed,
                 pressure = p.pressure.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f, tiltRadians = p.tilt.takeIf { it.isFinite() }?.coerceIn(0f, 1.5707963f) ?: 0f,
                 orientationRadians = 0f)
         }
@@ -33,7 +36,7 @@ internal object JetpackInkBridge {
         return MutableList(inputs.size) { i ->
             inputs.populate(i, input)
             StrokePoint(input.x, input.y, if (input.hasPressure) input.pressure else .5f,
-                if (input.hasTilt) input.tiltRadians else 0f)
+                if (input.hasTilt) input.tiltRadians else 0f).apply { eventTimeMs = input.elapsedTimeMillis }
         }
     }
 
@@ -84,6 +87,13 @@ internal object JetpackInkBridge {
             else try { StrokeInputBatch.decode(Base64.getDecoder().decode(s.inkInputsB64)) }
             catch (e: RuntimeException) { if (recovery == null) throw e else null }
             catch (e: LinkageError) { if (recovery == null) throw IOException("Ink unavailable", e) else null }
+        if (inputs != null && recovery != null && inputs.size == recovery.size) {
+            val input = StrokeInput()
+            recovery.forEachIndexed { index, p ->
+                inputs.populate(index, input)
+                p.eventTimeMs = input.elapsedTimeMillis
+            }
+        }
         val restored = s.copy(points = recovery ?: extractStrokePoints(requireNotNull(inputs)),
             inkInputsB64 = "", inkRecoveryB64 = "", inkFormatVersion = if (s.hasCustomMesh) 2 else 1)
         if (inputs != null && !s.hasCustomMesh && JetpackInkBrushMapper.enabled && inputs.size in 1..96000) {

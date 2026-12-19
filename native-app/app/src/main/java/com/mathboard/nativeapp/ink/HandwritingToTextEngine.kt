@@ -57,17 +57,22 @@ class HandwritingToTextEngine(private val context: Context) {
             downloadModel()
         }
         val inkBuilder = Ink.builder()
-        var t = 0L
+        var t = -1L
+        var previousEnd = -1L
         for (stroke in strokes) {
             val points = com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(stroke).points
             if (points.isEmpty()) continue
             val sb = Ink.Stroke.builder()
-            for (pt in points) {
+            val start = points.first().eventTimeMs
+            val pause = if (previousEnd >= 0 && start > previousEnd) start - previousEnd else 40L
+            val base = if (t < 0) 0L else t + pause
+            for ((index, pt) in points.withIndex()) {
+                val elapsed = if (start >= 0 && pt.eventTimeMs >= start) pt.eventTimeMs - start else index * 8L
+                t = maxOf(t + 1L, base + elapsed)
                 sb.addPoint(Ink.Point.create(pt.x, pt.y, t))
-                t += 8L
             }
+            previousEnd = points.last().eventTimeMs
             inkBuilder.addStroke(sb.build())
-            t += 40L
         }
         val ink = inkBuilder.build()
         val recognizer = DigitalInkRecognition.getClient(

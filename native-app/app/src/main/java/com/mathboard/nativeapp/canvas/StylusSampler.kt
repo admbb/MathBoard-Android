@@ -33,7 +33,7 @@ internal class StylusSampler {
         val pressure = if (final && raw.pressure <= .08f) prev.pressure
             else prev.pressure + (raw.pressure - prev.pressure) * (dt / (dt + 3f))
         points.add(if (lag == 0f && raw.pressure == pressure) raw
-            else StrokePoint(raw.x - dx * lag, raw.y - dy * lag, pressure, raw.tilt))
+            else StrokePoint(raw.x - dx * lag, raw.y - dy * lag, pressure, raw.tilt).apply { eventTimeMs = time })
         pathLength += distance * (1f - lag)
     }
 

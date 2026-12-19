@@ -1236,7 +1236,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     dashed = effectiveTool.isGeometry && shapeDashed,
                     filled = effectiveTool.canFill && shapeFilled,
                     doubleArrow = effectiveTool == ToolType.ARROW && doubleArrow,
-                    points = mutableListOf(wp)
+                    points = mutableListOf(wp.apply { eventTimeMs = event.eventTime })
                 )
                 activeStrokeSnapped = false
                 preSnapStroke = null
@@ -1834,14 +1834,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 cancelHoldSnap()
                 boundary.exit(if (straight) stroke.points.first() else stroke.points.last(), point)
             } else point
+            val sampleTime = if (i == history) event.eventTime else event.getHistoricalEventTime(i)
+            end.eventTimeMs = sampleTime
             if (straight) {
                 if (stroke.points.size > 1) stroke.points[1] = end
                 else if (end.x != stroke.points[0].x || end.y != stroke.points[0].y) stroke.points.add(end)
             } else if (nativeWet) {
                 if (stroke.points.last() != end) stroke.points.add(end)
             } else if (stylusPen) {
-                val time = if (i == history) event.eventTime else event.getHistoricalEventTime(i)
-                sampler.append(stroke.points, end, time, zoom,
+                sampler.append(stroke.points, end, sampleTime, zoom,
                     strokeEndedAtEdge || (i == history && event.actionMasked == MotionEvent.ACTION_UP))
             } else appendIfMoved(stroke, end)
             if (strokeEndedAtEdge) break
