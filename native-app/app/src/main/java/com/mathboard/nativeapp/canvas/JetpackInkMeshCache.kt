@@ -15,7 +15,7 @@ internal object JetpackInkMeshCache {
     private val cache = object : LruCache<String, Entry>(96_000) {
         override fun sizeOf(key: String, value: Entry) = maxOf(96, value.mesh.inputs.size)
     }
-    private val renderer = ThreadLocal.withInitial { CanvasStrokeRenderer.create() }
+    private val renderer = ThreadLocal.withInitial { CanvasStrokeRenderer.create(JetpackInkTextureStore) }
     private val identity = Matrix()
     private val multiply = Paint().apply { blendMode = BlendMode.MULTIPLY }
 
@@ -37,12 +37,13 @@ internal object JetpackInkMeshCache {
     }
 
     fun getOrBuild(ink: InkStroke): Stroke? {
-        if (!JetpackInkBrushMapper.supports(ink.tool) || ink.points.isEmpty() || !ink.width.isFinite() || ink.width <= 0f) return null
+        if (!JetpackInkBrushMapper.canRender(ink) || ink.points.isEmpty() || !ink.width.isFinite() || ink.width <= 0f) return null
         val signature = ink.hashCode()
         cache.get(ink.id)?.let { if (it.signature == signature) return it.mesh }
         val batch = MutableStrokeInputBatch()
-        for (i in ink.points.indices) {
-            val p = ink.points[i]
+        val path = if (ink.tool.isGeometry) ink.outlines().first() else ink.points
+        for (i in path.indices) {
+            val p = path[i]
             if (!p.x.isFinite() || !p.y.isFinite()) return null
             batch.add(InputToolType.STYLUS, p.x, p.y, i * 4L,
                 pressure = p.pressure.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f, tiltRadians = p.tilt.takeIf { it.isFinite() }?.coerceIn(0f, 1.5707963f) ?: 0f,
@@ -54,7 +55,7 @@ internal object JetpackInkMeshCache {
     }
 
     fun draw(canvas: Canvas, ink: InkStroke): Boolean {
-        if (!enabled || !JetpackInkBrushMapper.supports(ink.tool)) return false
+        if (!enabled || !JetpackInkBrushMapper.canRender(ink)) return false
         return try {
             val mesh = getOrBuild(ink) ?: return false
             val saved = if (ink.tool == ToolType.HIGHLIGHTER) canvas.saveLayer(null, multiply) else canvas.save()
