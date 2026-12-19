@@ -46,8 +46,8 @@ internal class InkEraser(val x: Float, val y: Float, val radius: Float, private 
     }
 
     // null means untouched. An empty result means the entire stroke was erased.
-    fun erase(stroke: InkStroke, mode: EraserMode): List<InkStroke>? {
-        val paths = stroke.outlines()
+    fun erase(stroke: InkStroke, mode: EraserMode,
+              paths: List<List<StrokePoint>> = stroke.outlines()): List<InkStroke>? {
         if (!paths.any(::hit)) return null
         if (mode == EraserMode.STROKE) return emptyList()
         val result = mutableListOf<InkStroke>()
@@ -82,5 +82,35 @@ internal class InkEraser(val x: Float, val y: Float, val radius: Float, private 
             finish()
         }
         return result
+    }
+}
+
+/** Outlines and bounds are valid only for this eraser gesture. Identity keys avoid
+ * hashing every sample in a data-class stroke on every MOVE. */
+internal class EraserCandidates {
+    private class Entry(stroke: InkStroke) {
+        val paths = stroke.outlines()
+        var left = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        init {
+            for (path in paths) for (i in path.indices) {
+                val p = path[i]
+                left = minOf(left, p.x)
+                right = maxOf(right, p.x)
+                top = minOf(top, p.y)
+                bottom = maxOf(bottom, p.y)
+            }
+        }
+    }
+    private val entries = java.util.IdentityHashMap<InkStroke, Entry>()
+    fun clear() = entries.clear()
+    fun erase(eraser: InkEraser, stroke: InkStroke, mode: EraserMode): List<InkStroke>? {
+        val e = entries.getOrPut(stroke) { Entry(stroke) }
+        val r = eraser.radius
+        if (eraser.x + r < e.left || eraser.x - r > e.right ||
+            eraser.y + r < e.top || eraser.y - r > e.bottom) return null
+        return eraser.erase(stroke, mode, e.paths)?.also { entries.remove(stroke) }
     }
 }

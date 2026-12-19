@@ -362,6 +362,18 @@ class MathSmokeRunner : Instrumentation() {
         check(abs(sheet.strokes.single().points.last().y-520f)<.02f)
         view.undo()
 
+        // Press the S Pen button mid-stroke, then release the button before lifting.
+        view.activeTool = ToolType.PEN
+        send(down,100f,300f)
+        send(move,210f,300f)
+        val side = MotionEvent.obtain(time, time+3, move, 1, arrayOf(pointer), arrayOf(coords(920f,900f)),
+            0, MotionEvent.BUTTON_STYLUS_PRIMARY, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+        try { check(view.onTouchEvent(side)) } finally { side.recycle() }
+        send(up,940f,920f)
+        check(abs(sheet.strokes.single().points.last().x-210f)<.02f)
+        view.undo()
+        check(sheet.strokes.isEmpty())
+
         // Start both fingers on the desk. Lifting the last one must not insert text.
         view.activeTool=ToolType.TEXT
         view.palmRejection.stylusOnlyWriting=false

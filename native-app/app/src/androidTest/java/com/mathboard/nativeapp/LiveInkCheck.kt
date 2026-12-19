@@ -77,7 +77,12 @@ internal fun Instrumentation.checkLiveInk(): String {
         }
         main { check(visible.getBoolean(view)); check(page.strokes.isEmpty()) }
         capture("live")
-        main { send(240,MotionEvent.ACTION_UP); check(page.strokes.size==1) }
+        main {
+            send(240,MotionEvent.ACTION_UP)
+            val committed = page.strokes.single().points
+            check(committed.size <= 242) { "Pen up resampled an entire stylus stroke" }
+            check(kotlin.math.abs((committed.last().x - committed.first().x) * view.currentZoom - 360f) < .02f)
+        }
         capture("committed")
         main { view.undo(); check(page.strokes.isEmpty()); view.redo(); check(page.strokes.size==1) }
         times.sort()
