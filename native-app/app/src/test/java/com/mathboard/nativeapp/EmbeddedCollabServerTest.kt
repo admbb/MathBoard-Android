@@ -13,14 +13,37 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class EmbeddedCollabServerTest {
+    @Test fun bundledBrowserAssetsAreServedAtProtocolPaths() {
+        val port = ServerSocket(0).use { it.localPort }
+        val dir = Files.createTempDirectory("mathboard-assets").toFile()
+        val assets = java.io.File("src/main/assets/collab")
+        assertTrue("missing bundled assets", assets.isDirectory)
+        val relay = EmbeddedCollabServer(dir) { path -> java.io.File(assets, path).takeIf { it.isFile }?.readBytes() }
+        val client = OkHttpClient()
+        try {
+            relay.start(port)
+            for (path in listOf("/join/123456", "/ciphers/aes.js", "/hashes/sha2.js", "/hashes/utils.js")) {
+                client.newCall(Request.Builder().url("http://127.0.0.1:$port$path").build()).execute().use {
+                    assertEquals(path, 200, it.code)
+                    assertTrue(path, (it.body?.bytes()?.size ?: 0) > 100)
+                }
+            }
+            client.newCall(Request.Builder().url("http://127.0.0.1:$port/ciphers/MISSING.js").build()).execute().use {
+                assertEquals(404, it.code)
+            }
+        } finally { relay.stop(); client.dispatcher.executorService.shutdown() }
+    }
     @Test fun portConflictIsReportedAndPortIsReleased() {
         val reserved = ServerSocket(0)
         val port = reserved.localPort
         val dir = Files.createTempDirectory("mathboard-port").toFile()
-        val relay = EmbeddedCollabServer(dir) { null }
         try {
-            assertThrows(Exception::class.java) { relay.start(port) }
-        } finally { reserved.close(); relay.stop() }
+            repeat(3) {
+                val relay = EmbeddedCollabServer(dir) { null }
+                try { assertThrows(Exception::class.java) { relay.start(port) } }
+                finally { relay.stop() }
+            }
+        } finally { reserved.close() }
         val retry = EmbeddedCollabServer(dir) { null }
         try {
             retry.start(port)

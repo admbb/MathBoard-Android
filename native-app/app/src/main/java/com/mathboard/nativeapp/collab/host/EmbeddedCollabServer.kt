@@ -63,7 +63,7 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
     fun start(port: Int) {
         check(server == null)
         blobs.mkdirs()
-        server = embeddedServer(CIO, host = "0.0.0.0", port = port) {
+        val engine = embeddedServer(CIO, host = "0.0.0.0", port = port) {
             install(WebSockets) { pingPeriodMillis = 30_000; timeoutMillis = 30_000; maxFrameSize = 2L * 1024 * 1024; masking = false }
             intercept(ApplicationCallPipeline.Plugins) {
                 call.response.header("Cache-Control", "no-store")
@@ -130,7 +130,14 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
                 }
                 webSocket("/") { handleSocket(this) }
             }
-        }.start(wait = false)
+        }
+        try {
+            engine.start(wait = false)
+            server = engine
+        } catch (error: Throwable) {
+            runCatching { engine.stop(0, 1000) }
+            throw error
+        }
         cleanup = java.util.concurrent.Executors.newSingleThreadScheduledExecutor().also { timer ->
             timer.scheduleAtFixedRate({
                 synchronized(rooms) {

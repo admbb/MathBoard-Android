@@ -118,6 +118,13 @@ internal class CollabHostService : Service() {
                 }
                 networkCallback = network
                 runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) }
+                // Tethering interfaces are not necessarily reported as the default network.
+                scope.launch {
+                    while (isActive) {
+                        delay(5000)
+                        refreshNetwork()
+                    }
+                }
                 onReady?.invoke(port)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
