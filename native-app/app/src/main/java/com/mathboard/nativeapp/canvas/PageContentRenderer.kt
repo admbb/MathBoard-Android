@@ -34,11 +34,12 @@ private fun decodeCachedBitmap(key: String, b64: String): Bitmap? {
 
 internal fun cardScale(g: GeoGebraCard) = minOf(1f, g.width / 220f, g.height / 180f).coerceAtLeast(0f)
 
-internal fun openRect(g: GeoGebraCard): RectF {
+internal fun openRect(g: GeoGebraCard, out: RectF = RectF()): RectF {
     val scale = cardScale(g)
     val right = g.x + g.width
     val bottom = g.y + g.height
-    return RectF(right - 192 * scale, bottom - 56 * scale, right - 10 * scale, bottom - 10 * scale)
+    out.set(right - 192 * scale, bottom - 56 * scale, right - 10 * scale, bottom - 10 * scale)
+    return out
 }
 
 internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme) {

@@ -15,8 +15,14 @@ internal interface InkRendererAdapter {
 }
 
 // Carry the previous endpoint across batches without retaining the live list.
-internal fun frontSegment(stroke: InkStroke, sent: Int): InkStroke =
-    stroke.copy(points = stroke.points.subList((sent - 1).coerceAtLeast(0), stroke.points.size).toMutableList())
+internal fun frontSegment(stroke: InkStroke, sent: Int): InkStroke {
+    // StrokePoint is immutable. Snapshot just the list, without subList and toArray copies.
+    val start = (sent - 1).coerceAtLeast(0)
+    val end = stroke.points.size
+    val points = ArrayList<StrokePoint>(end - start)
+    for (i in start until end) points.add(stroke.points[i])
+    return stroke.copy(points = points)
+}
 
 /** One transparent surface for the whole workspace. The committed page always belongs to the View. */
 internal class FrontInk(host: FrameLayout) : InkRendererAdapter {

@@ -23,6 +23,15 @@ class InkLatencyTest {
         assertEquals(1999,segments)
     }
 
+    @Test fun frontSegmentKeepsBatchedPressureAndTiltAfterInputResumes() {
+        val stroke = pen()
+        repeat(12) { stroke.points.add(StrokePoint(it.toFloat(), 1f, .33f, .55f)) }
+        val expected = stroke.points.drop(6)
+        val segment = frontSegment(stroke, 7)
+        stroke.points.clear()
+        assertEquals(expected, segment.points)
+    }
+
     @Test fun appendAndPageEditUndoInOrder() {
         val old = pen()
         val added = pen()

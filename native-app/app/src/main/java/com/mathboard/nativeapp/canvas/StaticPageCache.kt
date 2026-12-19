@@ -21,15 +21,15 @@ internal class StaticPageCache {
     private var recorded = -1L
     internal var recordings = 0
         private set
-    // Recent ink is above all page content. Keep a bounded set of small display lists
-    // so lifting the pen need not re-record every old stroke, image and formula.
-    private val recent = ArrayList<RenderNode>(64)
+    // Seal small groups instead of periodically re-recording the PDF, cards and entire page.
+    // A partial group uses one node per new stroke so a lift never replays the whole tail.
+    private val groups = ArrayList<RenderNode>()
+    private val recent = ArrayList<RenderNode>(InkBatches.SIZE)
     private var baked = 0
     private var expected = 0
 
     fun appended(current: NotePage) {
-        if (page !== current || recorded != revision || current.strokes.size != expected + 1 ||
-            expected - baked >= 64) dirty()
+        if (page !== current || recorded != revision || current.strokes.size != expected + 1) dirty()
         else expected++
     }
 
@@ -38,9 +38,15 @@ internal class StaticPageCache {
         recent.clear()
     }
 
+    private fun releaseInk() {
+        releaseRecent()
+        for (i in groups.indices) groups[i].discardDisplayList()
+        groups.clear()
+    }
+
     fun dirty() { revision++ }
     fun release() {
-        releaseRecent()
+        releaseInk()
         node.discardDisplayList()
         page = null
         background = null
@@ -59,7 +65,7 @@ internal class StaticPageCache {
             recorded = -1
             val recording = node.beginRecording()
             try { render(recording) } finally { node.endRecording() }
-            releaseRecent()
+            releaseInk()
             baked = current.strokes.size
             expected = baked
             page = current
@@ -72,22 +78,42 @@ internal class StaticPageCache {
             recordings++
         }
         target.drawRenderNode(node)
-        for (index in baked until expected) {
-            val slot = index - baked
-            if (slot == recent.size) recent.add(RenderNode("committed_ink").apply {
-                setPosition(0,0,1260,1780)
-                setClipToBounds(false)
-            })
-            val layer = recent[slot]
-            if (!layer.hasDisplayList()) {
-                val c = layer.beginRecording()
-                try {
-                    if (doc.mode == CanvasMode.A4_PAGED)
-                        c.clipRect(0f,0f,MathBoardCanvasView.A4_WIDTH,MathBoardCanvasView.A4_HEIGHT)
-                    MathBoardCanvasView.drawSingleStroke(c,current.strokes[index],null)
-                } finally { layer.endRecording() }
-            }
-            target.drawRenderNode(layer)
+        val count = expected - baked
+        val full = InkBatches.full(count)
+        if (full > groups.size) releaseRecent()
+        for (i in 0 until full) {
+            val start = baked + i * InkBatches.SIZE
+            drawInk(target, current, groups, i, start, start + InkBatches.SIZE)
+        }
+        val tailStart = baked + full * InkBatches.SIZE
+        for (i in tailStart until expected) {
+            drawInk(target, current, recent, i - tailStart, i, i + 1)
         }
     }
+
+    private fun drawInk(target: Canvas, current: NotePage, layers: ArrayList<RenderNode>,
+                        slot: Int, start: Int, end: Int) {
+        if (slot == layers.size) layers.add(RenderNode("committed_ink").apply {
+            setPosition(0, 0, 1260, 1780)
+            setClipToBounds(false)
+        })
+        val layer = layers[slot]
+        if (!layer.hasDisplayList()) {
+            val c = layer.beginRecording()
+            try {
+                if (mode == CanvasMode.A4_PAGED)
+                    c.clipRect(0f, 0f, MathBoardCanvasView.A4_WIDTH, MathBoardCanvasView.A4_HEIGHT)
+                for (i in start until end) {
+                    val stroke = current.strokes[i]
+                    if (!stroke.isDeleted) MathBoardCanvasView.drawSingleStroke(c, stroke, null)
+                }
+            } finally { layer.endRecording() }
+        }
+        target.drawRenderNode(layer)
+    }
+}
+
+internal object InkBatches {
+    const val SIZE = 16
+    fun full(count: Int) = count / SIZE
 }

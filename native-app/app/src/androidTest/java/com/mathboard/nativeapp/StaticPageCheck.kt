@@ -61,6 +61,22 @@ internal fun checkStaticPage() {
         check(cache.recordings == 1)
         appended.recycle()
         complete.recycle()
+        // Cross multiple former 64-stroke rebuild boundaries, including coalesced frames.
+        repeat(9) { batch ->
+            repeat(15) { i ->
+                val y = 600f + batch * 90 + i * 5
+                page.strokes.add(InkStroke(tool = ToolType.PEN, color = Color.RED, width = 3f,
+                    points = mutableListOf(StrokePoint(10f,y), StrokePoint(1239f,y+30)),
+                    isDeleted = i == 3))
+                cache.appended(page)
+            }
+            val grouped = frame(true)
+            val ungrouped = frame(false)
+            check(grouped.sameAs(ungrouped)) { "Ink group mismatch at batch $batch" }
+            grouped.recycle()
+            ungrouped.recycle()
+            check(cache.recordings == 1) { "Append rebuilt the base page" }
+        }
         background.eraseColor(Color.CYAN)
         frame(true).recycle()
         check(cache.recordings == 2)

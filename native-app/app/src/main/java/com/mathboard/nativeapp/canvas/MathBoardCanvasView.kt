@@ -187,7 +187,24 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var preSnapStroke: InkStroke? = null
     private var holdAnchorX: Float = 0f
     private var holdAnchorY: Float = 0f
-    private val holdSnapRunnable = Runnable {
+    private var holdDeadline = 0L
+    private fun cancelHoldSnap() {
+        if (holdDeadline != 0L) removeCallbacks(holdSnapRunnable)
+        holdDeadline = 0L
+    }
+    private fun armHoldSnap() {
+        val pending = holdDeadline != 0L
+        holdDeadline = android.os.SystemClock.uptimeMillis() + 360L
+        if (!pending && !postDelayed(holdSnapRunnable, 360L)) holdDeadline = 0L
+    }
+    private val holdSnapRunnable: Runnable = Runnable {
+        if (holdDeadline == 0L) return@Runnable
+        val remaining = holdDeadline - android.os.SystemClock.uptimeMillis()
+        if (remaining > 0L) {
+            resumeHoldSnap(remaining)
+            return@Runnable
+        }
+        holdDeadline = 0L
         val st = activeStroke ?: return@Runnable
         if (!autoStraightenLine || activeStrokeSnapped) return@Runnable
         if (st.tool != ToolType.PEN && st.tool != ToolType.PENCIL) return@Runnable
@@ -201,6 +218,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         predictedPoint = null
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
+    }
+    private fun resumeHoldSnap(delay: Long) {
+        if (!postDelayed(holdSnapRunnable, delay)) holdDeadline = 0L
     }
     private var predictedPoint: StrokePoint? = null
     private var isSideButtonErasing: Boolean = false
@@ -265,7 +285,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private fun resetContact() {
         endPreview()
         stopPull()
-        removeCallbacks(holdSnapRunnable)
+        cancelHoldSnap()
         contactPage = null
         outsideDown = false
         activeStroke = null
@@ -1027,7 +1047,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         // 1. Two-finger pinch-zoom & pan
         if (event.pointerCount >= 2 && primaryTool == MotionEvent.TOOL_TYPE_FINGER) {
-            removeCallbacks(holdSnapRunnable)
+            cancelHoldSnap()
             activeStroke = null
             predictedPoint = null
             isPanning = false
@@ -1050,15 +1070,24 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (isPinching) return true
 
         if (action == MotionEvent.ACTION_DOWN) {
-            val p = screenToWorld(event.x,event.y,.5f,0f)
-            opening = viewPage().geogebras.lastOrNull {
-                onPaper(p.x,p.y) && openRect(it).contains(p.x,p.y)
+            opening = null
+            val cards = viewPage().geogebras
+            if (cards.isNotEmpty()) {
+                val x = (event.x - offsetX) / zoom
+                val y = (event.y - offsetY) / zoom
+                if (onPaper(x, y)) for (i in cards.lastIndex downTo 0) {
+                    val card = cards[i]
+                    if (!card.isDeleted && openRect(card, badgeRect).contains(x, y)) {
+                        opening = card
+                        break
+                    }
+                }
             }
         }
         opening?.let {
             if (action == MotionEvent.ACTION_UP) {
                 val p = screenToWorld(event.x,event.y,.5f,0f)
-                if (openRect(it).contains(p.x,p.y)) listener?.onGeoGebraCardTapped(it)
+                if (openRect(it, badgeRect).contains(p.x,p.y)) listener?.onGeoGebraCardTapped(it)
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) opening = null
             return true
@@ -1180,7 +1209,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 preSnapStroke = null
                 holdAnchorX = event.x
                 holdAnchorY = event.y
-                removeCallbacks(holdSnapRunnable)
+                cancelHoldSnap()
                 predictedPoint = null
                 preview(event)
                 predicting = !frontVisible && strokeNeedsPrediction(effectiveTool)
@@ -1212,11 +1241,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
                 // Hold-to-Snap 360ms stationary detection for Circle/Ellipse/Triangle/Rectangle/Line
                 if (stroke.tool != ToolType.HIGHLIGHTER && autoStraightenLine && stroke.points.size >= 8) {
-                    if (hypot((event.x - holdAnchorX).toDouble(), (event.y - holdAnchorY).toDouble()) > 12.0) {
+                    val dx = event.x - holdAnchorX
+                    val dy = event.y - holdAnchorY
+                    if (dx * dx + dy * dy > 144f) {
                         holdAnchorX = event.x
                         holdAnchorY = event.y
-                        removeCallbacks(holdSnapRunnable)
-                        postDelayed(holdSnapRunnable, 360L)
+                        armHoldSnap()
                     }
                 }
 
@@ -1246,7 +1276,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
-                removeCallbacks(holdSnapRunnable)
+                cancelHoldSnap()
                 if (effectiveTool == ToolType.ERASER || isSideButtonErasing) {
                     eraseAtScreenPoint(event.x, event.y)
                     isSideButtonErasing = false
@@ -1270,7 +1300,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                             stroke.points,
                             autoStraightenLine
                         )
-                        if (fitted.all { onPaper(it.x, it.y) }) stroke = stroke.copy(points = fitted.toMutableList())
+                        if (fitted !== stroke.points && fitted.all { onPaper(it.x, it.y) }) stroke = stroke.copy(points = fitted)
                     }
                     val page = viewPage()
                     pushEdit(PageEdit.RemoveStroke(stroke.id))
@@ -1286,7 +1316,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(holdSnapRunnable)
+                cancelHoldSnap()
                 activeStroke = null
                 activeStrokeSnapped = false
                 preSnapStroke = null
@@ -1747,7 +1777,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             val end = if (boundary != null && !boundary.contains(point.x, point.y)) {
                 strokeEndedAtEdge = true
                 predictedPoint = null
-                removeCallbacks(holdSnapRunnable)
+                cancelHoldSnap()
                 boundary.exit(if (straight) stroke.points.first() else stroke.points.last(), point)
             } else point
             if (straight) {
@@ -1895,6 +1925,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     private val staticPage = StaticPageCache()
     private val renderStatic: (Canvas) -> Unit = ::drawCommitted
+    private val badgeRect = RectF()
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lassoLoop = Path()
@@ -1907,6 +1938,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        cancelHoldSnap()
         endPreview()
         staticPage.release()
         super.onDetachedFromWindow()
@@ -1931,7 +1963,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             val p = badgePaint
             for (card in page.geogebras) {
                 if(card.isDeleted) continue
-                val r = openRect(card)
+                val r = openRect(card, badgeRect)
                 val scale = cardScale(card)
                 p.color = 0xffe2ebff.toInt()
                 canvas.drawRoundRect(r,22f*scale,22f*scale,p)
@@ -2226,7 +2258,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 val avgP = ((p0.pressure + p1.pressure) * 0.5f).coerceIn(0.15f, 1.0f)
                 val dx = p1.x - p0.x
                 val dy = p1.y - p0.y
-                val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
 
                 paint.strokeWidth = when (stroke.nibStyle) {
                     PenNibStyle.BALLPOINT -> stroke.width * (0.86f + 0.24f * avgP)
@@ -2236,6 +2267,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                         stroke.width * (0.34f + 1.32f * nibFactor) * (0.72f + 0.45f * avgP)
                     }
                     PenNibStyle.FOUNTAIN -> {
+                        val dist = kotlin.math.sqrt(dx * dx + dy * dy)
                         val speedThin = (1f - (dist / 42f).coerceIn(0f, 0.28f))
                         val endTaper = when {
                             frontStart != null -> if (frontStart + i <= 1) 0.86f else 1f

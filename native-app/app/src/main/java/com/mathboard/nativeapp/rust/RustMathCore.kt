@@ -50,7 +50,7 @@ object RustMathCore {
         "MathBoard JVM Fallback Core"
     }
 
-    fun smoothStroke(points: List<StrokePoint>, autoStraighten: Boolean): List<StrokePoint> {
+    fun smoothStroke(points: MutableList<StrokePoint>, autoStraighten: Boolean): MutableList<StrokePoint> {
         if (points.size < 3) return points
         if (!isNativeLoaded) return points
         val packed = FloatArray(points.size * 3)
@@ -62,7 +62,7 @@ object RustMathCore {
         val res = runCatching { nativeSmoothStroke(packed, autoStraighten) }.getOrNull() ?: return points
         val count = res.size / 3
         if (count < 2) return points
-        return List(count) { i ->
+        return MutableList(count) { i ->
             StrokePoint(x = res[i * 3], y = res[i * 3 + 1], pressure = res[i * 3 + 2])
         }
     }
