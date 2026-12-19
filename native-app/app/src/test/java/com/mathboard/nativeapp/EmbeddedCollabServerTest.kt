@@ -138,6 +138,8 @@ class EmbeddedCollabServerTest {
             assertFalse(hostFrames.any { it.optString("type") == "delta_batch" })
             sockets[0].send(JSONObject().put("type", "policy").put("edit", true).put("follow", true).toString())
             awaitType(peerFrames, "members")
+            sockets[1].send("{invalid")
+            sockets[1].send("[]")
             sockets[1].send(delta)
             assertEquals("ink", awaitType(hostFrames, "delta_batch").getString("body"))
         } finally { sockets.forEach { it.cancel() }; relay.stop(); client.dispatcher.executorService.shutdown() }
@@ -179,10 +181,23 @@ class EmbeddedCollabServerTest {
             request(path, peer.getString("ticket"), "PUT", bytes).use { assertEquals(403, it.code) }
             request("/rooms/${host.getString("room")}/blobs/${"a".repeat(64)}", host.getString("ticket"), "PUT", bytes).use { assertEquals(422, it.code) }
             request(path, host.getString("ticket"), "PUT", bytes).use { assertEquals(201, it.code) }
-            request(path, peer.getString("ticket"), "HEAD").use { assertEquals(5L, it.header("Content-Length")?.toLong()) }
+            request(path, host.getString("ticket"), "PUT", bytes).use { assertEquals(201, it.code) }
+            request(path, peer.getString("ticket"), "HEAD").use {
+                assertEquals(200, it.code)
+                assertEquals(5L, it.header("Content-Length")?.toLong())
+                assertEquals(0, it.body!!.bytes().size)
+            }
+            assertEquals(5L, server.allocatedBytes)
             request(path, peer.getString("ticket")).use { assertArrayEquals(bytes, it.body?.bytes()) }
             request(path).use { assertEquals(403, it.code) }
             hostSocket.send(JSONObject().put("type", "policy").put("edit", true).put("follow", true).toString())
+            sockets.forEach { it.close(1000, "done") }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+            while (server.allocatedBytes > 0 && System.nanoTime() < deadline) {
+                server.expireRooms(System.currentTimeMillis() + 1_900_000)
+                Thread.sleep(10)
+            }
+            assertEquals(0L, server.allocatedBytes)
         } finally { sockets.forEach { it.cancel() }; server.stop(); client.dispatcher.executorService.shutdown(); assertFalse(dir.exists()) }
     }
 }

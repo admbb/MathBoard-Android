@@ -10,7 +10,7 @@ internal fun android.app.Activity.showRecovery(detail: String, restart: (Boolean
     val pad = (24 * resources.displayMetrics.density).toInt()
     val panel = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        setPadding(pad, pad * 3, pad, pad * 3)
+        setPadding(pad, pad, pad, pad)
     }
     fun label(value: String, size: Float) = android.widget.TextView(this).apply {
         text = value
@@ -28,9 +28,18 @@ internal fun android.app.Activity.showRecovery(detail: String, restart: (Boolean
     }
     option("兼容模式 · 打开空白画布", true)
     option("重试正常启动", false)
-    label("诊断信息 · 长按可复制", 15f)
+    panel.addView(android.widget.Button(this).apply {
+        text = "复制诊断信息"
+        setOnClickListener {
+            val copied = runCatching {
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("MathBoard 诊断信息", detail))
+            }.isSuccess
+            text = if (copied) "已复制诊断信息" else "复制失败，请长按下方文字"
+        }
+    })
     label(detail, 13f).setTextIsSelectable(true)
-    setContentView(android.widget.ScrollView(this).apply { addView(panel) })
+    setContentView(android.widget.ScrollView(this).apply { fitsSystemWindows = true; addView(panel) })
 }
 
 // Never include exception messages, note contents, paths or account identifiers.
@@ -44,6 +53,13 @@ internal fun startupTrace(error: Throwable): String = buildString {
     }
 }
 
+internal fun timedReport(detail: String, timestamp: Long): String {
+    if (timestamp <= 0L) return detail
+    val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.ROOT)
+        .format(java.util.Date(timestamp))
+    return "发生时间  $time\n$detail"
+}
+
 internal class StartupRecovery(context: Context) {
     private val app = context.applicationContext
     private val report = File(app.noBackupFilesDir, "startup-error.txt")
@@ -51,7 +67,9 @@ internal class StartupRecovery(context: Context) {
     private var exitTime = 0L
 
     fun previous(): String? {
-        val trace = runCatching { report.takeIf { it.isFile }?.readText() }.getOrNull()
+        val trace = runCatching {
+            report.takeIf { it.isFile }?.let { timedReport(it.readText(), it.lastModified()) }
+        }.getOrNull()
         if (Build.VERSION.SDK_INT < 30) return trace
         val exit = runCatching {
             app.getSystemService(ActivityManager::class.java)
@@ -64,11 +82,12 @@ internal class StartupRecovery(context: Context) {
         if (trace != null) return trace
         if (exitTime <= prefs.getLong("handled", 0L) ||
             System.currentTimeMillis() - exitTime !in 0L..86_400_000L) return null
-        return when (exit.reason) {
+        val reason = when (exit.reason) {
             ApplicationExitInfo.REASON_CRASH_NATIVE -> "系统记录到原生进程崩溃"
             ApplicationExitInfo.REASON_ANR -> "系统记录到应用无响应"
             else -> "系统记录到应用异常退出"
         }
+        return timedReport(reason, exitTime)
     }
 
     fun acknowledge() {

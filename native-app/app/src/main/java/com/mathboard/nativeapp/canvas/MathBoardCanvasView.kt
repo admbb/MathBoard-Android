@@ -1958,13 +1958,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun notifyHistoryAndSave(appended: Boolean = false) {
-        if (appended) staticPage.appended(viewPage()) else staticPage.dirty()
+        if (appended) {
+            staticPage.appended(viewPage())
+            if (staticPage.needsCompaction) {
+                removeCallbacks(compactInk)
+                postDelayed(compactInk, 500L)
+            }
+        } else staticPage.dirty()
         listener?.onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
         if (appended) listener?.onStrokeAppended() else listener?.onDocumentMutated()
         invalidate()
     }
 
     private val staticPage = StaticPageCache()
+    private val compactInk = Runnable {
+        if (staticPage.needsCompaction && activeStroke == null && !erasingNow &&
+            !isPinching && !isPanning && !isDraggingSelection && !isResizingSelection) {
+            staticPage.dirty()
+            invalidate()
+        }
+    }
     private val renderStatic: (Canvas) -> Unit = ::drawCommitted
     private val badgeRect = RectF()
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1982,6 +1995,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         cancelHoldSnap()
         endPreview()
+        removeCallbacks(compactInk)
         staticPage.release()
         super.onDetachedFromWindow()
     }

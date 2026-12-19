@@ -14,6 +14,11 @@ class AppUpdatesTest {
         val payload = """{"tag_name":"v7.19.0","body":"日志","assets":[{"name":"MathBoard-841-arm64.apk","digest":"sha256:$hash","size":123,"browser_download_url":"https://github.com/admbb/MathBoard-Android/releases/download/v7.19.0/MathBoard-841-arm64.apk"}]}"""
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
+            if (exchange.requestHeaders.getFirst("User-Agent") != "MathBoard-Android/" + BuildConfig.VERSION_NAME) {
+                exchange.sendResponseHeaders(400, -1)
+                exchange.close()
+                return@createContext
+            }
             exchange.responseHeaders.add("ETag", "\"v1\"")
             if (exchange.requestHeaders.getFirst("If-None-Match") == "\"v1\"") {
                 exchange.sendResponseHeaders(304, -1)
@@ -50,6 +55,11 @@ class AppUpdatesTest {
         assertNull(AppUpdates.parse(debug))
         assertNull(AppUpdates.parse("[$json]", true))
         assertEquals(849L, AppUpdates.parse("[$draft,$json,$debug,$next]", true)?.code)
+        val compact = requireNotNull(AppUpdates.encodeCache(release.copy(notes = "长日志".repeat(4000))))
+        assertTrue(compact.toByteArray().size < 1024)
+        assertEquals(release.copy(notes = ""), AppUpdates.decodeCache(compact, false))
+        assertNull(AppUpdates.decodeCache(compact, true))
+        assertNull(AppUpdates.decodeCache("bad", false))
         assertEquals(841L, release.code)
         assertEquals(hash, release.digest)
         assertEquals("更新说明", release.notes)

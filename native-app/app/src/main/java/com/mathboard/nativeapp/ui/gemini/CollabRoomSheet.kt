@@ -8,6 +8,9 @@ import android.net.nsd.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.mathboard.nativeapp.collab.host.CollabHostService
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -85,6 +88,7 @@ private fun readCode(ctx:Context,uri:Uri):String {
     }
     val scan=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(::decode) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && room.hosting) CollabHostService.updateRoom(room.code, room.members.size)
         if (!granted) android.widget.Toast.makeText(ctx, "已关闭通知权限，仍可在系统任务管理中停止服务", android.widget.Toast.LENGTH_LONG).show()
     }
     val capture=remember {
@@ -103,16 +107,18 @@ private fun readCode(ctx:Context,uri:Uri):String {
         }
         GeminiSectionCard {
         GeminiSectionTitle("创建房间")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = localHost, onClick = { localHost = true }); Text("本机建房")
-            RadioButton(selected = !localHost, onClick = { localHost = false }); Text("独立中继")
-        }
+        GeminiSegmentedTabs(listOf("本机建房", "独立中继"), if (localHost) 0 else 1,
+            onSelect = { localHost = it == 0 })
         if (localHost) {
             Text("本机地址")
             if (addresses.isEmpty()) Text("未发现局域网地址，请连接 Wi-Fi 或热点")
             addresses.forEach { address ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selectedAddress == address.address, onClick = { selectedAddress = address.address })
+                val selected = selectedAddress == address.address
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .selectable(selected, role = Role.RadioButton) { selectedAddress = address.address },
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected, onClick = null)
                     Text("${address.interfaceName} · ${address.address}")
                 }
             }

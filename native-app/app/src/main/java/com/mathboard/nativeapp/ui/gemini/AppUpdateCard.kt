@@ -19,13 +19,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Call
 import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import com.mathboard.nativeapp.BuildConfig
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+@Serializable
 internal data class AppRelease(val code: Long, val name: String, val url: String, val digest: String, val size: Long, val notes: String = "")
 internal fun isReleaseCacheFresh(now: Long, checked: Long): Boolean = now - checked in 0 until 6 * 60 * 60 * 1000L
-internal data class ReleaseFetch(val payload: String, val etag: String?)
+internal data class ReleaseFetch(val payload: AppRelease, val etag: String?)
 
 internal object AppUpdates {
     private val client = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder().callTimeout(5, TimeUnit.MINUTES).build()
@@ -52,32 +56,63 @@ internal object AppUpdates {
         }
         return null
     }
+    internal fun encodeCache(release: AppRelease): String? =
+        Json.encodeToString(AppRelease.serializer(), release.copy(notes = ""))
+            .takeIf { it.toByteArray().size < 1024 }
+
+    internal fun decodeCache(text: String, debug: Boolean): AppRelease? = runCatching {
+        val entry = Json.decodeFromString(AppRelease.serializer(), text)
+        val suffix = if (debug) "-debug.apk" else ".apk"
+        entry.takeIf {
+            it.code > 0 && it.size in 1..250_000_000 && it.digest.matches(Regex("[0-9a-f]{64}")) &&
+                it.url.startsWith("https://github.com/admbb/MathBoard-Android/releases/download/") &&
+                it.url.endsWith("/MathBoard-" + it.code + "-arm64" + suffix)
+        }
+    }.getOrNull()
+
     @Synchronized fun check(context: android.content.Context, force: Boolean = false): AppRelease? {
         val debug = context.packageName.endsWith(".debug")
         val endpoint = if (debug) "releases?per_page=30" else "releases/latest"
         val prefs = context.applicationContext.getSharedPreferences(if (debug) "debug_update_cache" else "app_update_cache", android.content.Context.MODE_PRIVATE)
-        val cached = prefs.getString("release", null)?.takeIf { runCatching { parse(it, debug) != null }.getOrDefault(false) }
+        val notesFile = File(context.cacheDir, "latest-release-notes.txt")
+        fun cache(value: AppRelease, etag: String?, time: Long) {
+            val encoded = encodeCache(value)
+            // Keep one bounded changelog outside the preferences XML, keyed to the APK.
+            runCatching { notesFile.writeText(value.digest + "\n" + value.notes) }
+            prefs.edit().remove("release").putString("latest", encoded).putString("etag", etag)
+                .putLong("checked_at", time).apply()
+        }
         val checked = prefs.getLong("checked_at", 0L)
-        if (!force && cached != null && isReleaseCacheFresh(System.currentTimeMillis(), checked)) return parse(cached, debug)
+        val legacy = prefs.getString("release", null)
+        val cached = if (legacy != null) {
+            val old = runCatching { parse(legacy, debug) }.getOrNull()
+            if (old != null) cache(old, prefs.getString("etag", null), checked)
+            else prefs.edit().remove("release").remove("etag").apply()
+            old
+        } else prefs.getString("latest", null)?.let { decodeCache(it, debug) }?.let { entry ->
+            val notes = runCatching {
+                notesFile.bufferedReader().use { if (it.readLine() == entry.digest) it.readText() else "" }
+            }.getOrDefault("")
+            entry.copy(notes = notes)
+        }
+        if (!force && cached != null && isReleaseCacheFresh(System.currentTimeMillis(), checked)) return cached
         val fetched = fetch(client, "https://api.github.com/repos/admbb/MathBoard-Android/$endpoint", cached, prefs.getString("etag", null), debug)
-        val result = requireNotNull(parse(fetched.payload, debug)) { "发布信息中没有可验证的安装包" }
-        prefs.edit().putString("release", fetched.payload).putString("etag", fetched.etag)
-            .putLong("checked_at", System.currentTimeMillis()).apply()
-        return result
+        cache(fetched.payload, fetched.etag, System.currentTimeMillis())
+        return fetched.payload
     }
-    internal fun fetch(http: OkHttpClient, url: String, cached: String?, etag: String?, debug: Boolean = false): ReleaseFetch {
+    internal fun fetch(http: OkHttpClient, url: String, cached: AppRelease?, etag: String?, debug: Boolean = false): ReleaseFetch {
         val request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "MathBoard-Android/" + BuildConfig.VERSION_NAME)
         etag?.takeIf { cached != null && it.isNotBlank() }?.let { request.header("If-None-Match", it) }
         http.newCall(request.build()).execute().use {
             if (it.code == 304 && cached != null) {
-                requireNotNull(parse(cached, debug)) { "缓存的发布信息无效" }
                 return ReleaseFetch(cached, it.header("ETag") ?: etag)
             }
             check(it.isSuccessful) { "检查更新失败（${it.code}）" }
             val body = it.body?.string() ?: error("更新信息为空")
-            check(parse(body, debug) != null) { "发布信息中没有可验证的安装包" }
-            return ReleaseFetch(body, it.header("ETag"))
+            val release = checkNotNull(parse(body, debug)) { "发布信息中没有可验证的安装包" }
+            return ReleaseFetch(release, it.header("ETag"))
         }
     }
     fun download(context: android.content.Context, release: AppRelease, register: (Call) -> Unit, progress: (Int) -> Unit): File {
@@ -167,7 +202,7 @@ internal fun AppUpdateCard() {
                         message = "请允许安装未知应用后返回，再点击下载更新"
                         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
                     } else {
-                        busy = true; downloading = true; cancelled.set(false); percent = 0; message = "正在下载更新…"
+                        busy = true; failed = false; downloading = true; cancelled.set(false); percent = 0; message = "正在下载更新…"
                         scope.launch {
                             runCatching { withContext(Dispatchers.IO) {
                                 AppUpdates.download(context, update, { call -> currentCall.set(call); if (cancelled.get()) call.cancel() }) { p -> launch(Dispatchers.Main) { percent = p } }
@@ -179,7 +214,7 @@ internal fun AppUpdateCard() {
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                     message = "请在系统安装界面确认更新"
                                 }
-                            }.onFailure { failed = true; message = if (cancelled.get()) "下载已取消" else it.message ?: "更新失败" }
+                            }.onFailure { failed = !cancelled.get(); message = if (!failed) "下载已取消" else it.message ?: "更新失败" }
                             currentCall.set(null); busy = false; downloading = false; percent = 0
                         }
                     }

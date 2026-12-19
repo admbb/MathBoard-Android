@@ -8,6 +8,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
 import io.ktor.http.*
+import io.ktor.http.content.OutgoingContent
 import io.ktor.utils.io.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
@@ -29,6 +30,7 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
     }
     private class Room(val secret: String, val encrypted: Boolean) {
         val members = ConcurrentHashMap<String, Member>()
+        var blobBytes = 0L // guarded by blobLock
         val banned = ConcurrentHashMap.newKeySet<String>()
         @Volatile var edit = false
         @Volatile var follow = true
@@ -36,13 +38,14 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
     }
     private val random = SecureRandom()
     private val rooms = ConcurrentHashMap<String, Room>()
-    private val reserved = AtomicLong()
+    // Includes in-flight uploads. Unique commits retain their reservation.
+    private val allocated = AtomicLong()
+    internal val allocatedBytes get() = allocated.get()
     private val blobLock = Any()
     private var server: ApplicationEngine? = null
     private var cleanup: java.util.concurrent.ScheduledExecutorService? = null
     private fun token(): String = ByteArray(24).also(random::nextBytes).joinToString("") { "%02x".format(it) }
     private fun file(room: String, hash: String) = File(File(blobs, room), hash)
-    private fun used(): Long = blobs.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     private fun send(member: Member, data: JSONObject, volatile: Boolean = false) {
         val text = data.toString()
         val size = text.toByteArray(Charsets.UTF_8).size.toLong()
@@ -63,6 +66,7 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
     fun start(port: Int) {
         check(server == null)
         blobs.mkdirs()
+        allocated.set(blobs.walkTopDown().filter { it.isFile }.sumOf { it.length() })
         val engine = embeddedServer(CIO, host = "0.0.0.0", port = port) {
             install(WebSockets) { pingPeriodMillis = 30_000; timeoutMillis = 30_000; maxFrameSize = 2L * 1024 * 1024; masking = false }
             intercept(ApplicationCallPipeline.Plugins) {
@@ -97,19 +101,22 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
                         val f = file(code, hash)
                         if (call.request.httpMethod == HttpMethod.Get || call.request.httpMethod == HttpMethod.Head) {
                             if (!f.isFile) call.respond(HttpStatusCode.NotFound) else {
-                                if (call.request.httpMethod == HttpMethod.Head) call.respondOutputStream(
-                                    contentType = ContentType.Application.OctetStream,
-                                    status = HttpStatusCode.OK, contentLength = f.length()) { }
+                                if (call.request.httpMethod == HttpMethod.Head) call.respond(object : OutgoingContent.NoContent() {
+                                    override val status = HttpStatusCode.OK
+                                    override val contentType = ContentType.Application.OctetStream
+                                    override val contentLength = f.length()
+                                })
                                 else call.respondFile(f)
                             }; return@handle
                         }
                         if (call.request.httpMethod != HttpMethod.Put || !(member.host || room.edit)) { call.respond(HttpStatusCode.Forbidden); return@handle }
                         val size = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0
                         val admitted = synchronized(blobLock) {
-                            if (size <= 0 || size > 40L * 1024 * 1024 || used() + reserved.get() + size > 512L * 1024 * 1024) false
-                            else { reserved.addAndGet(size); true }
+                            if (size <= 0 || size > 40L * 1024 * 1024 || allocated.get() + size > 512L * 1024 * 1024) false
+                            else { allocated.addAndGet(size); true }
                         }
                         if (!admitted) { call.respond(HttpStatusCode.PayloadTooLarge); return@handle }
+                        var committed = false
                         val temp = File(blobs, "upload-${token()}")
                         try {
                             val input = call.receiveChannel(); val digest = MessageDigest.getInstance("SHA-256"); var total = 0L
@@ -122,10 +129,30 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
                             }
                             val actual = digest.digest().joinToString("") { "%02x".format(it) }
                             if (total != size || actual != hash) call.respond(HttpStatusCode.UnprocessableEntity)
-                            else if (room.members[member.id] !== member || !(member.host || room.edit)) call.respond(HttpStatusCode.Forbidden)
-                            else { f.parentFile?.mkdirs(); if (!f.exists()) check(temp.renameTo(f)); call.respond(HttpStatusCode.Created) }
-                        } catch (_: Exception) { call.respond(HttpStatusCode.BadRequest) }
-                        finally { temp.delete(); reserved.addAndGet(-size) }
+                            else {
+                                val result = synchronized(blobLock) {
+                                    if (rooms[code] !== room || room.members[member.id] !== member ||
+                                        !(member.host || room.edit)) HttpStatusCode.Forbidden
+                                    else {
+                                        if (!f.exists()) {
+                                            f.parentFile?.mkdirs()
+                                            check(temp.renameTo(f))
+                                            room.blobBytes += size
+                                            committed = true
+                                        }
+                                        HttpStatusCode.Created
+                                    }
+                                }
+                                call.respond(result)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { call.respond(HttpStatusCode.BadRequest) }
+                        finally {
+                            if (!committed) {
+                                temp.delete()
+                                allocated.addAndGet(-size)
+                            }
+                        }
                     }
                 }
                 webSocket("/") { handleSocket(this) }
@@ -140,16 +167,31 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
         }
         cleanup = java.util.concurrent.Executors.newSingleThreadScheduledExecutor().also { timer ->
             timer.scheduleAtFixedRate({
-                synchronized(rooms) {
-                    rooms.entries.removeIf { (code, room) ->
-                        if (room.members.isEmpty() && System.currentTimeMillis() - room.lastEmpty > 1_800_000) {
-                            File(blobs, code).deleteRecursively(); true
-                        } else false
-                    }
-                }
+                expireRooms(System.currentTimeMillis())
             }, 30, 30, java.util.concurrent.TimeUnit.SECONDS)
         }
     }
+    internal fun expireRooms(now: Long) {
+        val expired = mutableListOf<Pair<File, Long>>()
+        synchronized(rooms) {
+            rooms.entries.removeIf { (code, room) ->
+                if (room.members.isNotEmpty() || now - room.lastEmpty <= 1_800_000) false
+                else synchronized(blobLock) {
+                    val dir = File(blobs, code)
+                    val trash = File(blobs, "expired-" + token())
+                    if (dir.exists() && !dir.renameTo(trash)) false
+                    else {
+                        expired.add(trash to room.blobBytes)
+                        true
+                    }
+                }
+            }
+        }
+        for ((dir, bytes) in expired) {
+            if (dir.deleteRecursively()) allocated.addAndGet(-bytes)
+        }
+    }
+
     private suspend fun handleSocket(socket: DefaultWebSocketServerSession) {
         val host = socket.call.request.headers[HttpHeaders.Host]
         val origin = socket.call.request.headers[HttpHeaders.Origin]
@@ -191,7 +233,9 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
             send(m, joined); members(r)
             for (frame in socket.incoming) {
                 if (frame !is Frame.Text || r.members[id] !== m) continue
-                val raw = frame.readText(); val msg = JSONObject(raw); val type = msg.optString("type")
+                val raw = frame.readText()
+                val msg = try { JSONObject(raw) } catch (_: org.json.JSONException) { continue }
+                val type = msg.optString("type")
                 if (type == "policy" && m.host) {
                     r.edit = msg.optBoolean("edit"); r.follow = msg.optBoolean("follow")
                     val victim = synchronized(rooms) {
@@ -227,5 +271,15 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
             }
         }
     }
-    fun stop() { cleanup?.shutdownNow(); cleanup = null; server?.stop(500, 2000); server = null; rooms.clear(); blobs.deleteRecursively() }
+    fun stop() {
+        cleanup?.shutdownNow()
+        cleanup = null
+        try { server?.stop(500, 2000) }
+        finally {
+            server = null
+            rooms.clear()
+            blobs.deleteRecursively()
+            allocated.set(0)
+        }
+    }
 }

@@ -28,6 +28,9 @@ internal class StaticPageCache {
     private var baked = 0
     private var expected = 0
 
+    val needsCompaction get() = expected - baked >= InkBatches.IDLE_LIMIT
+    internal val layerCount get() = 1 + groups.size + recent.size
+
     fun appended(current: NotePage) {
         if (page !== current || recorded != revision || current.strokes.size != expected + 1) dirty()
         else expected++
@@ -59,7 +62,7 @@ internal class StaticPageCache {
             return
         }
         val id = if (pdf == null || pdf.isRecycled) 0 else pdf.generationId
-        if (!node.hasDisplayList() || expected != current.strokes.size || recorded != revision || page !== current ||
+        if (!node.hasDisplayList() || InkBatches.mustCompact(expected - baked) || expected != current.strokes.size || recorded != revision || page !== current ||
             theme != doc.paperTheme || mode != doc.mode || style != current.paperStyle ||
             background !== pdf || id != generation) {
             recorded = -1
@@ -115,5 +118,9 @@ internal class StaticPageCache {
 
 internal object InkBatches {
     const val SIZE = 16
+    // Prefer a quiet interval in the last four groups. Even without one, never
+    // replay 32 sealed groups plus another unbounded tail.
+    const val IDLE_LIMIT = 28 * SIZE
+    fun mustCompact(count: Int) = count >= 32 * SIZE
     fun full(count: Int) = count / SIZE
 }

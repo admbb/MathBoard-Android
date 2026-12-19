@@ -12,6 +12,8 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import android.content.pm.ServiceInfo
+import androidx.core.app.ServiceCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.mathboard.nativeapp.MainActivity
@@ -21,6 +23,10 @@ import java.io.File
 
 internal class CollabHostService : Service() {
     companion object {
+        // Starts and stops share a process-wide serial dispatcher. A quick restart must
+        // never delete the next service's files or race it for the same port.
+        private val lifecycleIo = Dispatchers.IO.limitedParallelism(1)
+        private val teardown = CoroutineScope(SupervisorJob() + lifecycleIo)
         private const val CHANNEL = "mathboard_collab_host"
         private const val STOP = "com.mathboard.nativeapp.STOP_LOCAL_ROOM"
         private var activeService: CollabHostService? = null
@@ -48,7 +54,7 @@ internal class CollabHostService : Service() {
         super.onCreate()
         activeService = this
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "局域网协作", NotificationManager.IMPORTANCE_LOW))
-        startForeground(718, notification("", 0))
+        ServiceCompat.startForeground(this, 718, notification("", 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
     private fun notification(code: String, members: Int): android.app.Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -68,18 +74,23 @@ internal class CollabHostService : Service() {
         selectedAddress = intent?.getStringExtra("address").orEmpty()
         scope.launch {
             try {
-                val port = withContext(Dispatchers.IO) {
+                val port = withContext(lifecycleIo) {
                     var selected = 0
                     File(cacheDir, "collab_host_blobs").deleteRecursively()
                     for (p in 8787..8800) {
+                        ensureActive()
                         val instance = EmbeddedCollabServer(File(cacheDir, "collab_host_blobs")) { path ->
                             runCatching { assets.open("collab/$path").use { it.readBytes() } }.getOrNull()
                         }
                         try {
                             instance.start(p)
-                            synchronized(relayLock) {
-                                if (stopping) { instance.stop(); throw CancellationException("服务已停止") }
-                                relay = instance
+                            val abandoned = synchronized(relayLock) {
+                                if (!stopping) relay = instance
+                                stopping
+                            }
+                            if (abandoned) {
+                                instance.stop()
+                                throw CancellationException("服务已停止")
                             }
                             selected = p; break
                         }
@@ -140,7 +151,9 @@ internal class CollabHostService : Service() {
         registration?.let { runCatching { getSystemService(NsdManager::class.java).unregisterService(it) } }
         networkCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         wifiLock?.let { if (it.isHeld) it.release() }
-        active?.stop()
+        if (active != null) teardown.launch {
+            runCatching { active.stop() }.onFailure { Log.w("CollabHost", "Relay cleanup failed", it) }
+        }
         onReady = null
         onAddressChanged = null
         val callback = onStopped; onStopped = null; callback?.invoke(failure)

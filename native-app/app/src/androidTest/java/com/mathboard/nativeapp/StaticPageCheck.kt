@@ -87,6 +87,26 @@ internal fun checkStaticPage() {
         cache.draw(Canvas(software), page, doc, background, render)
         check(cache.recordings == 3)
         software.recycle()
+        repeat(1024) { i ->
+            val y = 20f + i % 850
+            page.strokes.add(InkStroke(tool = ToolType.PEN, color = Color.BLACK, width = 2f,
+                points = mutableListOf(StrokePoint(40f,y), StrokePoint(90f,y+5))))
+            cache.appended(page)
+            if ((i+1) % 64 == 0 || i == 510) {
+                frame(true).recycle()
+                check(cache.layerCount <= 47)
+                if (i == 510) check(cache.needsCompaction)
+                if ((i+1) % 512 == 0) {
+                    check(cache.layerCount == 1 && !cache.needsCompaction)
+                    val full = frame(false)
+                    val compact = frame(true)
+                    check(full.sameAs(compact))
+                    full.recycle()
+                    compact.recycle()
+                }
+            }
+        }
+        check(cache.recordings == 5)
     } finally {
         renderer.destroy()
         reader.close()
