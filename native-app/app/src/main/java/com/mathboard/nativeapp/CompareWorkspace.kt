@@ -29,6 +29,7 @@ internal fun MainActivity.performToggleCompare() {
         uiState.compare = null
         canvasView.panePage = null
         canvasView.readOnlyReferenceMode = false
+        canvasView.jetpackInk = jetpackInk
         canvasView.inkRenderer = frontInk
         canvasView.setOnTouchListener(null)
         pruneUnusedGgb()
@@ -97,9 +98,11 @@ internal fun MainActivity.focusPane(i:Int) {
         uiState.activeSheet = null
         uiState.activeToolSettingsTarget = null
     }
+    paneBoard(1-i).jetpackInk = null
     paneBoard(1-i).inkRenderer = null
     paneBoard(1-i).listener = null
     canvasView = paneBoard(i)
+    canvasView.jetpackInk = if (pane(i).readOnly) null else jetpackInk
     canvasView.inkRenderer = if (pane(i).readOnly) null else frontInk
     canvasView.listener = this
     currentDoc = pane(i).doc

@@ -476,11 +476,18 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onSelectTool(tool: ToolType) = dispatch(WorkspaceEvent.Tool(tool))
 
+    internal var jetpackInk: com.mathboard.nativeapp.canvas.JetpackInkLayer? = null
     internal var frontInk: com.mathboard.nativeapp.canvas.InkRendererAdapter? = null
     override fun onStart() {
         super.onStart()
         if (!ready) return
         workspace.resume()
+        if (!compatibility && jetpackInk == null) {
+            jetpackInk = runCatching { com.mathboard.nativeapp.canvas.JetpackInkLayer(rootFrame) }
+                .onFailure { android.util.Log.w("MathBoardInk", "Ink unavailable", it) }.getOrNull()
+        }
+        com.mathboard.nativeapp.canvas.JetpackInkMeshCache.enabled = jetpackInk != null
+        if (!canvasView.readOnlyReferenceMode) canvasView.jetpackInk = jetpackInk
         if (!compatibility && frontInk == null) {
             frontInk = runCatching { com.mathboard.nativeapp.canvas.FrontInk(rootFrame) }.getOrNull()
         }
@@ -490,6 +497,9 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onStop() {
         if (!ready) return super.onStop()
+        canvasView.jetpackInk = null
+        jetpackInk?.release()
+        jetpackInk = null
         canvasView.inkRenderer = null
         frontInk?.release()
         frontInk = null

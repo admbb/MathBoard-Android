@@ -37,7 +37,7 @@ internal object JetpackInkMeshCache {
     }
 
     fun getOrBuild(ink: InkStroke): Stroke? {
-        if (!JetpackInkBrushMapper.supports(ink.tool) || ink.points.isEmpty() || ink.width <= 0f) return null
+        if (!JetpackInkBrushMapper.supports(ink.tool) || ink.points.isEmpty() || !ink.width.isFinite() || ink.width <= 0f) return null
         val signature = ink.hashCode()
         cache.get(ink.id)?.let { if (it.signature == signature) return it.mesh }
         val batch = MutableStrokeInputBatch()
@@ -45,7 +45,7 @@ internal object JetpackInkMeshCache {
             val p = ink.points[i]
             if (!p.x.isFinite() || !p.y.isFinite()) return null
             batch.add(InputToolType.STYLUS, p.x, p.y, i * 4L,
-                pressure = p.pressure.coerceIn(0f, 1f), tiltRadians = p.tilt.coerceIn(0f, 1.5707963f),
+                pressure = p.pressure.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f, tiltRadians = p.tilt.takeIf { it.isFinite() }?.coerceIn(0f, 1.5707963f) ?: 0f,
                 orientationRadians = 0f)
         }
         val mesh = Stroke(JetpackInkBrushMapper.brush(ink), batch)

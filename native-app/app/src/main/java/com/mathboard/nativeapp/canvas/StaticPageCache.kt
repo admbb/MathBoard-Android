@@ -57,13 +57,13 @@ internal class StaticPageCache {
         dirty()
     }
 
-    fun draw(target: Canvas, current: NotePage, doc: NotebookDoc, pdf: Bitmap?, render: (Canvas) -> Unit) {
+    fun draw(target: Canvas, current: NotePage, doc: NotebookDoc, pdf: Bitmap?, render: (Canvas) -> Unit, deferred: Int = 0) {
         if (!target.isHardwareAccelerated) {
             render(target)
             return
         }
         val id = if (pdf == null || pdf.isRecycled) 0 else pdf.generationId
-        if (!node.hasDisplayList() || InkBatches.mustCompact(expected - baked) || expected != current.strokes.size || recorded != revision || page !== current ||
+        if (!node.hasDisplayList() || (deferred == 0 && InkBatches.mustCompact(expected - baked)) || expected != current.strokes.size || recorded != revision || page !== current ||
             theme != doc.paperTheme || mode != doc.mode || style != current.paperStyle ||
             background !== pdf || id != generation) {
             recorded = -1
@@ -82,7 +82,7 @@ internal class StaticPageCache {
             recordings++
         }
         target.drawRenderNode(node)
-        val count = expected - baked
+        val count = (expected - baked - deferred).coerceAtLeast(0)
         val full = InkBatches.full(count)
         if (full > groups.size) releaseRecent()
         for (i in 0 until full) {
@@ -90,7 +90,7 @@ internal class StaticPageCache {
             drawInk(target, current, groups, i, start, start + InkBatches.SIZE)
         }
         val tailStart = baked + full * InkBatches.SIZE
-        for (i in tailStart until expected) {
+        for (i in tailStart until baked + count) {
             drawInk(target, current, recent, i - tailStart, i, i + 1)
         }
     }
