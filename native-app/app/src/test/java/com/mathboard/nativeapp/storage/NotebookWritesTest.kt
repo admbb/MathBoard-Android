@@ -117,4 +117,28 @@ class NotebookWritesTest {
         assertEquals("original",copy.currentPage().geogebras.first().title)
         assertEquals(1,copy.currentPage().strokes.first().points.size)
     }
+
+    @Test fun appendedInkReusesFrozenHistoryAndOtherEditsStillDetach() {
+        val doc = NotebookDoc()
+        val page = doc.currentPage()
+        page.strokes.add(InkStroke(tool=ToolType.PEN,width=1f,color=0,points=mutableListOf(StrokePoint(1f,2f))))
+        queue.request(doc)
+        drain()
+        val original = snapshots.last().currentPage().strokes.first()
+        val added = InkStroke(tool=ToolType.PEN,width=1f,color=0,points=mutableListOf(StrokePoint(3f,4f)))
+        page.strokes.add(added)
+        queue.requestPage(doc,page,appended=true)
+        drain()
+        val frozen = snapshots.last().currentPage()
+        assertSame(original, frozen.strokes.first())
+        added.points.clear()
+        assertEquals(1, frozen.strokes.last().points.size)
+        page.bookmarked = true
+        queue.requestPage(doc,page)
+        page.strokes.add(InkStroke(tool=ToolType.PEN,width=1f,color=0,points=mutableListOf(StrokePoint(5f,6f))))
+        queue.requestPage(doc,page,appended=true)
+        drain()
+        assertTrue(snapshots.last().currentPage().bookmarked)
+        assertEquals(3,snapshots.last().currentPage().strokes.size)
+    }
 }

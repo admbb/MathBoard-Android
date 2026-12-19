@@ -116,6 +116,19 @@ internal class PagedStore(private val dir:File, private val media:MediaBlobStore
         return read(root, manifest(meta))
     }
 
+    fun recoverCopy(id: String): NotebookDoc? {
+        val previous = try {
+            load(id, previous = true)
+        } catch (_: Exception) {
+            try {
+                book(id) // validate before resolving legacy paths
+                val backup = File(dir, "$id.legacy.bak")
+                NotebookJson.fromJson(JSONObject(backup.readText())).also { require(it.id == id) }
+            } catch (_: Exception) { return null }
+        }
+        return previous.copy(id = java.util.UUID.randomUUID().toString(), title = previous.title + "（恢复副本）")
+    }
+
     private fun read(root:File, data:Manifest):NotebookDoc {
         val pages = data.versions.map { (id,hash) ->
             val bytes = revision(root,hash).readBytes()

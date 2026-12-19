@@ -15,7 +15,17 @@ private fun decodeCachedBitmap(key: String, b64: String): Bitmap? {
     bitmapCache.get(key)?.let { if (!it.isRecycled) return it }
     return runCatching {
         val bytes = Base64.decode(b64, Base64.DEFAULT)
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        // A single large imported photo must not exhaust the heap or HWUI texture limit.
+        options.inSampleSize = 1
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 4096 ||
+            options.outWidth.toLong() * options.outHeight / options.inSampleSize / options.inSampleSize > 6_000_000L) {
+            options.inSampleSize *= 2
+        }
+        options.inJustDecodeBounds = false
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (bmp != null) bitmapCache.put(key, bmp)
         bmp
     }.getOrNull()

@@ -154,6 +154,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     private var frontVisible = false
     private var predicting = false
+    private fun recordPrediction(event: MotionEvent) {
+        if (!predicting) return
+        try {
+            predictor?.record(event)
+        } catch (failure: RuntimeException) {
+            predicting = false
+            predictedPoint = null
+            android.util.Log.w("MathBoardInk", "Prediction stopped for this stroke", failure)
+        }
+    }
     private fun endPreview() {
         if (frontVisible) inkRenderer?.clear()
         frontVisible = false
@@ -1136,7 +1146,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN && isStylus && effectiveTool.isHandwriting && isAttachedToWindow) {
             requestUnbufferedDispatch(event)
         }
-        if (action != MotionEvent.ACTION_DOWN && predicting) predictor?.record(event)
+        if (action != MotionEvent.ACTION_DOWN) recordPrediction(event)
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
@@ -1174,7 +1184,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 predictedPoint = null
                 preview(event)
                 predicting = !frontVisible && strokeNeedsPrediction(effectiveTool)
-                if (predicting) predictor?.record(event)
+                recordPrediction(event)
                 invalidate()
                 return true
             }

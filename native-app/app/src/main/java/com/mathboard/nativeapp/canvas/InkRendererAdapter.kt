@@ -56,10 +56,29 @@ internal class FrontInk(host: FrameLayout) : InkRendererAdapter {
 
     private var id: String? = null
     private var sent = 0
+    private var disabled = false
     override fun update(view: MathBoardCanvasView, stroke: InkStroke,
                         x: Float, y: Float, zoom: Float, a4: Boolean): Boolean {
+        if (disabled) return false
+        return try {
+            submit(view, stroke, x, y, zoom, a4)
+        } catch (failure: RuntimeException) {
+            disabled = true
+            android.util.Log.w("MathBoardInk", "Using canvas until the next surface", failure)
+            clear()
+            surface.visibility = View.INVISIBLE
+            false
+        }
+    }
+
+    private fun submit(view: MathBoardCanvasView, stroke: InkStroke,
+                       x: Float, y: Float, zoom: Float, a4: Boolean): Boolean {
         if (!view.isHardwareAccelerated || !surface.holder.surface.isValid || !renderer.isValid()) return false
-        if (stroke.id != id || sent > stroke.points.size) { clear(); id = stroke.id }
+        if (stroke.id != id || sent > stroke.points.size) {
+            clear()
+            if (disabled) return false
+            id = stroke.id
+        }
         if (sent == 0) {
             view.getLocationInWindow(position)
             surface.getLocationInWindow(origin)
@@ -83,9 +102,16 @@ internal class FrontInk(host: FrameLayout) : InkRendererAdapter {
     }
 
     override fun clear() {
-        if (id != null) renderer.cancel()
+        val cancel = id != null
         sent = 0
         id = null
+        if (cancel) try {
+            if (renderer.isValid()) renderer.cancel()
+        } catch (failure: RuntimeException) {
+            disabled = true
+            surface.visibility = View.INVISIBLE
+            android.util.Log.w("MathBoardInk", "Front surface unavailable", failure)
+        }
     }
     override fun release() {
         clear()

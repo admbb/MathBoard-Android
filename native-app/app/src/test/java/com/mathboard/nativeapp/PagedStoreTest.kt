@@ -17,6 +17,23 @@ class PagedStoreTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun brokenCurrentRevisionRecoversToIndependentBook() = fixture { dir,_,store ->
+        val book = NotebookDoc()
+        store.save(book)
+        assertNull(store.recoverCopy(book.id))
+        store.save(book.copy(title = "new"))
+        val meta = File(dir, book.id + "/meta.json")
+        meta.writeText("{")
+        assertTrue(runCatching { store.load(book.id) }.isFailure)
+        val copy = requireNotNull(store.recoverCopy(book.id))
+        assertNotEquals(book.id, copy.id)
+        assertEquals(book.pages, copy.pages)
+        store.save(copy)
+        assertEquals(copy, store.load(copy.id))
+        assertEquals("{", meta.readText())
+        assertEquals(book, store.load(book.id, true))
+    }
+
     @Test fun legacyRollbackAndMediaIntegrity() = fixture { dir,media,store ->
         val book = NotebookDoc()
         book.currentPage().images.add(ImageCard(x=1f,y=2f,imageBase64="AQID"))

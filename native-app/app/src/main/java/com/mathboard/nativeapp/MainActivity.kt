@@ -220,9 +220,11 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         pendingArtDoc = savedInstanceState?.getString("artDoc")
         pendingCover = savedInstanceState?.getBoolean("coverImport") ?: false
         workspace.restore(pendingArtDoc, { id -> runCatching { repository.load(id) }.getOrNull() }) {
-            repository.summaries().firstNotNullOfOrNull { book ->
+            runCatching { repository.summaries() }.getOrDefault(emptyList()).firstNotNullOfOrNull { book ->
                 runCatching { repository.load(book.id) }.getOrNull()
-            } ?: repository.listNotebooks().first()
+            } ?: repository.startupFallback { message ->
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
         }
         if (pendingArtDoc != null) uiState.activeSheet = WorkspaceSheet.NOTEBOOK
 
@@ -680,7 +682,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
             val peer = paneBoard(1-it.active.ordinal)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()
         }
-        writes.requestPage(currentDoc,canvasView.referenceTarget())
+        writes.requestPage(currentDoc,canvasView.referenceTarget(),appended)
     }
 
     override fun onZoomChanged(zoomPercent: Int) {

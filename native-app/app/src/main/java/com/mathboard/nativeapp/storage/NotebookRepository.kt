@@ -40,6 +40,24 @@ class NotebookRepository(private val context: Context) {
     private val paged = PagedStore(dir,media)
     private val index = NotebookIndex(dir,paged)
     @Synchronized fun summaries() = index.list()
+    @Synchronized internal fun startupFallback(notify: (String) -> Unit): NotebookDoc {
+        val ids = try { notebookFiles(dir).keys } catch (_: Exception) {
+            notify("无法读取书架，已打开临时笔记，请检查存储空间")
+            return NotebookDoc()
+        }
+        val restored = ids.firstNotNullOfOrNull(paged::recoverCopy)
+        val doc = restored ?: NotebookDoc()
+        try {
+            save(doc)
+        } catch (_: Exception) {
+            notify("无法保存当前笔记，请检查存储空间并及时导出")
+            return doc
+        }
+        if (restored != null) notify("已从备份打开恢复副本，原文件已保留")
+        else if (ids.isNotEmpty()) notify("笔记暂时无法读取，已保留原文件并打开新笔记")
+        return doc
+    }
+
     @Synchronized fun load(id:String): NotebookDoc = paged.load(id)
 
     @Synchronized fun listNotebooks(): List<NotebookDoc> {

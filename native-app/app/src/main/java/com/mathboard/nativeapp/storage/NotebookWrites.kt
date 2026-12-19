@@ -58,9 +58,14 @@ internal class NotebookWrites(
     private var source: NotebookDoc? = null
     private var baseline: NotebookDoc? = null
     private val changedPages = mutableSetOf<String>()
+    private val appendOnlyPages = mutableSetOf<String>()
 
-    fun requestPage(doc:NotebookDoc, page:NotePage) {
-        if (source === doc) changedPages.add(page.id)
+    fun requestPage(doc:NotebookDoc, page:NotePage, appended: Boolean = false) {
+        if (source === doc) {
+            if (page.id !in changedPages && appended) appendOnlyPages.add(page.id)
+            if (!appended) appendOnlyPages.remove(page.id)
+            changedPages.add(page.id)
+        }
         queue(doc)
     }
 
@@ -89,7 +94,7 @@ internal class NotebookWrites(
     }
 
     fun request(doc: NotebookDoc) {
-        if (source === doc) baseline = null
+        if (source === doc) { baseline = null; appendOnlyPages.clear() }
         queue(doc)
     }
 
@@ -104,11 +109,25 @@ internal class NotebookWrites(
             dirty.remove(doc.id)
             val old = baseline?.takeIf { source === doc }?.pages?.associateBy { it.id }
             val frozen = doc.copy(pages = doc.pages.mapTo(mutableListOf()) { page ->
-                old?.get(page.id)?.takeUnless { page.id in changedPages } ?: snapshotPage(page)
+                val previous = old?.get(page.id)
+                when {
+                    previous == null -> snapshotPage(page)
+                    page.id !in changedPages -> previous
+                    page.id in appendOnlyPages && page.strokes.size >= previous.strokes.size -> {
+                        val strokes = previous.strokes.toMutableList()
+                        for (i in previous.strokes.size until page.strokes.size) {
+                            val stroke = page.strokes[i]
+                            strokes.add(stroke.copy(points = stroke.points.toMutableList()))
+                        }
+                        previous.copy(strokes = strokes)
+                    }
+                    else -> snapshotPage(page)
+                }
             })
             source = doc
             baseline = frozen
             changedPages.clear()
+            appendOnlyPages.clear()
             submit {
                 try {
                     save(frozen)
@@ -130,7 +149,7 @@ internal class NotebookWrites(
     }
 
     fun delete(id: String) {
-        if (source?.id == id) { source = null; baseline = null; changedPages.clear() }
+        if (source?.id == id) { source = null; baseline = null; changedPages.clear(); appendOnlyPages.clear() }
         generations.remove(id)
         deleted.add(id)
         dirty.remove(id)?.let { cancel(it) }
