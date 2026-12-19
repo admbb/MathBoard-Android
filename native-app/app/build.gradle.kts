@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 852
-        versionName = "7.20.5-smx620"
+        versionCode = 853
+        versionName = "7.21.0-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -98,7 +98,13 @@ dependencies {
 
     // 240Hz S Pen motion prediction (Zero WebView on main handwriting canvas)
     implementation("androidx.graphics:graphics-core:1.0.4")
-    implementation("androidx.input:input-motionprediction:1.0.0")
+    implementation("androidx.input:input-motionprediction:1.0.1")
+
+    val inkVersion = "1.0.0"
+    listOf("authoring-android", "brush", "geometry", "strokes", "rendering",
+        "nativeloader", "storage", "brush-compose").forEach {
+        implementation("androidx.ink:ink-$it:$inkVersion")
+    }
 
     // WebViewAssetLoader for 100% offline bundled GeoGebra 2D/3D/Graphing/Classic engine
     implementation("androidx.webkit:webkit:1.12.1")
