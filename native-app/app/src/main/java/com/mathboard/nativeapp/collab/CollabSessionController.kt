@@ -34,7 +34,7 @@ internal class CollabSessionController(private val a:MainActivity) {
             start("http://127.0.0.1:$port", "", name, key, "http://$ip:$port")
         }
         CollabHostService.onAddressChanged = { address, port ->
-            if (address.isBlank()) { link = ""; status = "没有可用的局域网地址，请连接 Wi-Fi 或热点" }
+            if (address.isBlank()) { session?.updatePublicAddress(""); link = ""; status = "没有可用的局域网地址，请连接 Wi-Fi 或热点" }
             else {
                 session?.updatePublicAddress("http://$address:$port")
                 if (status.startsWith("没有可用") && code.isNotEmpty()) status = "已连接"
@@ -73,7 +73,8 @@ internal class CollabSessionController(private val a:MainActivity) {
     private inner class Session(url:String,room:String,name:String,key:String,private var publicAddress:String) {
         fun updatePublicAddress(address: String) {
             publicAddress = address
-            if (host && code.isNotEmpty()) link = publicAddress + "/join/" + code + if (client.key.isEmpty()) "" else "#room=$code&key=" + client.key
+            if (address.isEmpty()) link = ""
+            else if (host && code.isNotEmpty()) link = publicAddress + "/join/" + code + if (client.key.isEmpty()) "" else "#room=$code&key=" + client.key
         }
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         val client=LanCollabClient(url,room,key,name,scope,::receive) { message->
@@ -202,10 +203,10 @@ internal class CollabSessionController(private val a:MainActivity) {
             when(val type=f.getString("type")) {
                 "joined" -> {
                     code=client.room
-                    link=publicAddress+"/join/"+code+if(client.key.isEmpty()) "" else "#room=$code&key="+client.key
+                    link=if(publicAddress.isBlank()) "" else publicAddress+"/join/"+code+if(client.key.isEmpty()) "" else "#room=$code&key="+client.key
                     host=f.getBoolean("host")
                     edit=f.getBoolean("edit");follow=f.getBoolean("follow")
-                    status="已连接"
+                    status=if(hosting && publicAddress.isBlank()) "没有可用的局域网地址，请连接 Wi-Fi 或热点" else "已连接"
                     board.roomSample=::live;board.remoteInk=ink
                     if(host) {
                         page(force=true)
