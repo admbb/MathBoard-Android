@@ -1084,7 +1084,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
 
         val sideErase = isStylus && PalmRejectionController.isSideButtonErase(event.buttonState, primaryTool)
-        val effectiveTool = if (sideErase || (isSideButtonErasing && action != MotionEvent.ACTION_DOWN)) ToolType.ERASER else activeTool
+        val effectiveTool = CanvasGestureRouter.effectiveTool(activeTool, sideErase, isSideButtonErasing, action == MotionEvent.ACTION_DOWN)
 
         if (effectiveTool == ToolType.POINTER) {
             handleHandOrCardTouch(event)
@@ -1312,68 +1312,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun hitTestAndSelectCard(wx: Float, wy: Float): VideoCard? {
-        val page = viewPage()
-        val mathPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        page.formulas.lastOrNull { f ->
-            mathPaint.textSize = f.fontSize
-            val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mathPaint)
-            wx in f.x..(f.x + mw + 44f) && wy in f.y..(f.y + mh + 30f)
-        }?.let { f ->
-            clearSelection()
-            selectedFormulaIds.add(f.id)
-            recomputeSelectionBounds()
-            listener?.onSelectionChanged(true)
-            return null
+        val hit = CardHitTester.hit(viewPage(), wx, wy, Paint(Paint.ANTI_ALIAS_FLAG)) ?: return null
+        clearSelection()
+        when (hit.kind) {
+            CardKind.FORMULA -> selectedFormulaIds.add(hit.id)
+            CardKind.TEXT -> selectedTextIds.add(hit.id)
+            CardKind.VIDEO -> selectedVideoIds.add(hit.id)
+            CardKind.GRAPH -> selectedGraphIds.add(hit.id)
+            CardKind.GEOGEBRA -> selectedGgbIds.add(hit.id)
+            CardKind.IMAGE -> selectedImageIds.add(hit.id)
         }
-        page.texts.lastOrNull { t ->
-            val lines = t.text.split("\n")
-            val tw = max(120f, (lines.maxOfOrNull { it.length } ?: 6) * t.fontSize * 0.65f)
-            val th = max(44f, lines.size * t.fontSize * 1.35f)
-            wx in (t.x - 10f)..(t.x + tw + 16f) && wy in (t.y - 8f)..(t.y + th + 12f)
-        }?.let { t ->
-            clearSelection()
-            selectedTextIds.add(t.id)
-            recomputeSelectionBounds()
-            listener?.onSelectionChanged(true)
-            return null
-        }
-        page.videos.lastOrNull { v ->
-            wx in v.x..(v.x + v.width) && wy in v.y..(v.y + v.height)
-        }?.let { v ->
-            clearSelection()
-            selectedVideoIds.add(v.id)
-            recomputeSelectionBounds()
-            listener?.onSelectionChanged(true)
-            return v
-        }
-        page.graphs.lastOrNull { g ->
-            wx in g.x..(g.x + g.width) && wy in g.y..(g.y + g.height)
-        }?.let { g ->
-            clearSelection()
-            selectedGraphIds.add(g.id)
-            recomputeSelectionBounds()
-            listener?.onSelectionChanged(true)
-            return null
-        }
-        page.geogebras.lastOrNull { wx in it.x..it.x+it.width && wy in it.y..it.y+it.height }?.let {
-            clearSelection()
-            selectedGgbIds.add(it.id)
-            recomputeSelectionBounds()
-            listener?.onSelectionChanged(true)
-            return null
-        }
-        page.images.lastOrNull { im ->
-            wx in im.x..(im.x + im.width) && wy in im.y..(im.y + im.height)
-        }?.let { im ->
-            clearSelection()
-            selectedImageIds.add(im.id)
-            recomputeSelectionBounds()
-            listener?.onSelectionChanged(true)
-            return null
-        }
-        return null
+        recomputeSelectionBounds()
+        listener?.onSelectionChanged(true)
+        return hit.video
     }
-
     private fun handleHandOrCardTouch(event: MotionEvent) {
         val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
         when (event.actionMasked) {
@@ -2007,54 +1959,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             ink.draw(canvas,viewPage().id,zoom)
             canvas.restoreToCount(token)
         }
-        // Draw active lasso loop
-        if (lassoPathPoints.size >= 2) {
-            val a = lassoPathPoints.first()
-            val b = lassoPathPoints.last()
-            val lp = lassoLoop.apply {
-                rewind()
-                if (lassoMode == LassoMode.RECTANGLE) {
-                    addRect(min(a.x,b.x),min(a.y,b.y),max(a.x,b.x),max(a.y,b.y),Path.Direction.CW)
-                } else {
-                    fillType = Path.FillType.EVEN_ODD
-                    moveTo(a.x,a.y)
-                    for (i in 1 until lassoPathPoints.size) lineTo(lassoPathPoints[i].x, lassoPathPoints[i].y)
-                    close()
-                }
-            }
-            canvas.drawPath(lp, selBoxFill)
-            canvas.drawPath(lp, lassoPaint)
-        }
-
-        // Draw active selection bounding box
-        selectionBounds?.let { b ->
-            if (selectedLassoPoints.size >= 3) {
-                val outline = lassoLoop.apply {
-                    rewind()
-                    moveTo(selectedLassoPoints[0].x, selectedLassoPoints[0].y)
-                    for (i in 1 until selectedLassoPoints.size) lineTo(selectedLassoPoints[i].x, selectedLassoPoints[i].y)
-                    close()
-                }
-                canvas.drawPath(outline, selBoxFill)
-                canvas.drawPath(outline, lassoPaint)
-            } else {
-                canvas.drawRoundRect(b, 12f, 12f, selBoxFill)
-                canvas.drawRoundRect(b, 12f, 12f, lassoPaint)
-            }
-            val handleR = max(11f, 13f / zoom)
-            hStroke.strokeWidth = max(2.5f, 3f / zoom)
-            if (!readOnlyReferenceMode) {
-                fun corner(x: Float, y: Float) {
-                    canvas.drawCircle(x, y, handleR, hFill)
-                    canvas.drawCircle(x, y, handleR, hStroke)
-                }
-                corner(b.left,b.top)
-                corner(b.left,b.bottom)
-                corner(b.right,b.top)
-                corner(b.right,b.bottom)
-            }
-        }
-
+        CanvasOverlayRenderer.drawSelection(canvas, lassoPathPoints, lassoMode, selectedLassoPoints,
+            selectionBounds, zoom, readOnlyReferenceMode, lassoLoop, selBoxFill, lassoPaint, hFill, hStroke)
         renderLaserTrail(canvas)
 
         canvas.restore()
