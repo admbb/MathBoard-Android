@@ -129,7 +129,17 @@ class GeminiWorkspaceState {
     var activeVideoCard by mutableStateOf<VideoCard?>(null)
     var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
 
-    var activeSheet by mutableStateOf<WorkspaceSheet?>(null)
+    var calculatorVisible by mutableStateOf(false)
+    var calculatorWindowMode by mutableStateOf(AiWindowMode.FLOATING)
+    private var sheet by mutableStateOf<WorkspaceSheet?>(null)
+    var activeSheet: WorkspaceSheet?
+        get() = sheet
+        set(value) {
+            if (value == WorkspaceSheet.CALCULATOR) {
+                sheet = null
+                calculatorVisible = true
+            } else sheet = value
+        }
     var formulaInitialLatex by mutableStateOf("")
     var formulaBgColor by mutableIntStateOf(AndroidColor.TRANSPARENT)
     var editingFormulaId by mutableStateOf<String?>(null)

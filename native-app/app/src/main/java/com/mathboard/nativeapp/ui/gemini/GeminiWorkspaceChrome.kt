@@ -500,7 +500,7 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                     WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
                     WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions, embedded = sideSheet)
-                    WorkspaceSheet.CALCULATOR -> CalculatorSheet()
+                    WorkspaceSheet.CALCULATOR -> Unit // Routed to the non-modal window in the state setter.
                     WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
                     WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)
                     WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)
@@ -579,6 +579,16 @@ fun GeminiWorkspaceOverlay(
                     onOpenExternal = { url -> actions.onOpenExternalUrl(url) },
                     onClose = { state.activeVideoCard = null }
                 )
+            }
+
+            if (state.calculatorVisible && !isAiFullscreen) {
+                val calculatorContext = androidx.compose.ui.platform.LocalContext.current
+                CalculatorWindowHost(state) { latex ->
+                    if (!locked) actions.onInsertFormulaBlocks(latex)
+                    android.widget.Toast.makeText(calculatorContext,
+                        if (locked) "请先解锁当前参考栏" else "已插入画布",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
 
             // 9. Left-Sliding Bookshelf Drawer (opens from left edge)
