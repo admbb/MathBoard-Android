@@ -29,7 +29,6 @@ internal class JetpackInkLayer(private val host: FrameLayout) {
         wet.isClickable = false
         wet.isFocusable = false
         wet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        wet.handoffDebounceTimeMs = 0
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
                 guarded {

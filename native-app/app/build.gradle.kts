@@ -13,8 +13,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 853
-        versionName = "7.21.0-smx620"
+        versionCode = 854
+        versionName = "7.22.0-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -100,7 +100,7 @@ dependencies {
     implementation("androidx.graphics:graphics-core:1.0.4")
     implementation("androidx.input:input-motionprediction:1.0.1")
 
-    val inkVersion = "1.0.0"
+    val inkVersion = "1.1.0-alpha14"
     listOf("authoring-android", "brush", "geometry", "strokes", "rendering",
         "nativeloader", "storage", "brush-compose").forEach {
         implementation("androidx.ink:ink-$it:$inkVersion")
