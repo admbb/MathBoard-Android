@@ -4,6 +4,7 @@ import androidx.ink.brush.Brush
 import com.mathboard.nativeapp.model.*
 
 internal object JetpackInkBrushMapper {
+    @Volatile var enabled = false
     fun supports(tool: ToolType) = tool.isHandwriting
 
     fun canRender(s: InkStroke) = supports(s.tool) || (!s.dashed && !s.filled &&

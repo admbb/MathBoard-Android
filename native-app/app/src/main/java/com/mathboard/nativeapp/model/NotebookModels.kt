@@ -142,8 +142,16 @@ data class InkStroke(
     val doubleArrow: Boolean = false,
     override var version: Long = 0,
     override var versionNonce: Int = 0,
-    override var isDeleted: Boolean = false
-) : BoardElement
+    override var isDeleted: Boolean = false,
+    val inkFormatVersion: Int = 1,
+    val inkInputsB64: String = "",
+    val inkMeshB64: String = "",
+    val meshX: Float = 0f,
+    val meshY: Float = 0f,
+    val meshWidth: Float = 0f
+) : BoardElement {
+    val hasCustomMesh: Boolean get() = inkMeshB64.isNotEmpty()
+}
 
 @kotlinx.serialization.Serializable
 data class FormulaCard(

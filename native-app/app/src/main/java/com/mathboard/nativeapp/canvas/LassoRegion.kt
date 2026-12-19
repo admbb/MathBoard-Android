@@ -4,6 +4,11 @@ import com.mathboard.nativeapp.model.InkStroke
 import com.mathboard.nativeapp.model.StrokePoint
 import com.mathboard.nativeapp.model.ToolType
 import kotlin.math.*
+import androidx.ink.brush.InputToolType
+import androidx.ink.geometry.*
+import androidx.ink.geometry.Intersection.intersects
+import androidx.ink.strokes.MutableStrokeInputBatch
+import androidx.ink.strokes.createClosedShape
 
 /** World coordinates. Touching an edge counts, including segments with no samples inside. */
 internal class LassoRegion(points: List<StrokePoint>, private val rectangular: Boolean) {
@@ -72,7 +77,29 @@ internal class LassoRegion(points: List<StrokePoint>, private val rectangular: B
         return intersectsStroke(box) || crosses(box.last(), box.first())
     }
 
-    fun hits(stroke: InkStroke): Boolean = stroke.outlines().any { intersectsStroke(it) }
+    private val box by lazy { ImmutableBox.fromTwoPoints(ImmutableVec(left, top), ImmutableVec(right, bottom)) }
+    private val area by lazy {
+        val batch = MutableStrokeInputBatch()
+        (polygon + polygon.first()).forEachIndexed { index, p ->
+            batch.add(InputToolType.STYLUS, p.x, p.y, index.toLong())
+        }
+        batch.createClosedShape()
+    }
+
+    fun hits(stroke: InkStroke): Boolean {
+        if (JetpackInkBrushMapper.enabled && polygon.size >= 3) {
+            try {
+                JetpackInkMeshCache.getOrBuild(stroke)?.shape?.let { shape ->
+                    val tx = stroke.meshTransform()
+                    if (!shape.intersects(box, tx)) return false
+                    return rectangular || shape.intersects(area, tx, AffineTransform.IDENTITY)
+                }
+            } catch (_: RuntimeException) {
+                // Degenerate freehand polygons still support the original edge query.
+            } catch (e: LinkageError) { JetpackInkMeshCache.disable(e) }
+        }
+        return stroke.outlines().any { intersectsStroke(it) }
+    }
 }
 
 /** Shape tools store two defining points, not a diagonal stroke. */

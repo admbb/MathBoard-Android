@@ -149,6 +149,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val eraserCandidates = EraserCandidates()
     private val sampler = StylusSampler()
     private var stylusPen = false
+    private var precision: PrecisionPass? = null
     private var eraserChanged = false
     internal var jetpackInk: JetpackInkLayer? = null
         set(value) {
@@ -293,6 +294,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         isSideButtonErasing = false
         erasingNow = false
         eraserChanged = false
+        precision?.cancel()
+        precision = null
         eraserCandidates.clear()
         pendingTapVideo = null
         laserDown = false
@@ -1062,6 +1065,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             isPanning = false
             invalidate()
             lassoPathPoints.clear()
+            applyPrecision(true)
             if (eraserChanged) notifyHistoryAndSave()
             eraserChanged = false
             eraserCandidates.clear()
@@ -1314,6 +1318,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     eraseAtScreenPoint(event.x, event.y)
                     isSideButtonErasing = false
                     erasingNow = false
+                    applyPrecision(true)
                     if (eraserChanged) notifyHistoryAndSave() else invalidate()
                     eraserChanged = false
                     eraserCandidates.clear()
@@ -1357,6 +1362,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 predictedPoint = null
                 isSideButtonErasing = false
                 erasingNow = false
+                applyPrecision(true)
                 if (eraserChanged) notifyHistoryAndSave()
                 eraserChanged = false
                 eraserCandidates.clear()
@@ -1931,6 +1937,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (!laserDown || (laserMode == LaserMode.TRAIL && laserTrail.size > 1)) postInvalidateOnAnimation()
     }
 
+    private fun applyPrecision(finish: Boolean) {
+        val page = viewPage()
+        precision?.publish(page, finish) {
+            if (!eraserChanged) pushUndoSnapshot(page)
+            eraserChanged = true
+            staticPage.dirty()
+        }
+        if (finish) precision = null
+    }
+
     private fun eraseAtScreenPoint(sx: Float, sy: Float) {
         val steps = if (erasingNow) {
             kotlin.math.ceil(hypot(sx-hoverX, sy-hoverY) / eraserRadius.coerceAtLeast(1f)).toInt().coerceIn(1, 128)
@@ -1941,7 +1957,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
             val x = (hoverX + t*(sx-hoverX) - offsetX)/zoom
             val y = (hoverY + t*(sy-hoverY) - offsetY)/zoom
             if (!onPaper(x, y)) continue
-            val eraser = InkEraser(x, y, eraserRadius / zoom, pageBoundary)
+            val dx = if (erasingNow) (sx-hoverX) / (steps * zoom) else 0f
+            val dy = if (erasingNow) (sy-hoverY) / (steps * zoom) else 0f
+            val eraser = InkEraser(x, y, eraserRadius / zoom, pageBoundary, x - dx, y - dy)
+            if (eraserMode == EraserMode.PRECISION && JetpackInkBrushMapper.enabled) {
+                if (precision == null) precision = PrecisionPass(page, eraserHighlighterOnly)
+                precision?.add(eraser)
+                continue
+            }
             val iterator = page.strokes.listIterator()
             while (iterator.hasNext()) {
                 val stroke = iterator.next()
@@ -1957,6 +1980,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 pieces.forEach(iterator::add)
             }
         }
+        applyPrecision(false)
         erasingNow = true
         hoverX = sx
         hoverY = sy
