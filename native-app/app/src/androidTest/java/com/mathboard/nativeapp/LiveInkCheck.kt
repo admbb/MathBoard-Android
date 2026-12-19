@@ -7,7 +7,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
-import com.mathboard.nativeapp.canvas.JetpackInkMeshCache
+import com.mathboard.nativeapp.canvas.*
 import com.mathboard.nativeapp.model.*
 import java.io.File
 
@@ -70,6 +70,7 @@ internal fun Instrumentation.checkLiveInk(): String {
                 }
             } finally { image.recycle() }
         }
+        checkInkV2()
         checkStaticPage()
         main { send(0,MotionEvent.ACTION_DOWN) }
         for(i in 1..240) {
@@ -115,4 +116,32 @@ internal fun Instrumentation.checkLiveInk(): String {
         times.sort()
         return "240 injected MOVE events, handler median="+times[120]/1000+"us p95="+times[227]/1000+"us"
     } finally { main { activity.finish() } }
+}
+
+private fun checkInkV2() {
+    val pen = InkStroke(tool=ToolType.PEN, color=-16777216, width=5f, nibStyle=PenNibStyle.BALLPOINT,
+        points=MutableList(201) { StrokePoint(it.toFloat(), 100f, .7f, .25f) })
+    for (grade in PencilGrade.entries) {
+        val graphite = pen.copy(tool=ToolType.PENCIL, alpha=grade.alpha)
+        checkNotNull(JetpackInkMeshCache.getOrBuild(graphite))
+        check(JetpackInkBrushRegistry.key(graphite) == "pencil_" + grade.label.lowercase())
+    }
+    PenNibStyle.entries.forEach { checkNotNull(JetpackInkMeshCache.getOrBuild(pen.copy(nibStyle=it))) }
+    val eraser = InkEraser(100f, 100f, 15f)
+    check(eraser.erase(pen, EraserMode.STROKE)?.isEmpty() == true)
+    val pieces = checkNotNull(eraser.erase(pen, EraserMode.PRECISION))
+    check(pieces.size == 2 && pieces.all { it.hasCustomMesh })
+    val page = NotePage(strokes=(pieces + pen).toMutableList())
+    val compact = JetpackInkBridge.compact(page)
+    check(compact.strokes.all { it.points.isEmpty() && it.inkInputsB64.isNotEmpty() })
+    JetpackInkMeshCache.clear()
+    val loaded = JetpackInkBridge.expand(compact)
+    check(loaded == page)
+    val gap = LassoRegion(listOf(StrokePoint(96f,96f), StrokePoint(104f,104f)), true)
+    check(loaded.strokes.take(2).none { gap.hits(it) })
+    check(gap.hits(loaded.strokes.last()))
+    val left = loaded.strokes.minBy { it.points.last().x }
+    val shifted = left.copy(points=left.points.mapTo(mutableListOf()) { it.copy(x=it.x*2+50,y=it.y*2) },
+        width=left.width*2)
+    check(LassoRegion(listOf(StrokePoint(80f,185f),StrokePoint(145f,185f),StrokePoint(110f,215f)),false).hits(shifted))
 }

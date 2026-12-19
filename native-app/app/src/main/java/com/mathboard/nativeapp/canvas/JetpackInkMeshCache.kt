@@ -5,8 +5,7 @@ import androidx.ink.geometry.ImmutableAffineTransform
 import androidx.ink.geometry.PartitionedMesh
 import androidx.ink.storage.decode
 import java.util.Base64
-import android.util.LruCache
-import androidx.ink.brush.InputToolType
+import androidx.collection.LruCache
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.*
 import com.mathboard.nativeapp.model.*
@@ -22,8 +21,8 @@ internal object JetpackInkMeshCache {
         override fun sizeOf(key: String, value: Entry) = maxOf(96, value.mesh.inputs.size)
     }
     private val renderer = ThreadLocal.withInitial { CanvasStrokeRenderer.create(JetpackInkTextureStore) }
-    private val identity = Matrix()
-    private val multiply = Paint().apply { blendMode = BlendMode.MULTIPLY }
+    private val identity by lazy { Matrix() }
+    private val multiply by lazy { Paint().apply { blendMode = BlendMode.MULTIPLY } }
 
     fun clear() = cache.evictAll()
     fun evict(id: String) { cache.remove(id) }
@@ -31,30 +30,18 @@ internal object JetpackInkMeshCache {
         if (mesh.inputs.size <= 96000) cache.put(ink.id, Entry(ink.hashCode(), mesh))
     }
 
+    fun existing(ink: InkStroke): Stroke? =
+        cache.get(ink.id)?.takeIf { it.signature == ink.hashCode() }?.mesh
+
     fun toInkStroke(template: InkStroke, mesh: Stroke): InkStroke {
-        val input = StrokeInput()
-        val points = MutableList(mesh.inputs.size) { i ->
-            mesh.inputs.populate(i, input)
-            StrokePoint(input.x, input.y, if (input.hasPressure) input.pressure else .5f,
-                if (input.hasTilt) input.tiltRadians else 0f)
-        }
-        // Timing and orientation stay in mesh.inputs. The wire format has four fields.
-        return template.copy(points = points)
+        return template.copy(points = JetpackInkBridge.extractStrokePoints(mesh.inputs))
     }
 
     fun getOrBuild(ink: InkStroke): Stroke? {
         if (!JetpackInkBrushMapper.canRender(ink) || ink.points.isEmpty() || !ink.width.isFinite() || ink.width <= 0f) return null
         val signature = ink.hashCode()
         cache.get(ink.id)?.let { if (it.signature == signature) return it.mesh }
-        val batch = MutableStrokeInputBatch()
-        val path = if (ink.tool.isGeometry) ink.outlines().first() else ink.points
-        for (i in path.indices) {
-            val p = path[i]
-            if (!p.x.isFinite() || !p.y.isFinite()) return null
-            batch.add(InputToolType.STYLUS, p.x, p.y, i * 4L,
-                pressure = p.pressure.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: .5f, tiltRadians = p.tilt.takeIf { it.isFinite() }?.coerceIn(0f, 1.5707963f) ?: 0f,
-                orientationRadians = 0f)
-        }
+        val batch = JetpackInkBridge.batch(ink) ?: return null
         val brush = JetpackInkBrushMapper.brush(ink)
         val mesh = if (!ink.hasCustomMesh) Stroke(brush, batch) else {
             require(ink.inkMeshB64.length <= 8_388_608)

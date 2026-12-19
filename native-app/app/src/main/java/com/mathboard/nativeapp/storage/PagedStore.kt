@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp.storage
 
 import com.mathboard.nativeapp.model.*
+import com.mathboard.nativeapp.canvas.JetpackInkBridge
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.*
@@ -44,7 +45,7 @@ internal class MediaBlobStore(private val root:File) {
         geogebras=page.geogebras.mapTo(mutableListOf()) { it.copy(previewBase64=transform(it.previewBase64)) }
     )
 
-    private fun externalize(page:NotePage,pack:JSONObject?=null) = mapMedia(page) { source ->
+    private fun externalize(page:NotePage,pack:JSONObject?=null) = mapMedia(JetpackInkBridge.compact(page)) { source ->
         if (source.isEmpty()) return@mapMedia ""
         val bytes = Base64.getDecoder().decode(source.filterNot(Char::isWhitespace))
         val key = digest(bytes)
@@ -56,7 +57,7 @@ internal class MediaBlobStore(private val root:File) {
 
     fun bytes(page:NotePage):ByteArray = format.encodeToString(externalize(page)).encodeToByteArray()
 
-    private fun hydrate(page:NotePage,pack:JSONObject?=null) = mapMedia(page) { key ->
+    private fun hydrate(page:NotePage,pack:JSONObject?=null) = mapMedia(JetpackInkBridge.expand(page)) { key ->
         if (key.isEmpty()) return@mapMedia ""
         require(digestPattern.matches(key))
         val bytes = if (pack == null) File(root,key).readBytes()

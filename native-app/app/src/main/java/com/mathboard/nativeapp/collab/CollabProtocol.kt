@@ -18,7 +18,7 @@ internal data class Change(val page:String,val kind:String,val value:BoardElemen
     val stamp get() = Stamp(value.version,value.versionNonce)
     fun encode():JsonObject {
         val body = when(value) {
-            is InkStroke -> wire.encodeToJsonElement(value)
+            is InkStroke -> wire.encodeToJsonElement(com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(value))
             is FormulaCard -> wire.encodeToJsonElement(value)
             is TextCard -> wire.encodeToJsonElement(value)
             is ImageCard -> wire.encodeToJsonElement(value)
@@ -51,7 +51,7 @@ internal data class Change(val page:String,val kind:String,val value:BoardElemen
             val kind=json.getValue("kind").jsonPrimitive.content
             val v=json.getValue("value")
             val item:BoardElement=when(kind) {
-                "strokes" -> wire.decodeFromJsonElement<InkStroke>(v)
+                "strokes" -> com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(wire.decodeFromJsonElement<InkStroke>(v))
                 "formulas" -> wire.decodeFromJsonElement<FormulaCard>(v)
                 "texts" -> wire.decodeFromJsonElement<TextCard>(v)
                 "graphs" -> wire.decodeFromJsonElement<GraphCard>(v)

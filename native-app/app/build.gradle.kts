@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val inkVersion = "1.1.0-alpha14"
+
 android {
     namespace = "com.mathboard.nativeapp"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -100,7 +102,6 @@ dependencies {
     implementation("androidx.graphics:graphics-core:1.0.4")
     implementation("androidx.input:input-motionprediction:1.0.1")
 
-    val inkVersion = "1.1.0-alpha14"
     listOf("authoring-android", "brush", "geometry", "strokes", "rendering",
         "nativeloader", "storage", "brush-compose").forEach {
         implementation("androidx.ink:ink-$it:$inkVersion")
@@ -126,4 +127,24 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+// Linux CI runs the real native editor without Android graphics or an emulator.
+// This configuration is isolated from both APK variants.
+if (providers.gradleProperty("nativeInkJvm").isPresent) {
+    val desktopInk = configurations.create("desktopInk") { isTransitive = false }
+    listOf("nativeloader", "brush", "geometry", "strokes", "storage").forEach {
+        dependencies.add(desktopInk.name, "androidx.ink:ink-$it-jvm:$inkVersion@jar")
+    }
+    val jvmRuntime = files(desktopInk)
+    afterEvaluate {
+        val unit = tasks.named<Test>("testDebugUnitTest")
+        tasks.register<Test>("nativeInkCheck") {
+            testClassesDirs = unit.get().testClassesDirs
+            classpath = jvmRuntime + unit.get().classpath
+            filter.includeTestsMatching("*JetpackInkRoutingTest")
+            systemProperty("mathboard.ink.jvm", "true")
+            testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
 }

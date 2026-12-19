@@ -162,6 +162,15 @@ internal object NotebookJson {
                         .put("filled", s.filled)
                         .put("doubleArrow", s.doubleArrow)
                         .put("pts", ptsArr)
+                        .apply {
+                            if (s.hasCustomMesh) {
+                                put("inkFormatVersion", 2)
+                                put("inkMeshB64", s.inkMeshB64)
+                                put("meshX", s.meshX.toDouble())
+                                put("meshY", s.meshY.toDouble())
+                                put("meshWidth", s.meshWidth.toDouble())
+                            }
+                        }
                 )
             }
             val formulasArr = JSONArray().apply {
@@ -283,7 +292,12 @@ internal object NotebookJson {
                 val nib = PenNibStyle.entries.firstOrNull { it.name == so.optString("nibStyle") }
                     ?: PenNibStyle.FOUNTAIN
                 strokes.add(InkStroke(so.optString("id"), tool, so.optInt("color"), so.optDouble("width", 3.0).toFloat(), so.optInt("alpha", 255), pts, nib,
-                    so.optBoolean("dashed", false), so.optBoolean("filled", false), so.optBoolean("doubleArrow", false)))
+                    so.optBoolean("dashed", false), so.optBoolean("filled", false), so.optBoolean("doubleArrow", false),
+                    inkFormatVersion = so.optInt("inkFormatVersion", 1),
+                    inkMeshB64 = so.optString("inkMeshB64", ""),
+                    meshX = so.optDouble("meshX", 0.0).toFloat(),
+                    meshY = so.optDouble("meshY", 0.0).toFloat(),
+                    meshWidth = so.optDouble("meshWidth", 0.0).toFloat()))
             }
             val formulas = mutableListOf<FormulaCard>()
             val fArr = po.optJSONArray("formulas") ?: JSONArray()

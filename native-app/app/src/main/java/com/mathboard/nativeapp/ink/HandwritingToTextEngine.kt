@@ -59,9 +59,10 @@ class HandwritingToTextEngine(private val context: Context) {
         val inkBuilder = Ink.builder()
         var t = 0L
         for (stroke in strokes) {
-            if (stroke.points.isEmpty()) continue
+            val points = com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(stroke).points
+            if (points.isEmpty()) continue
             val sb = Ink.Stroke.builder()
-            for (pt in stroke.points) {
+            for (pt in points) {
                 sb.addPoint(Ink.Point.create(pt.x, pt.y, t))
                 t += 8L
             }

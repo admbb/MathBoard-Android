@@ -145,6 +145,7 @@ data class InkStroke(
     override var isDeleted: Boolean = false,
     val inkFormatVersion: Int = 1,
     val inkInputsB64: String = "",
+    val inkRecoveryB64: String = "",
     val inkMeshB64: String = "",
     val meshX: Float = 0f,
     val meshY: Float = 0f,

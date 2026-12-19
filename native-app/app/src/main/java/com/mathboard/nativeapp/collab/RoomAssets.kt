@@ -39,6 +39,17 @@ internal class RoomAssets(private val activity:MainActivity,private val client:L
     }
     fun element(obj:JsonObject,out:Boolean):JsonObject {
         val v=obj.getValue("value").jsonObject.toMutableMap()
+        if (out) {
+            val mesh = v["inkMeshB64"]?.jsonPrimitive?.content.orEmpty()
+            if (mesh.isNotEmpty()) {
+                v.remove("inkMeshB64")
+                v["meshBlob"] = JsonPrimitive(client.upload(Base64.getDecoder().decode(mesh)))
+            }
+        } else {
+            v.remove("meshBlob")?.jsonPrimitive?.content?.let { hash ->
+                v["inkMeshB64"] = JsonPrimitive(Base64.getEncoder().encodeToString(client.download(hash)))
+            }
+        }
         v["blobKey"]?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() }?.let {
             v["blobKey"]=JsonPrimitive(if(out) client.upload(Base64.getMimeDecoder().decode(it))
                 else Base64.getEncoder().encodeToString(client.download(it)))

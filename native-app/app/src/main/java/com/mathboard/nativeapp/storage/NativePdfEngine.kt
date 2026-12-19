@@ -81,7 +81,7 @@ class NativePdfEngine(
                 val bg = background(page, pageW, pageH)
                 MathBoardCanvasView.renderPageToCanvas(
                     canvas = canvas,
-                    page = page,
+                    page = com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(page),
                     theme = doc.paperTheme,
                     pdfBg = bg,
                     drawA4Bounds = true
