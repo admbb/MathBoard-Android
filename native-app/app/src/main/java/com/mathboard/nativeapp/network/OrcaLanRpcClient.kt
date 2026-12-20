@@ -1,34 +1,24 @@
 package com.mathboard.nativeapp.network
 
-import android.content.Context
-import com.mathboard.nativeapp.model.TeachingStage
 import android.graphics.Bitmap
-import kotlinx.coroutines.CompletableDeferred
+import com.mathboard.nativeapp.model.TeachingStage
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URI
-import java.security.MessageDigest
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /**
  * Zero-middleware Android native LAN client for stablyai/orca Runtime WebSocket RPC.
@@ -41,7 +31,13 @@ import java.util.concurrent.TimeUnit
  * - Structured agent session streaming (`worktree.list`, `agentSession.agents`, `agentSession.create`,
  *   `agentSession.subscribe`, `agentSession.send`) with fallback to `agent.list`/`agent.send`/`agent.read`.
  */
-class OrcaLanRpcClient(context: Context) {
+class OrcaLanRpcClient(private val store: ConfigStore) {
+    interface ConfigStore {
+        val secureStorageAvailable: Boolean
+        val configurationRevision: Int
+        fun getConfig(): LanConfig
+        fun write(config: LanConfig)
+    }
 
     data class LanConfig(
         val host: String = "",
@@ -69,18 +65,8 @@ class OrcaLanRpcClient(context: Context) {
         val scope: String = ""
     )
 
-    private val appContext = context.applicationContext
-    private val prefs by lazy {
-        runCatching { SecureCredentialStore.open(appContext).section("orca") }.getOrNull()
-    }
-    val secureStorageAvailable get() = prefs != null
-    private val wsHttpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket stays open
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+    val secureStorageAvailable get() = store.secureStorageAvailable
+    val configurationRevision get() = store.configurationRevision
 
     data class HostCatalog(
         val summary: String,
@@ -93,8 +79,6 @@ class OrcaLanRpcClient(context: Context) {
     @Volatile
     private var cachedRuntimeFence: Int? = null
 
-    private val revision = androidx.compose.runtime.mutableIntStateOf(0)
-    val configurationRevision get() = revision.intValue
     private var sessionStage: TeachingStage? = null
 
     fun resetSession() {
@@ -115,32 +99,14 @@ class OrcaLanRpcClient(context: Context) {
             }.isSuccess
         }
 
-    fun getConfig(): LanConfig {
-        val prefs = prefs ?: return LanConfig()
-        return LanConfig(
-            host = prefs.getString("host", "").orEmpty(),
-            port = prefs.getInt("port", 6768).coerceIn(1, 65535),
-            deviceToken = prefs.getString("device_token", "").orEmpty(),
-            serverPublicKeyB64 = prefs.getString("server_pubkey_b64", "").orEmpty(),
-            preferredAgent = prefs.getString("preferred_agent", "").orEmpty(),
-            preferredWorktree = prefs.getString("preferred_worktree", "").orEmpty()
-        )
-    }
+    fun getConfig() = store.getConfig()
 
     fun saveConfig(config: LanConfig) {
-        val prefs = checkNotNull(prefs) { "无法打开安全存储" }
+        check(secureStorageAvailable) { "无法打开安全存储" }
         require(config.isConfigured)
         if (config == getConfig()) return
         resetSession()
-        prefs.edit()
-            .putString("host", config.host.trim())
-            .putInt("port", config.port.coerceIn(1, 65535))
-            .putString("device_token", config.deviceToken.trim())
-            .putString("server_pubkey_b64", config.serverPublicKeyB64.trim())
-            .putString("preferred_agent", config.preferredAgent.trim())
-            .putString("preferred_worktree", config.preferredWorktree.trim())
-            .apply()
-        revision.intValue++
+        store.write(config)
     }
 
     // Probe only authenticated service availability. Never create a teaching session here.
@@ -165,26 +131,8 @@ class OrcaLanRpcClient(context: Context) {
      * Connects to the configured LAN Orca server, completes E2EE v2 auth,
      * and discovers available worktrees & agents.
      */
-    suspend fun fetchHostCatalog(configOverride: LanConfig? = null): HostCatalog = withContext(Dispatchers.IO) {
-        val cfg = configOverride ?: getConfig()
-        if (!cfg.isConfigured) {
-            throw IllegalStateException("请先填写局域网 IP、端口、设备 Token 与服务端公钥（或粘贴 Orca 配对码）")
-        }
-        val conn = openAuthenticatedConnection(cfg)
-        try {
-            val statusRes = conn.call("status.get", JSONObject(), timeoutMs = 8000L)
-            val runtimeId = statusRes.optJSONObject("_meta")?.optString("runtimeId").orEmpty()
-            val worktreesRes = runCatching { conn.call("worktree.list", JSONObject(), timeoutMs = 8000L) }.getOrNull()
-            val agentsRes = runCatching { conn.call("agentSession.agents", JSONObject(), timeoutMs = 8000L) }.getOrNull()
-            val worktrees = extractWorktreeIds(worktreesRes)
-            val agents = extractAllStructuredAgents(agentsRes)
-            val suffix = if (runtimeId.isNotBlank()) " · runtime ${runtimeId.take(8)}" else ""
-            val summary = "直连成功 (${cfg.host}:${cfg.port}$suffix)，发现 ${worktrees.size} 个工作区、${agents.size} 个 Agent"
-            HostCatalog(summary = summary, worktrees = worktrees, agents = agents)
-        } finally {
-            conn.close()
-        }
-    }
+    suspend fun fetchHostCatalog(configOverride: LanConfig? = null): HostCatalog =
+        discoverOrcaHost(configOverride ?: getConfig())
 
     suspend fun testConnection(configOverride: LanConfig? = null): String =
         fetchHostCatalog(configOverride).summary
@@ -504,273 +452,6 @@ class OrcaLanRpcClient(context: Context) {
         }
     }
 
-    private suspend fun openAuthenticatedConnection(cfg: LanConfig): AuthenticatedConnection {
-        val serverPubKey = decodePublicKey(cfg.serverPublicKeyB64)
-        val clientHello = OrcaE2eeV2Session.createClientHello()
-        val legacySharedKey = TweetNaClBox.before(serverPubKey, clientHello.clientKeyPair.secretKey)
-
-        val readySignal = CompletableDeferred<Unit>()
-        val authSignal = CompletableDeferred<Unit>()
-        val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
-        val streamHandlers = ConcurrentHashMap<String, Pair<(JSONObject) -> Unit, (Throwable) -> Unit>>()
-        var handshakeState = 0 // 0=awaiting_ready, 1=awaiting_auth, 2=ready
-        var v2Session: OrcaE2eeV2Session? = null
-
-        fun sealOutbound(plaintext: String): String =
-            v2Session?.sealText(plaintext) ?: encryptFrame(plaintext, legacySharedKey)
-
-        fun openInbound(frameB64: String): String? =
-            v2Session?.openText(frameB64) ?: decryptFrame(frameB64, legacySharedKey)
-
-        val request = Request.Builder().url(cfg.wsUrl).build()
-        require(request.url.host.equals(cfg.host.trim().removeSurrounding("[", "]"), true) &&
-            request.url.port == cfg.port && request.url.username.isEmpty() && request.url.password.isEmpty()) { "主机地址无效" }
-        require(android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(request.url.host)) {
-            "该地址未获局域网直连授权，请使用已配置的内网主机或 .local / .ts.net 地址"
-        }
-        val ws = wsHttpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                // Always initiate Orca Mobile E2EE v2 (avoids "使用旧版加密" warning on desktop Orca)
-                webSocket.send(clientHello.helloJson)
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (handshakeState == 0) {
-                    val obj = runCatching { JSONObject(text) }.getOrNull()
-                    if (obj?.optString("type") == "e2ee_ready") {
-                        try {
-                            if (obj.optInt("v", 1) == 2) {
-                                val session = OrcaE2eeV2Session.completeHandshake(clientHello, obj, serverPubKey)
-                                v2Session = session
-                                handshakeState = 1
-                                readySignal.complete(Unit)
-                                val authPlain = JSONObject()
-                                    .put("type", "e2ee_auth")
-                                    .put("v", 2)
-                                    .put("deviceToken", cfg.deviceToken)
-                                    .put("transcriptHashB64", session.transcriptHashB64)
-                                    .put("clientCapabilities", JSONArray(CLIENT_CAPABILITIES))
-                                    .toString()
-                                webSocket.send(session.sealText(authPlain))
-                            } else {
-                                handshakeState = 1
-                                readySignal.complete(Unit)
-                                val authPlain = JSONObject()
-                                    .put("type", "e2ee_auth")
-                                    .put("deviceToken", cfg.deviceToken)
-                                    .put("clientCapabilities", JSONArray(CLIENT_CAPABILITIES))
-                                    .toString()
-                                webSocket.send(encryptFrame(authPlain, legacySharedKey))
-                            }
-                        } catch (t: Throwable) {
-                            readySignal.completeExceptionally(t)
-                            authSignal.completeExceptionally(t)
-                        }
-                    } else {
-                        val err = IllegalStateException("E2EE v2 握手失败：$text")
-                        readySignal.completeExceptionally(err)
-                        authSignal.completeExceptionally(err)
-                    }
-                    return
-                }
-
-                val decrypted = openInbound(text)
-                if (decrypted == null) {
-                    if (handshakeState == 1) {
-                        authSignal.completeExceptionally(IllegalStateException("E2EE v2 解密失败，请检查服务端公钥是否匹配"))
-                    }
-                    return
-                }
-
-                val obj = runCatching { JSONObject(decrypted) }.getOrNull() ?: return
-                if (obj.optBoolean("_keepalive", false)) return
-
-                if (handshakeState == 1) {
-                    if (obj.optString("type") == "e2ee_authenticated") {
-                        val expectedHash = v2Session?.transcriptHashB64
-                        val serverHash = obj.optString("transcriptHashB64", "")
-                        if (expectedHash != null && serverHash.isNotEmpty() && serverHash != expectedHash) {
-                            authSignal.completeExceptionally(IllegalStateException("E2EE v2 transcriptHash 校验失败"))
-                            return
-                        }
-                        handshakeState = 2
-                        authSignal.complete(Unit)
-                    } else {
-                        val reason = obj.optString("message").ifBlank { obj.optString("code", "设备认证被拒绝") }
-                        authSignal.completeExceptionally(IllegalStateException("Orca 配对认证失败：$reason"))
-                    }
-                    return
-                }
-
-                val id = obj.optString("id", "")
-                if (id.isNotEmpty()) {
-                    val streamPair = streamHandlers[id]
-                    if (streamPair != null) {
-                        if (obj.optBoolean("ok", true)) {
-                            val result = obj.optJSONObject("result")
-                            if (result != null) streamPair.first(result)
-                        } else {
-                            val errObj = obj.optJSONObject("error")
-                            val code = errObj?.optString("code", "stream_error") ?: "stream_error"
-                            val msg = errObj?.optString("message", "订阅流失败") ?: "订阅流失败"
-                            streamPair.second(IllegalStateException("[$code] $msg"))
-                        }
-                        return
-                    }
-                    val deferred = pendingCalls.remove(id)
-                    if (deferred != null) {
-                        if (obj.optBoolean("ok", false)) {
-                            deferred.complete(obj)
-                        } else {
-                            val errObj = obj.optJSONObject("error")
-                            val code = errObj?.optString("code", "rpc_error") ?: "rpc_error"
-                            val msg = errObj?.optString("message", "RPC 调用失败") ?: "RPC 调用失败"
-                            deferred.completeExceptionally(IllegalStateException("[$code] $msg"))
-                        }
-                    }
-                }
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val err = IllegalStateException("无法连接局域网服务，请在设置中检查配对和网络", t)
-                readySignal.completeExceptionally(err)
-                authSignal.completeExceptionally(err)
-                pendingCalls.values.forEach { it.completeExceptionally(err) }
-                pendingCalls.clear()
-                streamHandlers.values.forEach { it.second(err) }
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                val err = IllegalStateException("连接已关闭 ($code: $reason)")
-                if (!authSignal.isCompleted) authSignal.completeExceptionally(err)
-                pendingCalls.values.forEach { it.completeExceptionally(err) }
-                pendingCalls.clear()
-                streamHandlers.values.forEach { it.second(err) }
-            }
-        })
-
-        try {
-            withTimeout(10_000L) {
-                readySignal.await()
-                authSignal.await()
-            }
-        } catch (t: Throwable) {
-            ws.close(1000, "handshake_failed")
-            throw t
-        }
-
-        return AuthenticatedConnection(ws, ::sealOutbound, pendingCalls, streamHandlers)
-    }
-
-    private class AuthenticatedConnection(
-        private val ws: WebSocket,
-        private val sealOutbound: (String) -> String,
-        private val pendingCalls: ConcurrentHashMap<String, CompletableDeferred<JSONObject>>,
-        private val streamHandlers: ConcurrentHashMap<String, Pair<(JSONObject) -> Unit, (Throwable) -> Unit>>
-    ) {
-        suspend fun call(method: String, params: JSONObject, timeoutMs: Long = 35_000L): JSONObject {
-            val id = UUID.randomUUID().toString()
-            val deferred = CompletableDeferred<JSONObject>()
-            pendingCalls[id] = deferred
-            val req = JSONObject()
-                .put("id", id)
-                .put("method", method)
-                .put("params", params)
-            return try {
-                currentCoroutineContext().ensureActive()
-                check(ws.send(sealOutbound(req.toString()))) { "Orca 连接已断开" }
-                withTimeout(timeoutMs) { deferred.await() }
-            } catch (t: Throwable) {
-                pendingCalls.remove(id)
-                currentCoroutineContext().ensureActive()
-                throw IllegalStateException("RPC `$method` 失败：${t.message ?: t.javaClass.simpleName}", t)
-            }
-        }
-
-        fun subscribe(
-            method: String,
-            params: JSONObject,
-            onEvent: (JSONObject) -> Unit,
-            onError: (Throwable) -> Unit
-        ): String {
-            val id = UUID.randomUUID().toString()
-            streamHandlers[id] = Pair(onEvent, onError)
-            val req = JSONObject()
-                .put("id", id)
-                .put("method", method)
-                .put("params", params)
-            ws.send(sealOutbound(req.toString()))
-            return id
-        }
-
-        fun unsubscribe(subReqId: String, sessionId: String) {
-            streamHandlers.remove(subReqId)
-            runCatching {
-                val req = JSONObject()
-                    .put("id", UUID.randomUUID().toString())
-                    .put("method", "agentSession.unsubscribe")
-                    .put("params", JSONObject().put("sessionId", sessionId))
-                ws.send(sealOutbound(req.toString()))
-            }
-        }
-
-        fun close() {
-            streamHandlers.clear()
-            pendingCalls.clear()
-            runCatching { ws.close(1000, "done") }
-        }
-    }
-
-    private fun extractWorktreeIds(rpcResponse: JSONObject?): List<String> {
-        val result = rpcResponse?.opt("result") ?: return emptyList()
-        val arr = when (result) {
-            is JSONArray -> result
-            is JSONObject -> result.optJSONArray("worktrees") ?: result.optJSONArray("items")
-            else -> null
-        } ?: return emptyList()
-        val out = mutableListOf<String>()
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            val id = item.optString("id").ifBlank { item.optString("path").ifBlank { item.optString("name") } }
-            if (id.isNotBlank()) out.add(id)
-        }
-        return out
-    }
-
-    private fun extractAllStructuredAgents(rpcResponse: JSONObject?): List<String> {
-        val result = rpcResponse?.opt("result") ?: return emptyList()
-        val arr = when (result) {
-            is JSONArray -> result
-            is JSONObject -> result.optJSONArray("agents") ?: result.optJSONArray("items")
-            else -> null
-        } ?: return emptyList()
-        val out = mutableListOf<String>()
-        for (i in 0 until arr.length()) {
-            val item = arr.opt(i)
-            val name = when (item) {
-                is String -> item
-                is JSONObject -> item.optString("id").ifBlank { item.optString("agent").ifBlank { item.optString("name") } }
-                else -> ""
-            }
-            if (name.isNotBlank() && name !in out) out.add(name)
-        }
-        return out
-    }
-
-    private fun extractFirstStructuredAgent(rpcResponse: JSONObject?): String? =
-        extractAllStructuredAgents(rpcResponse).firstOrNull()
-
-    private fun extractFirstAgentId(rpcResponse: JSONObject?): String? {
-        val result = rpcResponse?.opt("result") ?: return null
-        val arr = when (result) {
-            is JSONArray -> result
-            is JSONObject -> result.optJSONArray("agents") ?: result.optJSONArray("items")
-            else -> null
-        } ?: return null
-        val first = arr.optJSONObject(0) ?: return null
-        return first.optString("id").ifBlank { first.optString("sessionId") }.ifBlank { null }
-    }
-
     private fun extractTextFromRenderItem(item: JSONObject): String {
         val direct = item.optString("text", "")
         if (direct.isNotBlank()) return direct
@@ -839,15 +520,6 @@ class OrcaLanRpcClient(context: Context) {
                 throw e
             }
         }
-
-
-        private val CLIENT_CAPABILITIES = listOf(
-            "agent-session.structured.v1",
-            "agent-session.structured.claude.v1",
-            "agent-session.structured.registered-agents.v1",
-            "agent-session.structured.client-launch-mode.v1",
-            "agent-session.pending-send-result.v1"
-        )
 
         internal fun createOperationId(nowMs: Long = System.currentTimeMillis()): String {
             val entropy = UUID.randomUUID().toString().replace("-", "").lowercase()
@@ -941,64 +613,7 @@ class OrcaLanRpcClient(context: Context) {
             return raw
         }
 
-        /**
-         * Parses `orca://pair?code=<base64url>` (or `#<base64url>` or bare `<base64url>`)
-         * matching `src/shared/remote-runtime/pairing/pairing.ts`.
-         */
-        fun parsePairingOffer(rawInput: String): ParsedPairingOffer? {
-            val trimmed = rawInput.trim().trim('"', '\'', '`', '<', '>')
-            if (trimmed.isEmpty() || trimmed.length > 8192) return null
-
-            val code = if (trimmed.lowercase().startsWith("orca://")) {
-                val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-                if (!uri.scheme.equals("orca", ignoreCase = true) || !uri.host.equals("pair", ignoreCase = true)) {
-                    return null
-                }
-                val queryCode = uri.rawQuery
-                    ?.split('&')
-                    ?.firstOrNull { it.startsWith("code=") }
-                    ?.removePrefix("code=")
-                queryCode?.takeIf { it.isNotBlank() } ?: uri.rawFragment?.takeIf { it.isNotBlank() } ?: return null
-            } else {
-                trimmed
-            }
-
-            if (code.any { it.isWhitespace() }) return null
-            val normalizedB64 = code.replace('-', '+').replace('_', '/').let { s ->
-                when (s.length % 4) {
-                    0 -> s
-                    2 -> "$s=="
-                    3 -> "$s="
-                    else -> return null
-                }
-            }
-            val jsonText = runCatching {
-                String(java.util.Base64.getDecoder().decode(normalizedB64), Charsets.UTF_8)
-            }.getOrNull() ?: return null
-
-            val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
-            val v = obj.optInt("v", -1)
-            val endpoint = obj.optString("endpoint", "").trim()
-            val deviceToken = obj.optString("deviceToken", "").trim()
-            val publicKeyB64 = obj.optString("publicKeyB64", "").trim()
-            if (v != 2 || endpoint.isEmpty() || deviceToken.isEmpty() || publicKeyB64.isEmpty()) return null
-
-            val epUri = runCatching { URI(endpoint) }.getOrNull() ?: return null
-            if (!epUri.scheme.equals("ws", true) || epUri.userInfo != null) return null
-            val host = epUri.host?.takeIf { it.isNotBlank() } ?: return null
-            val port = if (epUri.port in 1..65535) epUri.port else 6768
-
-            return ParsedPairingOffer(
-                version = v,
-                endpoint = endpoint,
-                host = host,
-                port = port,
-                deviceToken = deviceToken,
-                publicKeyB64 = publicKeyB64,
-                pairedDeviceId = obj.optString("pairedDeviceId", ""),
-                scope = obj.optString("scope", "")
-            )
-        }
+        fun parsePairingOffer(rawInput: String): ParsedPairingOffer? = parseOrcaOffer(rawInput)
 
         private fun sha256Hex(text: String): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))

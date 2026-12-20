@@ -68,7 +68,7 @@ private fun MainActivity.restoreWorkspace(savedInstanceState: Bundle?) {
     pdfEngine = NativePdfEngine(this, repository)
     ocrClient = OnlineOcrClient(this)
     localOcrEngine = OfflineOcrRouter(this)
-    orcaLanClient = OrcaLanRpcClient(this)
+    orcaLanClient = OrcaLanRpcClient(com.mathboard.nativeapp.network.OrcaPreferences(this))
     orcaClient = OrcaAiClient(ocrClient, orcaLanClient)
     lanSyncClient = LanSyncClient(this)
     pendingArtDoc = savedInstanceState?.getString("artDoc")

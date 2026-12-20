@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import com.mathboard.nativeapp.model.TeachingStage
 import kotlinx.coroutines.flow.Flow
 
-data class TutorUpdate(val text: String = "", val status: String = "")
 
 interface TutorClient {
     fun getActiveProvider(): String

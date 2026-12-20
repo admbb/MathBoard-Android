@@ -3,7 +3,7 @@ package com.mathboard.nativeapp.network
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 
-internal fun encodeAttachment(bitmap: Bitmap): ByteArray {
+fun encodeAttachment(bitmap: Bitmap): ByteArray {
     val scale = 1920f / maxOf(bitmap.width, bitmap.height)
     val image = if (scale >= 1f) bitmap else Bitmap.createScaledBitmap(
         bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true

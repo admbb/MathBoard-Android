@@ -18,17 +18,13 @@
     <ID>CyclomaticComplexMethod:GeminiWorkspaceChrome.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GeminiWorkspaceOverlay( state: GeminiWorkspaceState, orcaClient: OrcaAiClient, orcaLanClient: OrcaLanRpcClient, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, lanSyncClient: LanSyncClient, geoGebraController: GeoGebraSidebarController, actions: GeminiWorkspaceActions )</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun openWorkspace(savedInstanceState: Bundle?)</ID>
     <ID>CyclomaticComplexMethod:MarkdownBlockRenderer.kt$MarkdownBlockParser$fun parse(raw: String): List&lt;MarkdownBlock&gt;</ID>
-    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$fun scaleSelection(factor: Float)</ID>
     <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$override fun onTouchEvent(event: MotionEvent): Boolean</ID>
-    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$private fun selectionDelta(dx: Float, dy: Float): Pair&lt;Float, Float&gt;</ID>
-    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView.Companion$internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null)</ID>
     <ID>CyclomaticComplexMethod:MathExpressionEngine.kt$MathExpressionEngine$fun evaluate(expr: Expr, x: Double = 0.0): Double</ID>
     <ID>CyclomaticComplexMethod:MathExpressionEngine.kt$MathExpressionEngine$fun simplify(e: Expr): Expr</ID>
     <ID>CyclomaticComplexMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkCanvas()</ID>
     <ID>CyclomaticComplexMethod:NativeMathRenderer.kt$NativeMathRenderer$private fun layoutSequence(src: String, size: Float, paint: Paint): Box</ID>
     <ID>CyclomaticComplexMethod:NotebookRepository.kt$NotebookJson$fun fromJson(obj: JSONObject): NotebookDoc</ID>
     <ID>CyclomaticComplexMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient$private suspend fun streamViaStructuredSession( conn: AuthenticatedConnection, cfg: LanConfig, worktreeId: String, question: String, attachments: List&lt;Bitmap&gt;, beforeSend: () -&gt; Unit, onPartial: suspend (TutorUpdate) -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient.Companion$fun parsePairingOffer(rawInput: String): ParsedPairingOffer?</ID>
     <ID>CyclomaticComplexMethod:PageContentRenderer.kt$internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)</ID>
     <ID>CyclomaticComplexMethod:PagedStore.kt$PagedStore$fun save(doc:NotebookDoc, frozen:Boolean=false)</ID>
     <ID>CyclomaticComplexMethod:QuickActionWheel.kt$@Composable internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
@@ -60,7 +56,6 @@
     <ID>LongMethod:MainActivity.kt$MainActivity$private fun openWorkspace(savedInstanceState: Bundle?)</ID>
     <ID>LongMethod:MarkdownBlockRenderer.kt$MarkdownBlockParser$fun parse(raw: String): List&lt;MarkdownBlock&gt;</ID>
     <ID>LongMethod:MathBoardCanvasView.kt$MathBoardCanvasView$override fun onTouchEvent(event: MotionEvent): Boolean</ID>
-    <ID>LongMethod:MathBoardCanvasView.kt$MathBoardCanvasView.Companion$internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null)</ID>
     <ID>LongMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkCanvas()</ID>
     <ID>LongMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkWorkspace()</ID>
     <ID>LongMethod:NativeMathRenderer.kt$NativeMathRenderer$private fun layoutSequence(src: String, size: Float, paint: Paint): Box</ID>
@@ -150,14 +145,10 @@
     <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.model.isHandwriting</ID>
     <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.ui.TeachingPalette</ID>
     <ID>UnusedImports:GraphViewport.kt$import androidx.compose.foundation.verticalScroll</ID>
-    <ID>UnusedImports:MathBoardCanvasView.kt$import android.graphics.BitmapFactory</ID>
-    <ID>UnusedImports:MathBoardCanvasView.kt$import android.util.Base64</ID>
-    <ID>UnusedImports:MathBoardCanvasView.kt$import android.util.LruCache</ID>
     <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.material.icons.rounded.Create</ID>
     <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.material.icons.rounded.Description</ID>
     <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.material.icons.rounded.Draw</ID>
     <ID>UnusedImports:OrcaAndSyncClients.kt$import okhttp3.OkHttpClient</ID>
-    <ID>UnusedImports:OrcaLanRpcClient.kt$import okhttp3.OkHttpClient</ID>
     <ID>UnusedImports:ReferenceWindow.kt$import androidx.compose.foundation.shape.CircleShape</ID>
     <ID>UnusedImports:SheetRenderCheck.kt$import androidx.compose.material3.Surface</ID>
     <ID>UnusedImports:SmartShapeRecognizer.kt$import kotlin.math.min</ID>
@@ -184,7 +175,6 @@
     <ID>CyclomaticComplexMethod:ExactMatrixEngine.kt$ExactMatrixEngine$fun solve(a: Matrix, op: String, b: Matrix = a, k: Rational = one): Lesson</ID>
     <ID>CyclomaticComplexMethod:HighSchoolCalcModule.kt$HighSchoolCalcModule$fun run(op: String, input: String): Lesson</ID>
     <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$override fun onDraw(canvas: Canvas)</ID>
-    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$private fun handleHandOrCardTouch(event: MotionEvent)</ID>
     <ID>CyclomaticComplexMethod:PagedStore.kt$PagedStore$@Synchronized fun save(doc:NotebookDoc, frozen:Boolean=false)</ID>
     <ID>CyclomaticComplexMethod:RichNoteCardRenderer.kt$RichNoteCardRenderer$private fun layout(t:TextCard,dark:Boolean,fit:Boolean=true):MeasuredRichCard</ID>
     <ID>CyclomaticComplexMethod:TeachingCalcEngine.kt$TeachingCalcEngine$fun calculate( raw: String, stage: Int = 1, history: Map&lt;Int, String&gt; = emptyMap(), args: Map&lt;String, String&gt; = emptyMap(), unit: AngleUnit = if (stage &lt; 2) AngleUnit.DEG else AngleUnit.RAD, ): Lesson</ID>
@@ -192,7 +182,6 @@
     <ID>LongMethod:CalculatorSheet.kt$@Composable private fun ColumnScope.MainKeys(s: CalculatorInputs, add: (String) -&gt; Unit, extra: Float)</ID>
     <ID>LongMethod:EquationSolverEngine.kt$EquationSolverEngine$fun solve(kind: Int, values: List&lt;String&gt;, complex: Boolean = true): Lesson</ID>
     <ID>LongMethod:HighSchoolCalcModule.kt$HighSchoolCalcModule$fun run(op: String, input: String): Lesson</ID>
-    <ID>LongMethod:MathBoardCanvasView.kt$MathBoardCanvasView$private fun handleHandOrCardTouch(event: MotionEvent)</ID>
     <ID>LongMethod:StaticPageCheck.kt$internal fun checkStaticPage()</ID>
     <ID>LongMethod:TeachingCalcEngine.kt$TeachingCalcEngine$fun calculate( raw: String, stage: Int = 1, history: Map&lt;Int, String&gt; = emptyMap(), args: Map&lt;String, String&gt; = emptyMap(), unit: AngleUnit = if (stage &lt; 2) AngleUnit.DEG else AngleUnit.RAD, ): Lesson</ID>
     <ID>UnusedImports:CardHitTester.kt$import kotlin.math.max</ID>
