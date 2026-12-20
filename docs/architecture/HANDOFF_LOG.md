@@ -207,3 +207,9 @@ Card ID | I-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (140+2, 16 KB)
 Risks & Notes | 保留共享窗口，回归旧链接与短链回退，未实测网络播放。
 Next Card ID | I-02
+
+Date & Commit | 2026-12-20 · feat(i-02): insert full rich AI replies and resize cards and free selections
+Card ID | I-02
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (144+2, 16 KB)
+Risks & Notes | 保留现有模块边界和三页缓存，回归历史文本、公式混排、四角缩放与自由套索。
+Next Card ID | I-03

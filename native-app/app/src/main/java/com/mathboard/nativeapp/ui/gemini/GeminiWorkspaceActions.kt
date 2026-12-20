@@ -79,6 +79,7 @@ interface GeminiWorkspaceActions : NotebookActions {
     fun onSaveGraph(card: GraphCard)
     fun onEditGraph()
     fun onInsertTextAt(worldX: Float, worldY: Float, text: String)
+    fun onInsertRichNote(text: String)
     fun onInsertTextCenter(text: String)
     fun onUpdateTextCard(id: String, newText: String)
     fun onImportGgbCard()

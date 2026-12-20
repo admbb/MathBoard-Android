@@ -180,7 +180,10 @@ data class TextCard(
     var fontSize: Float = 30f,
     override var version: Long = 0,
     override var versionNonce: Int = 0,
-    override var isDeleted: Boolean = false
+    override var isDeleted: Boolean = false,
+    var width: Float = 0f,
+    var richMarkdown: Boolean = false,
+    var bgColor: Int = 0
 ) : BoardElement
 
 @kotlinx.serialization.Serializable

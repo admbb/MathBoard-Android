@@ -741,7 +741,7 @@ internal fun GeminiAssistantScreen(
                                                 Spacer(Modifier.height(6.dp))
                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     TextButton(onClick = {
-                                                        onInsertTextToCanvas(msg.text.take(900))
+                                                        onInsertTextToCanvas(msg.text)
                                                         Toast.makeText(context, "已插入解答到笔记画布", Toast.LENGTH_SHORT).show()
                                                     }) {
                                                         Icon(Icons.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))

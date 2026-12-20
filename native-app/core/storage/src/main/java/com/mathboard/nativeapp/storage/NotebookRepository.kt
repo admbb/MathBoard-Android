@@ -202,7 +202,8 @@ object NotebookJson {
             }
             val textsArr = JSONArray().apply {
                 p.texts.forEach { t ->
-                    put(JSONObject().put("id", t.id).put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("text", t.text).put("color", t.color).put("fontSize", t.fontSize.toDouble()))
+                    put(JSONObject().put("id", t.id).put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("text", t.text).put("color", t.color).put("fontSize", t.fontSize.toDouble())
+                        .put("width",t.width.toDouble()).put("richMarkdown",t.richMarkdown).put("bgColor",t.bgColor))
                 }
             }
             val graphsArr = JSONArray().apply {
@@ -333,7 +334,9 @@ object NotebookJson {
             val tArr = po.optJSONArray("texts") ?: JSONArray()
             for (j in 0 until tArr.length()) {
                 val to = tArr.getJSONObject(j)
-                texts.add(TextCard(to.optString("id"), to.optDouble("x", 100.0).toFloat(), to.optDouble("y", 140.0).toFloat(), to.optString("text"), to.optInt("color"), to.optDouble("fontSize", 30.0).toFloat()))
+                texts.add(TextCard(to.optString("id"), to.optDouble("x", 100.0).toFloat(), to.optDouble("y", 140.0).toFloat(), to.optString("text"), to.optInt("color"), to.optDouble("fontSize", 30.0).toFloat(),
+                    width=to.optDouble("width",0.0).toFloat(), richMarkdown=to.optBoolean("richMarkdown",false),
+                    bgColor=to.optInt("bgColor",0)))
             }
             val graphs = mutableListOf<GraphCard>()
             val gArr = po.optJSONArray("graphs") ?: JSONArray()

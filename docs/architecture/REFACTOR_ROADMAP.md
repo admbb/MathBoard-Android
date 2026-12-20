@@ -64,3 +64,5 @@ P3-05 前置 · DONE · Refactor · T/MathEngineAndPalmTest.kt 和 T/network/Off
 P3-06 前置 · DONE · Refactor · U 中助手与媒体宿主、工作区装配，S/network 抽取 TutorClient 接口，保留旧宿主的局部类型别名。仅拆接口与跨模块装配，验证 G。
 
 I-01 · DONE · Refactor · feature/media-window 抖音播放器及回归测试。保持 24 张原任务卡与独立分支不变，验证 G。
+
+I-02 · DONE · Refactor · core/model、storage、math、engine/ink 与 AI 插入链路，富文本卡片、自由套索及相关测试。保持 24 张原任务卡与独立分支不变，验证 G。

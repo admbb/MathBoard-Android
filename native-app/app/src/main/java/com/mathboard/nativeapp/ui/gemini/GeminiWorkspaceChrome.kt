@@ -599,7 +599,7 @@ private fun GeminiWindowHost(
                             onCaptureCanvasSnapshot = { actions.onCaptureCanvasSnapshot() },
                             onCaptureSelectionSnapshot = { actions.onCaptureSelectionSnapshot() },
                             onInsertFormulaToCanvas = { latex -> actions.onInsertFormulaBlocks(latex) },
-                            onInsertTextToCanvas = { text -> actions.onInsertTextCenter(text) },
+                            onInsertTextToCanvas = actions::onInsertRichNote,
                             onSendFormulaToGeoGebra = { latex -> actions.onSendLatexToGeoGebra(latex) },
                             onOpenSettings = { state.activeSheet = WorkspaceSheet.SETTINGS },
                             onRequestMicPermission = { actions.onRequestMicPermission() },
@@ -687,7 +687,7 @@ private fun GeminiWindowHost(
                             onCaptureCanvasSnapshot = { actions.onCaptureCanvasSnapshot() },
                             onCaptureSelectionSnapshot = { actions.onCaptureSelectionSnapshot() },
                             onInsertFormulaToCanvas = { latex -> actions.onInsertFormulaBlocks(latex) },
-                            onInsertTextToCanvas = { text -> actions.onInsertTextCenter(text) },
+                            onInsertTextToCanvas = actions::onInsertRichNote,
                             onSendFormulaToGeoGebra = { latex -> actions.onSendLatexToGeoGebra(latex) },
                             onOpenSettings = { state.activeSheet = WorkspaceSheet.SETTINGS },
                             onRequestMicPermission = { actions.onRequestMicPermission() },
@@ -790,7 +790,7 @@ private fun GeminiWindowHost(
                         onCaptureCanvasSnapshot = { actions.onCaptureCanvasSnapshot() },
                         onCaptureSelectionSnapshot = { actions.onCaptureSelectionSnapshot() },
                         onInsertFormulaToCanvas = { latex -> actions.onInsertFormulaBlocks(latex) },
-                        onInsertTextToCanvas = { text -> actions.onInsertTextCenter(text) },
+                        onInsertTextToCanvas = actions::onInsertRichNote,
                         onSendFormulaToGeoGebra = { latex -> actions.onSendLatexToGeoGebra(latex) },
                         onOpenSettings = {
                             state.activeSheet = WorkspaceSheet.SETTINGS

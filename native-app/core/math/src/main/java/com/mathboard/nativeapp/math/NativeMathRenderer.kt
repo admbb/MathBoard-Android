@@ -171,22 +171,94 @@ object NativeMathRenderer {
         }
     }
 
+    private class StackBox(val mark:Box,val base:Box):Box(max(mark.width,base.width),base.ascent+mark.height,base.descent){
+        override fun draw(canvas:Canvas,x:Float,baselineY:Float,paint:Paint){
+            base.draw(canvas,x+(width-base.width)/2,baselineY,paint)
+            mark.draw(canvas,x+(width-mark.width)/2,baselineY-base.ascent-mark.descent,paint)
+        }
+    }
+
+    private class MatrixBox(val rows:List<List<Box>>,val kind:String,val em:Float,
+        val widths:List<Float> = List(rows.maxOf{it.size}){j->rows.maxOf{it.getOrNull(j)?.width?:0f}},
+        val total:Float=rows.sumOf{(it.maxOf{c->c.ascent}+it.maxOf{c->c.descent}+em*.32f).toDouble()}.toFloat()
+    ):Box(widths.sum()+em*(widths.size+0.35f),total/2+em*.2f,total/2-em*.2f){
+        override fun draw(canvas:Canvas,x:Float,baselineY:Float,paint:Paint){
+            val top=baselineY-ascent
+            var y=top
+            for(row in rows){
+                y+=row.maxOf{it.ascent}+em*.16f
+                var left=x+em*.68f
+                row.forEachIndexed{j,c->
+                    c.draw(canvas,left+if(kind=="cases")0f else (widths[j]-c.width)/2,y,paint)
+                    left+=widths[j]+em
+                }
+                y+=row.maxOf{it.descent}+em*.16f
+            }
+            val pen=Paint(paint).apply{style=Paint.Style.STROKE;strokeWidth=em*.06f}
+            val w=em*.4f
+            val h=total
+            val path=android.graphics.Path().apply{
+                moveTo(w,0f)
+                when(kind){
+                    "cases"->{
+                        cubicTo(0f,0f,w,h*.46f,0f,h*.5f)
+                        cubicTo(w,h*.54f,0f,h,w,h)
+                    }
+                    "pmatrix"->cubicTo(0f,h*.15f,0f,h*.85f,w,h)
+                    else->{lineTo(0f,0f);lineTo(0f,h);lineTo(w,h)}
+                }
+            }
+            canvas.save()
+            canvas.translate(x+em*.06f,top)
+            canvas.drawPath(path,pen)
+            if(kind!="cases"){
+                canvas.translate(width-em*.12f,0f)
+                canvas.scale(-1f,1f)
+                canvas.drawPath(path,pen)
+            }
+            canvas.restore()
+        }
+    }
+
+    data class SingleLineMetrics(val width:Float,val ascent:Float,val descent:Float)
+    fun measureSingleLine(src:String,size:Float,paint:Paint)=layoutSequence(src,size,paint).let{SingleLineMetrics(it.width,it.ascent,it.descent)}
+    fun drawSingleLine(canvas:Canvas,src:String,x:Float,baseline:Float,size:Float,paint:Paint)=layoutSequence(src,size,paint).draw(canvas,x,baseline,paint)
+
+    private fun lines(src:String):List<String>{
+        if(!src.contains("\\begin{"))return src.split("\\\\")
+        val out=mutableListOf<String>()
+        var depth=0
+        var start=0
+        Regex("""\\begin\{|\\end\{|\\\\""").findAll(src).forEach{
+            when(it.value){
+                "\\begin{"->depth++
+                "\\end{"->depth=(depth-1).coerceAtLeast(0)
+                else->if(depth==0){out.add(src.substring(start,it.range.first));start=it.range.last+1}
+            }
+        }
+        return out+src.substring(start)
+    }
+
     private class SqrtBox(
         private val inner: Box,
-        private val pad: Float
+        private val pad: Float,
+        private val index:Box?=null,
+        private val prefix:Float=index?.width?:0f
     ) : Box(
-        width = inner.width + pad * 2.9f,
-        ascent = inner.ascent + pad * 1.35f,
+        width = prefix + inner.width + pad * 2.9f,
+        ascent = inner.ascent + pad * 1.35f + (index?.height?:0f)*.4f,
         descent = inner.descent + pad * 0.4f
     ) {
         override fun draw(canvas: Canvas, x: Float, baselineY: Float, paint: Paint) {
-            val topY = baselineY - ascent + 2f
+            index?.draw(canvas,x,baselineY-inner.ascent*.75f,paint)
+            val x = x + prefix
+            val topY = baselineY - inner.ascent - pad*1.35f + 2f
             val botY = baselineY + inner.descent
             val prevStroke = paint.strokeWidth
             paint.strokeWidth = max(1.6f, paint.textSize * 0.055f)
             canvas.drawLine(x + 2f, baselineY - inner.ascent * 0.35f, x + pad * 0.85f, botY, paint)
             canvas.drawLine(x + pad * 0.85f, botY, x + pad * 1.85f, topY, paint)
-            canvas.drawLine(x + pad * 1.85f, topY, x + width - 2f, topY, paint)
+            canvas.drawLine(x + pad * 1.85f, topY, x + width - prefix - 2f, topY, paint)
             paint.strokeWidth = prevStroke
             inner.draw(canvas, x + pad * 2.15f, baselineY, paint)
         }
@@ -210,19 +282,19 @@ object NativeMathRenderer {
     }
 
     fun measureFormula(latex: String, baseSize: Float, paint: Paint): Pair<Float, Float> {
-        val lines = latex.split("\\\\").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(latex) }
-        var maxW = 60f
+        val lines = lines(latex).map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(latex) }
+        var maxW = 0f
         var totalH = 0f
         for (line in lines) {
             val b = layoutSequence(line, baseSize, paint)
             maxW = max(maxW, b.width)
             totalH += b.height + baseSize * 0.36f
         }
-        return Pair(maxW, max(baseSize * 1.4f, totalH))
+        return Pair(maxW, (totalH-baseSize*.36f).coerceAtLeast(0f))
     }
 
     fun drawFormula(canvas: Canvas, latex: String, left: Float, top: Float, baseSize: Float, paint: Paint) {
-        val lines = latex.split("\\\\").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(latex) }
+        val lines = lines(latex).map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(latex) }
         var y = top
         for (line in lines) {
             val box = layoutSequence(line, baseSize, paint)
@@ -232,12 +304,36 @@ object NativeMathRenderer {
         }
     }
 
+    // Reuse the same glyph boxes for baseline measurement and every card replay.
+    class PreparedLine(val width:Float,val ascent:Float,val descent:Float,
+        val draw:(Canvas,Float,Float,Paint)->Unit)
+
+    fun prepareLine(src:String,size:Float,paint:Paint):PreparedLine {
+        val box=layoutSequence(src,size,paint)
+        return PreparedLine(box.width,box.ascent,box.descent,box::draw)
+    }
+
     private fun layoutSequence(src: String, size: Float, paint: Paint): Box {
         val boxes = mutableListOf<Box>()
         var i = 0
         while (i < src.length) {
             val c = src[i]
             when {
+                src.startsWith("\\begin{",i) && listOf("cases","bmatrix","pmatrix").any{src.startsWith("\\begin{$it}",i)&&src.indexOf("\\end{$it}",i)>i}->{
+                    val name=src.substring(i+7,src.indexOf('}',i))
+                    val end="\\end{$name}"
+                    val stop=src.indexOf(end,i)
+                    val body=src.substring(i+name.length+8,stop)
+                    val rows=lines(body).map{row->row.split('&').map{layoutSequence(it.trim(),size,paint)}}
+                    boxes.add(MatrixBox(rows,name,size))
+                    i=stop+end.length
+                }
+                src.startsWith("\\stackrel",i)->{
+                    val (mark,j)=readGroup(src,i+9)
+                    val (base,k)=readGroup(src,j)
+                    boxes.add(StackBox(layoutSequence(mark,size*.58f,paint),layoutSequence(base,size,paint)))
+                    i=k
+                }
                 src.startsWith("\\frac", i) -> {
                     i += 5
                     val (numStr, next1) = readGroup(src, i)
@@ -249,10 +345,13 @@ object NativeMathRenderer {
                 }
                 src.startsWith("\\sqrt", i) -> {
                     i += 5
+                    val stop=if(src.getOrNull(i)=='[')src.indexOf(']',i) else -1
+                    val index=if(stop>i)layoutSequence(src.substring(i+1,stop),size*.52f,paint) else null
+                    if(stop>i)i=stop+1
                     val (innerStr, nextIdx) = readGroup(src, i)
                     i = nextIdx
                     val inner = layoutSequence(innerStr, size * 0.92f, paint)
-                    boxes.add(SqrtBox(inner, size * 0.24f))
+                    boxes.add(SqrtBox(inner, size * 0.24f,index))
                 }
                 src.startsWith("\\mathbb", i) -> {
                     i += 7

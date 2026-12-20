@@ -13,6 +13,7 @@ android {
 }
 
 dependencies {
+    testImplementation(libs.junit)
     implementation(libs.androidxCollection)
     implementation(libs.kotlinxCoroutinesAndroid)
     api(project(":core:model"))

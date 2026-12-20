@@ -247,6 +247,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     // Lasso selection state
     private val lassoPathPoints = mutableListOf<StrokePoint>()
+    private val freeHandles = FreeLassoHandles()
     private val selection = SelectionController()
     private val selectedLassoPoints get() = selection.selectedLassoPoints
     private val selectedStrokeIds get() = selection.selectedStrokeIds
@@ -391,6 +392,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun clearSelection() {
         lassoPathPoints.clear()
+        freeHandles.invalidate()
         selectedLassoPoints.clear()
         selectedStrokeIds.clear()
         selectedFormulaIds.clear()
@@ -406,22 +408,82 @@ class MathBoardCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    private val richPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private var richDrag: RichResize? = null
+    private fun singleFrame(): TextCard? {
+        if (selectedTextIds.size != 1 || selectedStrokeIds.isNotEmpty() || selectedFormulaIds.isNotEmpty() ||
+            selectedGraphIds.isNotEmpty() || selectedVideoIds.isNotEmpty() || selectedImageIds.isNotEmpty() ||
+            selectedGgbIds.isNotEmpty()) return null
+        return viewPage().texts.firstOrNull { it.id in selectedTextIds && (it.richMarkdown || it.width>0) }
+    }
+
+    fun insertRichNoteCard(markdown:String) {
+        if(readOnlyReferenceMode || markdown.isBlank()) return
+        val page=viewPage()
+        val center=screenToWorld(width/2f,height/2f,.5f,0f)
+        val t=TextCard(x=0f,y=0f,text=markdown,fontSize=26f,width=680f,richMarkdown=true,bgColor=0xf5f8fafc.toInt())
+        val (w,h)=RichNoteCardRenderer.measureCard(t,richPaint)
+        t.x=center.x-w/2
+        t.y=selectionBounds?.bottom?.plus(24f) ?: (center.y-h/2)
+        if(pageBoundary!=null) {
+            t.x=t.x.coerceIn(24f,A4_WIDTH-w-24f)
+            t.y=t.y.coerceIn(24f,max(24f,A4_HEIGHT-h-24f))
+        }
+        pushUndoSnapshot(page)
+        clearSelection()
+        page.texts.add(t)
+        selectedTextIds.add(t.id)
+        recomputeSelectionBounds()
+        listener?.onSelectionChanged(true)
+        notifyHistoryAndSave()
+    }
+
+    private fun frameDrag(x:Float,y:Float,left:Boolean,top:Boolean):RichResize? {
+        val t=singleFrame() ?: return null
+        val b=selectionBounds ?: return null
+        return RichResize(b.left,b.top,b.width(),b.height(),t.fontSize,left,top,x,y)
+    }
+
+    private fun resizeFrame(drag:RichResize,x:Float,y:Float) {
+        val t=singleFrame() ?: return
+        if(!isResizingSelection || !transformSaved) pushUndoSnapshot(viewPage())
+        transformSaved=true
+        drag.apply(t,x,y,pageBoundary!=null) { RichNoteCardRenderer.measureCard(it,richPaint).second }
+        staticPage.dirty(viewPage().id)
+        recomputeSelectionBounds()
+        if(!isResizingSelection) notifyHistoryAndSave() else invalidate()
+    }
+
     fun scaleSelection(factor: Float) {
         staticPage.dirty(viewPage().id)
         if (readOnlyReferenceMode) return
         if (!hasSelection() || !factor.isFinite() || factor <= 0f) return
         val page = viewPage()
         val bounds = selectionBounds ?: return
-        val pivotX = if (isResizingSelection && resizeLeft) bounds.right else bounds.left
-        val pivotY = if (isResizingSelection && resizeTop) bounds.bottom else bounds.top
-        fun sx(x: Float) = pivotX + (x-pivotX)*factor
-        fun sy(y: Float) = pivotY + (y-pivotY)*factor
-        if (pageBoundary != null && factor > 1f &&
-            (sx(bounds.left) < min(0f,bounds.left) || sy(bounds.top) < min(0f,bounds.top) ||
-             sx(bounds.right) > max(A4_WIDTH,bounds.right) || sy(bounds.bottom) > max(A4_HEIGHT,bounds.bottom))) return
+        frameDrag(0f,0f,false,false)?.let {
+            resizeFrame(it,bounds.width()*(factor-1),bounds.height()*(factor-1))
+            return
+        }
+        val free = isResizingSelection && selectedLassoPoints.size >= 3
+        if (free) freeHandles.update(selectedLassoPoints)
+        val opposite = 3 - resizeIndex
+        val pivotX = if (free) freeHandles.x[opposite] else if (isResizingSelection && resizeLeft) bounds.right else bounds.left
+        val pivotY = if (free) freeHandles.y[opposite] else if (isResizingSelection && resizeTop) bounds.bottom else bounds.top
+        var ratio=factor
+        if(pageBoundary!=null && ratio>1f) {
+            fun limit(distance:Float,room:Float) {
+                if(distance>0f) ratio=min(ratio,max(1f,room/distance))
+            }
+            limit(pivotX-bounds.left,pivotX)
+            limit(bounds.right-pivotX,A4_WIDTH-pivotX)
+            limit(pivotY-bounds.top,pivotY)
+            limit(bounds.bottom-pivotY,A4_HEIGHT-pivotY)
+        }
+        fun sx(x: Float) = pivotX + (x-pivotX)*ratio
+        fun sy(y: Float) = pivotY + (y-pivotY)*ratio
         // Reject a resize that would
         // send any previously visible stroke completely off the page.
-        if (pageBoundary != null && selectedStrokeIds.isNotEmpty()) {
+        if (ratio>1f && pageBoundary != null && selectedStrokeIds.isNotEmpty()) {
             for (stroke in page.strokes) {
                 if (stroke.id !in selectedStrokeIds) continue
                 val points = stroke.points.mapTo(mutableListOf()) { p ->
@@ -436,8 +498,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.geogebras.filter { it.id in selectedGgbIds }.forEach {
             it.x = sx(it.x)
             it.y = sy(it.y)
-            it.width = (it.width * factor).coerceIn(240f, 1200f)
-            it.height = (it.height * factor).coerceIn(160f, 1000f)
+            it.width = (it.width * ratio).coerceIn(240f, 1200f)
+            it.height = (it.height * ratio).coerceIn(160f, 1000f)
         }
         if (selectedStrokeIds.isNotEmpty()) {
             page.strokes.forEachIndexed { i, stroke ->
@@ -446,38 +508,40 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     val points = stroke.points.mapTo(mutableListOf()) { p ->
                         p.copy(x = sx(p.x), y = sy(p.y))
                     }
-                    page.strokes[i] = stroke.copy(points = points, width = (stroke.width * factor).coerceIn(0.2f, 128f))
+                    page.strokes[i] = stroke.copy(points = points, width = (stroke.width * ratio).coerceIn(0.2f, 128f))
                 }
             }
         }
         page.images.filter { it.id in selectedImageIds }.forEach { im ->
             im.x = sx(im.x)
             im.y = sy(im.y)
-            im.width = (im.width * factor).coerceIn(100f, 1600f)
-            im.height = (im.height * factor).coerceIn(80f, 1600f)
+            im.width = (im.width * ratio).coerceIn(100f, 1600f)
+            im.height = (im.height * ratio).coerceIn(80f, 1600f)
         }
         page.graphs.filter { it.id in selectedGraphIds }.forEach { g ->
             g.x = sx(g.x)
             g.y = sy(g.y)
-            g.width = (g.width * factor).coerceIn(220f, 1200f)
-            g.height = (g.height * factor).coerceIn(180f, 1000f)
+            g.width = (g.width * ratio).coerceIn(220f, 1200f)
+            g.height = (g.height * ratio).coerceIn(180f, 1000f)
         }
         page.videos.filter { it.id in selectedVideoIds }.forEach { v ->
             v.x = sx(v.x)
             v.y = sy(v.y)
-            v.width = (v.width * factor).coerceIn(200f, 1000f)
-            v.height = (v.height * factor).coerceIn(130f, 700f)
+            v.width = (v.width * ratio).coerceIn(200f, 1000f)
+            v.height = (v.height * ratio).coerceIn(130f, 700f)
         }
         page.formulas.filter { it.id in selectedFormulaIds }.forEach { f ->
             f.x = sx(f.x)
             f.y = sy(f.y)
-            f.fontSize = (f.fontSize * factor).coerceIn(18f, 96f)
+            f.fontSize = (f.fontSize * ratio).coerceIn(18f, 96f)
         }
         page.texts.filter { it.id in selectedTextIds }.forEach { t ->
             t.x = sx(t.x)
             t.y = sy(t.y)
-            t.fontSize = (t.fontSize * factor).coerceIn(16f, 96f)
+            if(t.width>0) t.width *= ratio
+            t.fontSize = (t.fontSize * ratio).coerceIn(16f, 96f)
         }
+        freeHandles.invalidate()
         for (i in selectedLassoPoints.indices) {
             val p = selectedLassoPoints[i]
             selectedLassoPoints[i] = p.copy(x = sx(p.x), y = sy(p.y))
@@ -532,6 +596,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
         val card = viewPage().texts.firstOrNull { it.id == id } ?: return
         pushUndoSnapshot(viewPage())
         card.text = newText
+        if (pageBoundary!=null && (card.richMarkdown || card.width>0)) {
+            val (w,h)=RichNoteCardRenderer.measureCard(card,richPaint)
+            card.x=card.x.coerceIn(0f,max(0f,A4_WIDTH-w))
+            card.y=card.y.coerceIn(0f,max(0f,A4_HEIGHT-h))
+        }
         recomputeSelectionBounds()
         notifyHistoryAndSave()
     }
@@ -695,6 +764,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         staticPage.dirty(viewPage().id)
         undoStack.clear()
         redoStack.clear()
+        prefetchVisiblePages()
         clearSelection()
     }
     var readOnlyReferenceMode = false
@@ -766,6 +836,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (undoStack.isEmpty()) return
         val page = viewPage()
         redoStack.addLast(undoStack.removeLast().applyTo(page))
+        prefetchVisiblePages()
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -775,6 +846,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (redoStack.isEmpty()) return
         val page = viewPage()
         undoStack.addLast(redoStack.removeLast().applyTo(page))
+        prefetchVisiblePages()
         clearSelection()
         notifyHistoryAndSave()
     }
@@ -1136,6 +1208,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) opening = null
             return true
         }
+        if (fingerResizesCard(event)) {
+            handleLassoTouch(event)
+            return true
+        }
         when (inputRouter.route(event, activeTool, readOnlyReferenceMode)) {
             InputRouter.Target.LASSO -> {
                 if (action == MotionEvent.ACTION_DOWN) clearSelection()
@@ -1397,10 +1473,18 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave(appended = true)
     }
 
+    private var resizeIndex = 0
     private var resizeLeft = false
     private var resizeTop = false
 
     private fun resizeFactor(x: Float, y: Float, bounds: RectF): Float {
+        if (selectedLassoPoints.size >= 3) {
+            freeHandles.update(selectedLassoPoints)
+            val vx = freeHandles.x[resizeIndex] - freeHandles.x[3-resizeIndex]
+            val vy = freeHandles.y[resizeIndex] - freeHandles.y[3-resizeIndex]
+            return (1f + ((x-lastDragWorldX)*vx + (y-lastDragWorldY)*vy) /
+                max(1f,vx*vx+vy*vy)).coerceIn(.85f,1.18f)
+        }
         val dx = (x-lastDragWorldX) * (if (resizeLeft) -1 else 1)
         val dy = (y-lastDragWorldY) * (if (resizeTop) -1 else 1)
         val w = bounds.width()
@@ -1408,9 +1492,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return (1f + (dx*w + dy*h) / max(1f,w*w+h*h)).coerceIn(.85f,1.18f)
     }
 
+    private fun fingerResizesCard(event: MotionEvent): Boolean {
+        if (readOnlyReferenceMode || activeTool != ToolType.LASSO || event.pointerCount != 1 ||
+            event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER ||
+            palmRejection.isStylusDown || palmRejection.isStylusHovering) return false
+        if (isResizingSelection) return true
+        return event.actionMasked == MotionEvent.ACTION_DOWN && event.getTouchMajor(0) <= 44f &&
+            singleFrame() != null && isNearResizeHandle((event.x - offsetX) / zoom, (event.y - offsetY) / zoom)
+    }
+
     private fun isNearResizeHandle(wx: Float, wy: Float): Boolean {
         val b = selectionBounds ?: return false
-        val hitR = max(28f, 34f / zoom)
+        if (readOnlyReferenceMode) return false
+        if (selectedLassoPoints.size >= 3) {
+            freeHandles.update(selectedLassoPoints)
+            val index = freeHandles.hit(wx, wy, resources.displayMetrics.density/zoom)
+            if (index < 0) return false
+            resizeIndex = index
+            return true
+        }
+        val hitR = max(28f, 36f / zoom)
         resizeLeft = wx < b.centerX()
         resizeTop = wy < b.centerY()
         return hypot(wx - (if (resizeLeft) b.left else b.right), wy - (if (resizeTop) b.top else b.bottom)) <= hitR
@@ -1441,6 +1542,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
                     transformSaved = false
                     isResizingSelection = true
+                    richDrag=frameDrag(wp.x,wp.y,resizeLeft,resizeTop)
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                     invalidate()
@@ -1477,7 +1579,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (isResizingSelection) {
                     val b = selectionBounds ?: return
-                    scaleSelection(resizeFactor(wp.x, wp.y, b))
+                    val drag=richDrag
+                    if(drag!=null) resizeFrame(drag,wp.x,wp.y) else scaleSelection(resizeFactor(wp.x, wp.y, b))
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                     return
@@ -1538,6 +1641,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
                     transformSaved = false
                     isResizingSelection = true
+                    richDrag=frameDrag(wp.x,wp.y,resizeLeft,resizeTop)
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                     invalidate()
@@ -1558,7 +1662,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (isResizingSelection) {
                     val b = selectionBounds ?: return
-                    scaleSelection(resizeFactor(wp.x, wp.y, b))
+                    val drag=richDrag
+                    if(drag!=null) resizeFrame(drag,wp.x,wp.y) else scaleSelection(resizeFactor(wp.x, wp.y, b))
                     lastDragWorldX = wp.x
                     lastDragWorldY = wp.y
                 } else if (isDraggingSelection) {
@@ -1597,7 +1702,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private fun selectionDelta(dx: Float, dy: Float): Pair<Float, Float> {
         val page = pageBoundary ?: return dx to dy
         val b = selectionBounds ?: return dx to dy
-        // Selection decoration adds 10 world units on every side.
+        if(singleFrame()!=null) {
+            return dx.coerceIn(-b.left,max(-b.left,page.width-b.right)) to
+                dy.coerceIn(-b.top,max(-b.top,page.height-b.bottom))
+        }
+        // Group selection decoration adds 10 world units on every side.
         val shiftX = page.translation(dx, b.left + 10f, b.right - 10f, page.width)
         val shiftY = page.translation(dy, b.top + 10f, b.bottom - 10f, page.height)
         if (b.width() <= page.width + 20f && b.height() <= page.height + 20f) return shiftX to shiftY
@@ -1616,9 +1725,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (misses(item.x,item.y,w+44f,h+30f)) return 0f to 0f
         }
         for (item in content.texts) if (item.id in selectedTextIds) {
-            paint.textSize = item.fontSize
-            val lines = item.text.lines()
-            if (misses(item.x,item.y,lines.maxOf { paint.measureText(it) },lines.size*item.fontSize*1.35f)) return 0f to 0f
+            val (w,h)=RichNoteCardRenderer.measureCard(item,paint)
+            if (misses(item.x,item.y,w,h)) return 0f to 0f
         }
         for (stroke in content.strokes) if (stroke.id in selectedStrokeIds) {
             val shifted = stroke.points.mapTo(mutableListOf()) { it.copy(x=it.x+shiftX,y=it.y+shiftY) }
@@ -1636,6 +1744,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             pushUndoSnapshot(page)
             transformSaved = true
         }
+        freeHandles.invalidate()
         selection.translate(page, dx, dy, ownedMeshes)
         selectionBounds?.offset(dx, dy)
     }
@@ -1667,10 +1776,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (region.intersectsBox(f.x, f.y, f.x+w+44f, f.y+h+30f)) selectedFormulaIds.add(f.id)
         }
         page.texts.forEach { t ->
-            mp.textSize = t.fontSize
-            val lines = t.text.lines()
-            val w = lines.maxOf { mp.measureText(it) }
-            if (region.intersectsBox(t.x, t.y, t.x+w, t.y+lines.size*t.fontSize*1.35f)) selectedTextIds.add(t.id)
+            val (w,h)=RichNoteCardRenderer.measureCard(t,mp)
+            if (!t.isDeleted && region.intersectsBox(t.x,t.y,t.x+w,t.y+h)) selectedTextIds.add(t.id)
         }
         page.graphs.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGraphIds.add(it.id) }
         page.videos.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedVideoIds.add(it.id) }
@@ -1678,8 +1785,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         page.geogebras.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGgbIds.add(it.id) }
 
         recomputeSelectionBounds()
+        freeHandles.invalidate()
         selectedLassoPoints.clear()
-        if (!rectangle && selectionBounds != null) selectedLassoPoints.addAll(lassoPathPoints)
+        if (!rectangle && selectionBounds != null && singleFrame()==null) selectedLassoPoints.addAll(lassoPathPoints)
         lassoPathPoints.clear()
         listener?.onSelectionChanged(selectionBounds != null)
     }
@@ -1701,15 +1809,18 @@ class MathBoardCanvasView @JvmOverloads constructor(
             include(f.x, f.y, f.x + mw + 44f, f.y + mh + 30f)
         }
         page.texts.filter { it.id in selectedTextIds }.forEach { t ->
-            mp.textSize = t.fontSize
-            val lines = t.text.lines()
-            include(t.x, t.y, t.x + lines.maxOf { mp.measureText(it) }, t.y + lines.size * t.fontSize * 1.35f)
+            val (w,h)=RichNoteCardRenderer.measureCard(t,mp)
+            include(t.x,t.y,t.x+w,t.y+h)
         }
         page.graphs.filter { it.id in selectedGraphIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
         page.videos.filter { it.id in selectedVideoIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
         page.images.filter { it.id in selectedImageIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
         page.geogebras.filter { it.id in selectedGgbIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
 
+        if(singleFrame()!=null) {
+            selectionBounds=RectF(minX,minY,maxX,maxY)
+            return
+        }
         selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
     }
 
@@ -2151,7 +2262,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
         tape.draw(canvas)
         CanvasOverlayRenderer.drawSelection(canvas, lassoPathPoints, lassoMode, selectedLassoPoints,
-            selectionBounds, zoom, readOnlyReferenceMode, lassoLoop, selBoxFill, lassoPaint, hFill, hStroke)
+            selectionBounds, zoom, readOnlyReferenceMode, lassoLoop, selBoxFill, lassoPaint, hFill, hStroke,
+            freeHandles, resources.displayMetrics.density)
         renderLaserTrail(canvas)
 
         canvas.restore()

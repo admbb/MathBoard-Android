@@ -12,7 +12,8 @@ import kotlin.math.min
 internal object CanvasOverlayRenderer {
     fun drawSelection(canvas: Canvas, inProgress: List<StrokePoint>, mode: LassoMode,
                       outline: List<StrokePoint>, bounds: RectF?, zoom: Float, readOnly: Boolean,
-                      path: Path, fill: Paint, border: Paint, handleFill: Paint, handleStroke: Paint) {
+                      path: Path, fill: Paint, border: Paint, handleFill: Paint, handleStroke: Paint,
+                      handles: FreeLassoHandles, density: Float) {
         if (inProgress.size >= 2) {
             val a = inProgress.first(); val b = inProgress.last()
             path.rewind()
@@ -35,6 +36,24 @@ internal object CanvasOverlayRenderer {
             canvas.drawRoundRect(bounds,12f,12f,fill); canvas.drawRoundRect(bounds,12f,12f,border)
         }
         if (readOnly) return
+        if (outline.size >= 3) {
+            handles.update(outline)
+            val unit = density / zoom
+            val original = handleFill.color
+            for (i in 0..3) {
+                if (!handles.visible(i, unit)) continue
+                val x = handles.x[i]
+                val y = handles.y[i]
+                handleFill.color = android.graphics.Color.WHITE
+                canvas.drawCircle(x,y,4.35f*unit,handleFill)
+                handleFill.color = border.color
+                canvas.drawCircle(x,y,3.65f*unit,handleFill)
+                handleFill.color = android.graphics.Color.WHITE
+                canvas.drawCircle(x,y,2.3f*unit,handleFill)
+            }
+            handleFill.color = original
+            return
+        }
         val radius = max(11f,13f/zoom)
         handleStroke.strokeWidth = max(2.5f,3f/zoom)
         fun corner(x: Float,y: Float) {

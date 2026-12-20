@@ -136,6 +136,10 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
             color = if (theme.isDark && t.color == Color.parseColor("#111827")) Color.WHITE else t.color
             textSize = t.fontSize
         }
+        if (t.richMarkdown || t.width > 0f) {
+            RichNoteCardRenderer.drawCard(canvas,t,theme,tp)
+            continue
+        }
         var y = t.y + t.fontSize
         for (line in t.text.split("\n")) {
             canvas.drawText(line, t.x, y, tp)

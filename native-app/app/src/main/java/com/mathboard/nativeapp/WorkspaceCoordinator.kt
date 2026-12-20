@@ -180,6 +180,11 @@ internal class WorkspaceCoordinator : MathBoardCanvasView.Listener, GeminiWorksp
     override fun onSaveGraph(card: GraphCard) = with(host) { saveGraph(card) }
     override fun onEditGraph() = with(host) { editGraph() }
     override fun onInsertTextAt(worldX: Float, worldY: Float, text: String) = with(host) { insertTextAt(worldX, worldY, text) }
+    override fun onInsertRichNote(text: String) {
+        if (host.canvasView.readOnlyReferenceMode || text.isBlank()) return
+        onSelectTool(ToolType.LASSO)
+        host.canvasView.insertRichNoteCard(text)
+    }
     override fun onInsertTextCenter(text: String) = with(host) { insertTextCenter(text) }
     override fun onUpdateTextCard(id: String, newText: String) = with(host) { updateTextCard(id, newText) }
 
