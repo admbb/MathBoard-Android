@@ -1,0 +1,17 @@
+# 架构接力日志
+
+每张绿灯卡只追加以下五行。Commit 使用唯一提交主题或卡号，避免自引用哈希。通过 git log --oneline --grep 查询实际提交。失败卡保留在路线图 DOING。
+
+```
+Date & Commit | YYYY-MM-DD · subject
+Card ID | ID
+Verified Commands | 命令与退出码
+Risks & Notes | 遗留风险、真机证据与未测项
+Next Card ID | ID 或 END
+```
+
+Date & Commit | 2026-12-20 · chore(p0-01): establish architecture rules and CI gates
+Card ID | P0-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (119 JVM + 2 Linux Ink, 16 KB) / assembleDebugAndroidTest 0
+Risks & Notes | 基线前置修复 f6009df。用户免真机，不推送。隔离基线不含 855 未提交业务。
+Next Card ID | P0-02

@@ -37,6 +37,8 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Check architecture and static analysis
+        run: bash scripts/check-architecture.sh
       - working-directory: native-app
         run: ./gradlew --no-daemon -PnativeInkJvm testDebugUnitTest nativeInkCheck assembleDebug assembleDebugAndroidTest
       - name: Check 16 KB ZIP and ELF alignment
