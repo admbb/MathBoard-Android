@@ -177,3 +177,9 @@ Card ID | P3-05 前置
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
 Risks & Notes | 解码测试原样移动。仅统计当前 Gradle 模块，忽略上次尝试的 OCR 模块旧报告。
 Next Card ID | P3-05
+
+Date & Commit | 2026-12-20 · refactor(p3-05): move offline OCR engines, router and results to :feature:ocr
+Card ID | P3-05
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
+Risks & Notes | 8 个文件 R100。保留 Activity 识别入口与在线凭证装配，未改模型目录。
+Next Card ID | P3-06

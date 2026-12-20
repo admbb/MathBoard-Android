@@ -1,0 +1,33 @@
+plugins {
+    id("com.android.library")
+    alias(libs.plugins.kotlinCompose)
+}
+
+android {
+    namespace = "com.mathboard.nativeapp.feature.ocr"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    defaultConfig { minSdk = 29 }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.orgJson)
+    implementation(platform(libs.composeBom))
+    implementation(libs.composeFoundation)
+    implementation(libs.composeMaterial3)
+    implementation(libs.materialIconsExtended)
+    implementation(libs.kotlinxCoroutinesAndroid)
+    implementation(project(":core:ui-kit"))
+    api(project(":core:storage"))
+    api(project(":core:math"))
+    api(project(":engine:ink"))
+    implementation(project(":core:network"))
+    implementation(libs.digitalInkRecognition)
+    implementation(libs.onnxruntimeAndroid)
+    implementation(libs.okhttp)
+}
