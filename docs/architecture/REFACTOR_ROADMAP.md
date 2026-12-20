@@ -70,3 +70,5 @@ I-02 · DONE · Refactor · core/model、storage、math、engine/ink 与 AI 插�
 I-03 · DONE · Refactor · app/network 与设置页在线多模型、离线镜像配置及测试。保持 24 张原任务卡与独立分支不变，验证 G。
 
 I-04 · DONE · Refactor · app、core/ui-kit 和 feature 统一胶囊、弧形笔宽、底栏避让、侧栏与浮窗外观，不改几何公式。保持 24 张原任务卡与独立分支不变，验证 G。
+
+I-05 · DONE · Refactor · core/math 教学计算、方程、矩阵、数表与 app JVM 回归，不接入 UI。保持 24 张原任务卡与独立分支不变，验证 G。

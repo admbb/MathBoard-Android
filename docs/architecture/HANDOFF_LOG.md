@@ -225,3 +225,9 @@ Card ID | I-04
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (145+2, 16 KB)
 Risks & Notes | 保留共享浮窗壳与模块接口，WheelLayout 未改，未实测主题和触控。
 Next Card ID | I-05
+
+Date & Commit | 2026-12-20 · feat(i-05): add teaching arithmetic, equation and matrix engines
+Card ID | I-05
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (153+2, 16 KB)
+Risks & Notes | 新增 8 项教学计算回归，未修改现有 Rust 接口。
+Next Card ID | I-06
