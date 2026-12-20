@@ -7,6 +7,25 @@ import androidx.lifecycle.lifecycleScope
 import com.mathboard.nativeapp.ui.gemini.WorkspaceSheet
 import kotlinx.coroutines.launch
 
+internal fun MainActivity.calculateInk() {
+    val ink=canvasView.getSelectedOrRecentStrokes().toList()
+    if (!canvasView.hasSelectedHandwriting() || ink.isEmpty()) return
+    lifecycleScope.launch {
+        try {
+            val image=com.mathboard.nativeapp.ink.InkRasterizer.render(ink,1280)
+            try { localOcrEngine.rememberInput(image,true) } finally { image.recycle() }
+            val text=localOcrEngine.retry(com.mathboard.nativeapp.network.OcrTaskMode.FORMULA)
+            val expression=if(text.contains("begin{cases}")) text else com.mathboard.nativeapp.math.CalcLatexFormatter.clean(text)
+            uiState.calculatorSeed=expression
+            uiState.calculatorWindowMode=com.mathboard.nativeapp.ui.gemini.AiWindowMode.FLOATING
+            uiState.activeSheet=WorkspaceSheet.CALCULATOR
+        } catch(e:Exception) {
+            if(e is kotlinx.coroutines.CancellationException) throw e
+            Toast.makeText(this@calculateInk,e.message?:"请检查离线公式模型",Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
 internal fun MainActivity.runOcr() {
     val targeted = canvasView.hasSelection()
     val useLocal = uiState.useLocalFormulaOcr

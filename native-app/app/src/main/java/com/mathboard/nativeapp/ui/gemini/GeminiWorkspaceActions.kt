@@ -55,6 +55,8 @@ interface GeminiWorkspaceActions : NotebookActions {
     fun onOpenDynamicGeo()
     fun onToggleFocusMode()
     fun onToggleHideStatusBar(hide: Boolean)
+    fun onCalculateInk() {}
+    fun onTeachingFormula(latex: String) = onInsertFormulaBlocks(latex)
     fun onRunOcr()
     fun onToggleUseLocalFormulaOcr(useLocal: Boolean)
     fun onDownloadLocalFormulaModel()

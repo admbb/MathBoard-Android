@@ -179,9 +179,10 @@ fun RustCalcSheet(
     saveGraph: (GraphCard) -> Unit,
     insertFormula: (String) -> Unit,
     dismiss: () -> Unit,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    seed: String? = null
 ) {
-    val base = remember(editing) { editing ?: GraphCard(x=110f,y=140f,expressions=listOf("x^2 - 2x - 3"),
+    val base = remember(editing, seed) { editing ?: GraphCard(x=110f,y=140f,expressions=listOf(seed ?: "x^2 - 2x - 3"),
         width=760f,height=460f,yMin=-5.0,yMax=7.0) }
     val focus = LocalFocusManager.current
     val editor = remember(base, focus) { GraphEditor(base, focus) }

@@ -254,6 +254,7 @@ fun GeminiWorkspaceOverlay(
                             ) {
                                 Text("转公式", fontSize = 12.5.sp)
                             }
+                            TextButton(onClick = actions::onCalculateInk) { Text("送入计算器", fontSize = 12.5.sp) }
                         }
                         if(!locked) TextButton(onClick={ (actions as? com.mathboard.nativeapp.MainActivity)?.canvasView?.maskSelection() }) { Text("加胶带遮罩") }
                         LibraryEntry(state,actions,true) { launch ->
@@ -440,7 +441,7 @@ fun GeminiWorkspaceOverlay(
             if (state.calculatorVisible && !isAiFullscreen) {
                 val calculatorContext = androidx.compose.ui.platform.LocalContext.current
                 CalculatorWindowHost(state) { latex ->
-                    if (!locked) actions.onInsertFormulaBlocks(latex)
+                    if (!locked) actions.onTeachingFormula(latex)
                     android.widget.Toast.makeText(calculatorContext,
                         if (locked) "请先解锁当前参考栏" else "已插入画布",
                         android.widget.Toast.LENGTH_SHORT).show()
@@ -845,9 +846,11 @@ private fun routeOcr(
 /** Share the exact same graph callbacks with the instrumentation render host. */
 @Composable
 internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false) {
+    val seed = androidx.compose.runtime.remember { state.calculatorGraph }
+    androidx.compose.runtime.LaunchedEffect(Unit) { state.calculatorGraph = null }
     RustCalcSheet(
         state.graphToEdit, state.isDarkUi, actions::onSendLatexToGeoGebra,
         actions::onSaveGraph, { actions.onInsertFormulaBlocks(it) },
-        { state.activeSheet = null }, embedded = embedded
+        { state.activeSheet = null }, embedded = embedded, seed = seed
     )
 }

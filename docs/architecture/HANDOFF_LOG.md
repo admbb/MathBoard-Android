@@ -231,3 +231,9 @@ Card ID | I-05
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (153+2, 16 KB)
 Risks & Notes | 新增 8 项教学计算回归，未修改现有 Rust 接口。
 Next Card ID | I-06
+
+Date & Commit | 2026-12-20 · feat(i-06): connect teaching calculator to ink, graphing and formula cards
+Card ID | I-06
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (153+2, 16 KB)
+Risks & Notes | 保留模块间接口和共享浮窗，未做设备验收。
+Next Card ID | I-07

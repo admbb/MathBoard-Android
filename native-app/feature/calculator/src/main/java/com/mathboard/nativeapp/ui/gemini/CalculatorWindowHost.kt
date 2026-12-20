@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 interface CalculatorWindowState {
+    var calculatorSeed: String?
+    fun plotCalc(expression: String)
     var calculatorVisible: Boolean
     var calculatorWindowMode: AiWindowMode
 }
@@ -26,7 +28,7 @@ interface CalculatorWindowState {
 fun CalculatorWindowHost(state: CalculatorWindowState, insert: (String) -> Unit) {
     val context = LocalContext.current
     val initial = remember {
-        WindowLayoutStore.load(context, "calculator", AiWindowMode.FLOATING, 380f, 390f, 580f)
+        WindowLayoutStore.load(context, "calculator", AiWindowMode.FLOATING, 380f, 408f, 660f)
     }
     val layout = remember { mutableStateOf(initial) }
     var bounds by layout
@@ -35,7 +37,7 @@ fun CalculatorWindowHost(state: CalculatorWindowState, insert: (String) -> Unit)
     val floating = AiWindowMode.FLOATING
     val mini = AiWindowMode.MINIMIZED
     val restore = remember {
-        WindowLayoutStore.load(context, "calculator_expanded", floating, 380f, 390f, 580f).mode
+        WindowLayoutStore.load(context, "calculator_expanded", floating, 380f, 408f, 660f).mode
     }
     var expanded by remember { mutableStateOf(if (initial.mode == mini) restore else initial.mode) }
     fun switch(target: AiWindowMode) {
@@ -64,27 +66,29 @@ fun CalculatorWindowHost(state: CalculatorWindowState, insert: (String) -> Unit)
                 "calculator_expanded",
                 expanded,
                 380f,
-                390f,
-                580f,
+                408f,
+                660f,
                 -1f,
                 -1f,
                 -1f,
                 -1f,
             )
     }
-    LaunchedEffect(Unit) { state.calculatorWindowMode = initial.mode }
+    LaunchedEffect(Unit) {
+        if (state.calculatorSeed == null) state.calculatorWindowMode = initial.mode else switch(floating)
+    }
     LaunchedEffect(bounds) {
         delay(250)
         save()
     }
     DisposableEffect(Unit) { onDispose { save() } }
 
-    CalculatorLayout(layout, mode, inputs, insert, { switch(expanded) }, { switch(it) }, { state.calculatorVisible = false })
+    CalculatorLayout(state, layout, mode, inputs, insert, { switch(expanded) }, { switch(it) }, { state.calculatorVisible = false })
 }
 
 private class WindowArea(
     val w: Float, val h: Float, val density: Float, val mode: AiWindowMode,
-    layout: MutableState<WindowLayoutStore.SavedBounds>
+    layout: MutableState<WindowLayoutStore.SavedBounds>, showParams: Boolean
 ) {
     var bounds by layout
     val docked = mode == AiWindowMode.DOCKED_RIGHT
@@ -93,7 +97,12 @@ private class WindowArea(
             minOf(340f, w),
             w,
         )
-    val bh = if (docked) h else bounds.floatingHeightDp.coerceIn(minOf(460f, h), h)
+    val normalHeight = bounds.floatingHeightDp.coerceIn(minOf(460f, h), h)
+    val bh = when {
+        docked -> h
+        showParams -> maxOf(normalHeight, 666f).coerceAtMost(h)
+        else -> normalHeight
+    }
     val left =
         if (docked) w - bw
         else
@@ -113,13 +122,14 @@ private class WindowArea(
 
 @Composable
 private fun CalculatorLayout(
+    state: CalculatorWindowState,
     layout: MutableState<WindowLayoutStore.SavedBounds>, mode: AiWindowMode, inputs: CalculatorInputs,
     insert: (String) -> Unit, restore: () -> Unit, switch: (AiWindowMode) -> Unit, close: () -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-        val area = WindowArea(maxWidth.value, maxHeight.value, LocalDensity.current.density, mode, layout)
+        val area = WindowArea(maxWidth.value, maxHeight.value, LocalDensity.current.density, mode, layout, inputs.panel.isEmpty() && inputs.calc)
         if (mode == AiWindowMode.MINIMIZED) area.Bubble(restore)
-        else area.Panel(inputs, insert, switch, close)
+        else area.Panel(state, inputs, insert, switch, close)
     }
 }
 
@@ -162,15 +172,17 @@ private fun WindowArea.Bubble(restore: () -> Unit) {
 }
 
 @Composable
-private fun WindowArea.Panel(inputs: CalculatorInputs, insert: (String) -> Unit, switch: (AiWindowMode) -> Unit, close: () -> Unit) {
+private fun WindowArea.Panel(state: CalculatorWindowState, inputs: CalculatorInputs, insert: (String) -> Unit, switch: (AiWindowMode) -> Unit, close: () -> Unit) {
     FloatingWindowScaffold(
         modifier =
-            Modifier.offset(left.dp, top.dp).size(bw.dp, bh.dp).geminiAuroraBorder(true, 24.dp),
+            Modifier.offset(left.dp, top.dp).size(bw.dp, bh.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow, border = GeminiTokens.FrameBorder,
+        shadowElevation = GeminiTokens.WindowElevation,
     ) {
         Box {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 TitleBar(switch, close)
-                CalculatorSheet(inputs, insert, (bh - 580f).coerceIn(-15f, 180f))
+                CalculatorSheet(inputs, insert, bh - 580f, state)
             }
             if (docked) {
                 Icon(

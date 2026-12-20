@@ -174,6 +174,8 @@ internal class WorkspaceCoordinator : MathBoardCanvasView.Listener, GeminiWorksp
     override fun onPlaySelectedVideo() = with(host) { playSelectedVideo() }
     override fun onReplaceSelectedVideoCover() = with(host) { replaceSelectedVideoCover() }
     override fun onSendSelectionToGeoGebra() = with(host) { sendSelectionToGeoGebra() }
+    override fun onTeachingFormula(latex: String) = host.canvasView.addTeachingFormula(latex)
+    override fun onCalculateInk() = host.calculateInk()
     override fun onInsertFormulaBlocks(rawLatex: String, bgColor: Int) = with(host) { insertFormulaBlocks(rawLatex, bgColor) }
     override fun onUpdateFormulaCard(id: String, newLatex: String, bgColor: Int) = with(host) { updateFormulaCard(id, newLatex, bgColor) }
     override fun onSendLatexToGeoGebra(latex: String) = with(host) { sendLatexToGeoGebra(latex) }

@@ -145,6 +145,14 @@ class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState, MediaWindowSt
     var activeVideoCard by mutableStateOf<VideoCard?>(null)
     override var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
 
+    override var calculatorSeed by mutableStateOf<String?>(null)
+    var calculatorGraph by mutableStateOf<String?>(null)
+    override fun plotCalc(expression: String) {
+        calculatorGraph = expression
+        graphToEdit = null
+        calculatorWindowMode = AiWindowMode.MINIMIZED
+        activeSheet = WorkspaceSheet.RUST_CALC
+    }
     override var calculatorVisible by mutableStateOf(false)
     override var calculatorWindowMode by mutableStateOf(AiWindowMode.FLOATING)
     private var sheet by mutableStateOf<WorkspaceSheet?>(null)

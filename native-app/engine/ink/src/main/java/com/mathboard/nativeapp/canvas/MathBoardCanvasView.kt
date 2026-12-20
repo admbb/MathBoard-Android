@@ -861,6 +861,42 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return true
     }
 
+    fun addTeachingFormula(latex: String) {
+        if (readOnlyReferenceMode || latex.isBlank()) return
+        val page = viewPage()
+        val center = screenToWorld((width + referenceInset) / 2f, height / 2f, .5f, 0f)
+        val card = FormulaCard(x = 0f, y = 0f, latex = latex)
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG)
+        pen.textSize = card.fontSize
+        var (w, h) = NativeMathRenderer.measureFormula(latex, card.fontSize, pen)
+        if (pageBoundary != null) {
+            repeat(3) {
+                val ratio = min((A4_WIDTH - 92f) / w, (A4_HEIGHT - 78f) / h)
+                if (ratio < 1f) {
+                    card.fontSize = max(6f, card.fontSize * ratio)
+                    pen.textSize = card.fontSize
+                    val size = NativeMathRenderer.measureFormula(latex, card.fontSize, pen)
+                    w = size.first
+                    h = size.second
+                }
+            }
+        }
+        w += 44f
+        h += 30f
+        card.x = center.x - w / 2
+        card.y = center.y - h / 2
+        if (pageBoundary != null) {
+            card.x = card.x.coerceIn(24f, max(24f, A4_WIDTH - 24f - w))
+            card.y = card.y.coerceIn(24f, max(24f, A4_HEIGHT - 24f - h))
+        }
+        pushUndoSnapshot(page)
+        clearSelection()
+        page.formulas.add(card)
+        selectedFormulaIds.add(card.id)
+        recomputeSelectionBounds()
+        notifyHistoryAndSave()
+    }
+
     fun addFormulaCard(latex: String, bgColor: Int = Color.TRANSPARENT) {
         if (readOnlyReferenceMode) return
         val page = viewPage()
