@@ -143,6 +143,7 @@ private fun DeckPlayer(deck: CourseDeck, shelf: DeckShelf, insert: (Bitmap) -> U
     val latestInsert by rememberUpdatedState(insert)
     val engine = remember { CourseBrowser(deck, shelf.packages) { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
     val web = remember { engine.create(context) }
+    var cleanPresentation by remember { mutableStateOf(true) }
     DisposableEffect(web) {
         onDispose { web.stopLoading(); web.destroy(); engine.close() }
     }
@@ -154,6 +155,17 @@ private fun DeckPlayer(deck: CourseDeck, shelf: DeckShelf, insert: (Bitmap) -> U
             TextButton({ web.slideKey("ArrowRight") }) { Text("下一步") }
             TextButton({ web.slideKey("KeyO") }) { Text("页码概览") }
             FilledTonalButton({ web.snapshot { latestInsert(it) } }) { Text("截屏插入画布") }
+            FilterChip(
+                selected = cleanPresentation,
+                onClick = {
+                    cleanPresentation = !cleanPresentation
+                    engine.setCleanPresentation(web, cleanPresentation)
+                },
+                label = { Text("纯净演示") },
+                leadingIcon = if (cleanPresentation) {
+                    { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
+                } else null
+            )
             if (!deck.offline) {
                 val saved = shelf.entries.any { it.address == deck.address }
                 DeckButton(if (saved) Icons.Rounded.Star else Icons.Rounded.StarOutline, "收藏课件") {

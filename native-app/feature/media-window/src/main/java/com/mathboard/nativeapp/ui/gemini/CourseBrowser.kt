@@ -52,6 +52,18 @@ internal class CourseBrowser(
         install(HttpTimeout) { connectTimeoutMillis = 5000; socketTimeoutMillis = 15000; requestTimeoutMillis = 30000 }
     }
 
+    private var cleanPresentation = true
+
+    fun setCleanPresentation(view: WebView, enabled: Boolean) {
+        cleanPresentation = enabled
+        view.evaluateJavascript(if (enabled) CLEAN_PRESENTATION else RESTORE_PRESENTATION, null)
+    }
+
+    override fun onPageFinished(view: WebView, url: String) {
+        super.onPageFinished(view, url)
+        if (cleanPresentation && allowed(Uri.parse(url))) view.evaluateJavascript(CLEAN_PRESENTATION, null)
+    }
+
     fun close() { client?.close() }
 
     private fun allowed(url: Uri) = url.scheme == "https" &&
@@ -110,6 +122,85 @@ internal class CourseBrowser(
         loadUrl(deck.url)
     }
 }
+
+// Only the course WebView runs this script. Never hide an entire Slidev slide just
+// because a link, an example or an embedded lesson is hosted on Netlify.
+private const val RESTORE_PRESENTATION = "window.__mathBoardRestoreDeck?.()"
+
+private val CLEAN_PRESENTATION = """
+    (() => {
+      if (!document.body || window.__mathBoardRestoreDeck) return;
+      const mark = 'data-mathboard-netlify-badge';
+      const candidates = 'a[href*="netlify.com" i], [class*="netlify" i], [id*="netlify" i], iframe[src*="netlify" i]';
+      const style = document.createElement('style');
+      style.textContent = '[' + mark + ']{display:none!important;pointer-events:none!important}';
+      (document.head || document.documentElement).appendChild(style);
+
+      function inspect(el) {
+        if (!el || el === document.body || el === document.documentElement ||
+            el.hasAttribute(mark) || el.matches('script,style,main,article,.slidev-slide-content,#app')) return;
+        const tag = [el.id, el.getAttribute('class'), el.getAttribute('title'), el.getAttribute('aria-label')].join(' ');
+        const url = el.matches('iframe,a') ? (el.href || el.src) : '';
+        const widget = /netlify[-_ ]*(?:badge|drawer|toolbar|preview|widget|deploy|logo)/i;
+        const official = /^https?:\/\/(?:[\w-]+\.)*netlify\.com(?:[/:]|$)/i.test(url);
+        const frame = el.matches('iframe') && (official || widget.test(url) || /toolbar\.netlify\.app\//i.test(url));
+        if (widget.test(tag) || frame || (el.matches('a') && official &&
+            el.querySelector('img[alt*="netlify" i],img[src*="netlify" i],svg[aria-label*="netlify" i]'))) {
+          el.setAttribute(mark, '');
+          return;
+        }
+        if (el.matches('iframe')) return;
+        const position = getComputedStyle(el).position;
+        if (position !== 'fixed' && position !== 'absolute') return;
+        const text = el.textContent.trim();
+        if (text.length > 100 || (!/powered\s+by\s+netlify/i.test(text) && !el.matches(candidates))) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 360 && rect.height <= 100 && !el.querySelector('canvas,video,iframe,button,input,.slidev-slide-content')) {
+          el.setAttribute(mark, '');
+        }
+      }
+
+      function checkText(node) {
+        if (!/powered|netlify/i.test(node.data)) return;
+        let el = node.parentElement;
+        for (let i = 0; el && el !== document.body && i < 5; i++, el = el.parentElement) {
+          inspect(el);
+          if (el.hasAttribute(mark)) break;
+        }
+      }
+
+      function scan(node) {
+        if (node.nodeType === Node.TEXT_NODE) return checkText(node);
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.matches(candidates)) inspect(node);
+        node.querySelectorAll(candidates).forEach(inspect);
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) checkText(texts.currentNode);
+      }
+
+      const observer = new MutationObserver(records => {
+        for (const change of records) {
+          if (change.type === 'childList') change.addedNodes.forEach(scan);
+          else if (change.type === 'characterData') checkText(change.target);
+          else if (change.target.matches(candidates) ||
+                   (change.target.childElementCount < 4 && /powered\s+by\s+netlify/i.test(change.target.textContent))) {
+            inspect(change.target);
+          }
+        }
+      });
+      scan(document.body);
+      observer.observe(document.body, {
+        childList:true, subtree:true, characterData:true, attributes:true,
+        attributeFilter:['href','src','id','class','style']
+      });
+      window.__mathBoardRestoreDeck = () => {
+        observer.disconnect();
+        style.remove();
+        document.querySelectorAll('[' + mark + ']').forEach(el => el.removeAttribute(mark));
+        delete window.__mathBoardRestoreDeck;
+      };
+    })()
+""".trimIndent()
 
 internal fun WebView.slideKey(code: String) {
     val key = if (code == "KeyO") "o" else code
