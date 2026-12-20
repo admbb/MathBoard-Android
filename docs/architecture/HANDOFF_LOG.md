@@ -213,3 +213,9 @@ Card ID | I-02
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (144+2, 16 KB)
 Risks & Notes | 保留现有模块边界和三页缓存，回归历史文本、公式混排、四角缩放与自由套索。
 Next Card ID | I-03
+
+Date & Commit | 2026-12-20 · feat(i-03): select saved model IDs and configure the offline OCR mirror
+Card ID | I-03
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (145+2, 16 KB)
+Risks & Notes | 兼容原模型 ID，保留 Q4 和 Q8 切换。未联网调用外部模型。
+Next Card ID | I-04

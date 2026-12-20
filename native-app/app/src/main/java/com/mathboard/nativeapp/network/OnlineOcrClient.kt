@@ -44,6 +44,21 @@ class OnlineOcrClient(context: Context) {
     fun getModel(provider: String): String = prefs?.getString("${provider}_model", null).orEmpty()
         .ifBlank { defaultModelFor(provider) }
 
+    fun modelIds(provider: String): List<String> {
+        revision.intValue
+        return mergeIds(builtInModels(provider) + getModel(provider),
+            prefs?.getString(provider + "_models", "").orEmpty())
+    }
+
+    fun selectModel(provider: String, ids: List<String>, selected: String) {
+        require(provider in onlineProviders)
+        val editor = prefs?.edit() ?: return
+        val all = (builtInModels(provider) + ids).distinct()
+        editor.putString(provider + "_models", all.joinToString("\n"))
+            .putString(provider + "_model", selected.takeIf { it in all } ?: all.first()).apply()
+        revision.intValue++
+    }
+
     fun getBaseUrl(provider: String): String = when (provider) {
         "deepseek" -> "https://api.deepseek.com"
         "gemini" -> "https://generativelanguage.googleapis.com"
@@ -60,7 +75,9 @@ class OnlineOcrClient(context: Context) {
         if (provider != "orca_lan") {
             require(provider in onlineProviders)
             if (apiKey.isNotBlank()) editor.putString("${provider}_api_key", apiKey.trim())
-            editor.putString("${provider}_model", model.trim().ifBlank { defaultModelFor(provider) })
+            val selected = model.trim().ifBlank { defaultModelFor(provider) }
+            editor.putString(provider + "_models", (modelIds(provider) + selected).distinct().joinToString("\n"))
+            editor.putString(provider + "_model", selected)
         }
         editor.putString("ocr_provider", provider).apply()
         revision.intValue++
@@ -142,6 +159,13 @@ class OnlineOcrClient(context: Context) {
 
     companion object {
         val onlineProviders = mapOf("doubao" to "豆包", "gemini" to "Gemini", "deepseek" to "DeepSeek")
+
+        fun builtInModels(provider: String) = if (provider == "deepseek")
+            listOf("deepseek-flash", "deepseek-v4-pro") else listOf(defaultModelFor(provider))
+
+        internal fun mergeIds(previous: List<String>, input: String): List<String> =
+            (previous + input.split(',', '，', ';', '；', '\n', '\r').map { it.trim() })
+                .filter { it.isNotBlank() }.distinct()
 
         fun defaultModelFor(provider: String): String = when (provider) {
             "deepseek" -> "deepseek-flash"

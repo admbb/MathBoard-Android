@@ -1,6 +1,20 @@
 package com.mathboard.nativeapp.ui.gemini
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,7 +69,7 @@ internal fun SettingsSheet(
 ) {
     var provider by remember { mutableStateOf(ocrClient.getProvider()) }
     var apiKey by remember(provider) { mutableStateOf("") }
-    var model by remember(provider) { mutableStateOf(ocrClient.getModel(provider)) }
+
 
     val initialLan = remember { orcaLanClient.getConfig() }
     var pairCodeInput by remember { mutableStateOf("") }
@@ -81,15 +95,16 @@ internal fun SettingsSheet(
     ) {
         AppUpdateCard()
         DavCard(actions)
-        GeminiSectionTitle("显示与书写偏好")
-        GeminiSwitchRow("Pencil 模式（S Pen 专用书写）", state.stylusOnly, actions::onToggleStylusOnly,
-            "开启后 S Pen 书写，手指滑动平移画布不误画")
-        GeminiSwitchRow("手绘图形停顿规整（Hold-to-Snap）", state.autoStraighten, actions::onToggleAutoStraighten,
-            "画完直线/圆/椭圆/三角形/矩形后停顿 0.35 秒自动规整")
-        GeminiSwitchRow("隐藏顶部系统状态栏", state.hideStatusBar, actions::onToggleHideStatusBar,
-            "隐藏时间、电量与状态图标（下滑顶部可临时查看）")
+        GeminiSectionCard {
+            GeminiSectionTitle("显示与书写偏好")
+            GeminiSwitchRow("Pencil 模式（S Pen 专用书写）", state.stylusOnly, actions::onToggleStylusOnly,
+                "开启后 S Pen 书写，手指滑动平移画布不误画")
+            GeminiSwitchRow("手绘图形停顿规整（Hold-to-Snap）", state.autoStraighten, actions::onToggleAutoStraighten,
+                "画完直线/圆/椭圆/三角形/矩形后停顿 0.35 秒自动规整")
+            GeminiSwitchRow("隐藏顶部系统状态栏", state.hideStatusBar, actions::onToggleHideStatusBar,
+                "隐藏时间、电量与状态图标（下滑顶部可临时查看）")
+        }
 
-        HorizontalDivider()
 
         GeminiSectionTitle("离线识别 · 按需下载")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -117,7 +132,7 @@ internal fun SettingsSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("离线手写转文字 (ML Kit 中文)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                         Text(
                             if (state.handwritingModelBusy) "处理中…"
                             else if (state.handwritingModelDownloaded) "已下载 (~18 MB)"
@@ -160,22 +175,9 @@ internal fun SettingsSheet(
                 label = { Text(if (savedKey) "API Key 已保存，留空保留" else "输入 API Key") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()
             )
-            if (provider == "deepseek") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    mapOf("deepseek-flash" to "Flash · 图文", "deepseek-v4-pro" to "Pro · 文字").forEach { (id, name) ->
-                        FilterChip(selected = model == id, onClick = { model = id }, label = { Text(name) })
-                    }
-                }
-            }
-            OutlinedTextField(
-                shape = GeminiTokens.FieldShape,
-                value = model, onValueChange = { model = it },
-                label = { Text("模型 ID（留空恢复默认）") },
-                placeholder = { Text(OnlineOcrClient.defaultModelFor(provider)) },
-                singleLine = true, modifier = Modifier.fillMaxWidth()
-            )
+            androidx.compose.runtime.key(provider) { ModelPicker(ocrClient, provider) }
             Button(enabled = ocrClient.secureStorageAvailable && (savedKey || apiKey.isNotBlank()), onClick = {
-                ocrClient.saveSettings(provider, apiKey, model)
+                ocrClient.saveSettings(provider, apiKey, ocrClient.getModel(provider))
                 state.activeSheet = null
             }) { Text("保存并设为默认 AI") }
         } else {
@@ -322,6 +324,89 @@ internal fun SettingsSheet(
 }
 
 @Composable
+private fun ModelPicker(client: OnlineOcrClient, provider: String) {
+    val ids = client.modelIds(provider)
+    val current = client.getModel(provider)
+    val builtIn = OnlineOcrClient.builtInModels(provider)
+    var expanded by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var removing by remember { mutableStateOf<String?>(null) }
+    GeminiSectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("当前模型", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                TextButton(enabled = client.secureStorageAvailable, onClick = { adding = !adding }) {
+                    if (!adding) Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                    Text(if (adding) "取消" else "添加模型")
+                }
+            }
+            Box(Modifier.fillMaxWidth()) {
+                Surface(onClick = { expanded = true }, enabled = client.secureStorageAvailable,
+                    shape = GeminiTokens.FieldShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(current, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.ExpandMore, "切换模型")
+                    }
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+                    modifier = Modifier.widthIn(min = 230.dp, max = 360.dp).heightIn(max = 330.dp),
+                    shape = GeminiTokens.CardShape) {
+                    ids.forEach { id ->
+                        DropdownMenuItem(text = {
+                            Column {
+                                Text(id, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                if (provider == "deepseek") Text(
+                                    if (OnlineOcrClient.supportsImages(provider,id)) "支持图文" else "仅文字",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }, leadingIcon = {
+                            if (id == current) Icon(Icons.Rounded.Check, "已选", tint = MaterialTheme.colorScheme.primary)
+                            else Spacer(Modifier.size(24.dp))
+                        }, trailingIcon = {
+                            if (id !in builtIn) IconButton(onClick = { expanded = false; removing = id }) {
+                                Icon(Icons.Rounded.DeleteOutline, "删除 " + id, Modifier.size(20.dp))
+                            }
+                        }, onClick = { client.selectModel(provider, ids, id); expanded = false })
+                    }
+                }
+            }
+            if (adding) {
+                val input = OnlineOcrClient.mergeIds(emptyList(), draft)
+                val invalid = input.any { id -> id.any { it.isWhitespace() || it.isISOControl() || it in "?#&" } }
+                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.fillMaxWidth(),
+                    shape = GeminiTokens.FieldShape, label = { Text("模型 ID") },
+                    placeholder = { Text("每行一个，或用逗号分隔") }, minLines = 2, maxLines = 5, isError = invalid)
+                if (invalid) Text("请检查模型 ID，多个 ID 请用换行或逗号分隔。",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                FilledTonalButton(onClick = {
+                    client.selectModel(provider, ids + input, input.first())
+                    draft = ""
+                    adding = false
+                }, enabled = !invalid && input.isNotEmpty(), modifier = Modifier.align(Alignment.End)) {
+                    Text(if (input.size > 1) "添加并选用首项" else "添加并选用")
+                }
+            }
+            Text("共 " + ids.size + " 个模型 · 切换后下次请求生效",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    removing?.let { id ->
+        androidx.compose.material3.AlertDialog(
+            shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+            onDismissRequest = { removing = null },
+            title = { Text("移除模型？") }, text = {
+                Text(id + if (id == current) "\n将切回 " + builtIn.first() else "")
+            }, confirmButton = {
+                TextButton(onClick = { client.selectModel(provider, ids - id, current); removing = null }) {
+                    Text("移除", color = MaterialTheme.colorScheme.error)
+                }
+            }, dismissButton = { TextButton(onClick = { removing = null }) { Text("取消") } })
+    }
+}
+
+@Composable
 private fun OfflineModels(router:OfflineOcrRouter) {
     val preferred by router.preferred.collectAsState()
     val mode by router.task.collectAsState()
@@ -349,6 +434,7 @@ private fun OfflineModels(router:OfflineOcrRouter) {
                         var confirm by remember { mutableStateOf(false) }
                         OutlinedButton(onClick={confirm=true}){Text("删除 "+(model.bytes/1000000)+" MB")}
                         if(confirm) androidx.compose.material3.AlertDialog(
+                            shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                             onDismissRequest={confirm=false},
                             title={Text("删除 "+engine.kind.title+"？")},
                             text={Text(if(heavy)"将清除 Q4、Q8、视觉投影和未完成下载。笔记与其他模型不受影响。" else "清除模型和未完成下载，不会删除笔记。")},
@@ -356,6 +442,7 @@ private fun OfflineModels(router:OfflineOcrRouter) {
                             dismissButton={OutlinedButton({confirm=false}){Text("取消")}})
                     }
                 }
+                if (!heavy) FormulaMirrorEditor(model.busy)
             }
         }
         if(maxWidth>=440.dp) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -365,4 +452,41 @@ private fun OfflineModels(router:OfflineOcrRouter) {
         }
     }
     if(old) OutlinedButton(onClick=router::removeLegacy){Text("清理旧版 Pix2Text 1.0 权重")}
+}
+
+@Composable
+private fun FormulaMirrorEditor(busy: Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember(ctx) { FormulaMirrorSettings(ctx) }
+    var saved by remember { mutableStateOf(settings.getCustomMirrorUrl()) }
+    var input by remember { mutableStateOf(saved) }
+    var expanded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val host = remember(saved) { android.net.Uri.parse(saved).host }
+    TextButton({ expanded = !expanded }) { Text(if (expanded) "收起镜像源设置" else "镜像源设置") }
+    Text(if (host.isNullOrBlank()) "默认镜像：hf-mirror.com（自动回退 huggingface.co）" else "优先自定义镜像：$host",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!expanded) return
+    OutlinedTextField(
+        value = input, onValueChange = { input = it; error = null },
+        label = { Text("自定义镜像地址（可选，仅支持 HTTPS）") },
+        placeholder = { Text("https://hf-mirror.com") },
+        enabled = !busy, singleLine = true, isError = error != null,
+        shape = GeminiTokens.FieldShape, modifier = Modifier.fillMaxWidth()
+    )
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    Text("填写镜像站根地址，或直接填写包含 1.5 版 ONNX 文件的目录。", style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth()) {
+        TextButton(enabled = !busy, onClick = {
+            settings.setCustomMirrorUrl(input)
+                .onSuccess { saved = it; input = it; error = null; expanded = false }
+                .onFailure { error = it.message ?: "镜像地址无效" }
+        }) { Text("保存镜像") }
+        TextButton(enabled = !busy, onClick = {
+            settings.resetCustomMirrorUrl()
+            input = ""
+            saved = ""
+            error = null
+        }) { Text("恢复默认") }
+    }
 }
