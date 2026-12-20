@@ -105,3 +105,9 @@ Card ID | P2-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (132+2, 16 KB)
 Risks & Notes | 抽出远程墨迹绘制接口。下卡连同无上层依赖的投屏变换与手掌过滤一起原样迁移。
 Next Card ID | P2-02
+
+Date & Commit | 2026-12-20 · refactor(p2-02): relocate 29 unchanged canvas and input files to :engine:ink
+Card ID | P2-02
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (132+2, 16 KB)
+Risks & Notes | 29 文件 R100。显式声明原 classpath 的 androidx.collection 1.6.0。
+Next Card ID | P2-03
