@@ -3,7 +3,6 @@ package com.mathboard.nativeapp.canvas
 import com.mathboard.nativeapp.model.snapshotPage
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,22 +14,18 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
-import android.util.Base64
-import android.util.LruCache
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.input.motionprediction.MotionEventPredictor
 import com.mathboard.nativeapp.ink.PalmRejectionController
 import com.mathboard.nativeapp.ink.SmartShapeRecognizer
-import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.rust.RustMathCore
 import com.mathboard.nativeapp.model.CanvasMode
 import com.mathboard.nativeapp.model.LassoMode
 import com.mathboard.nativeapp.model.EraserMode
 import com.mathboard.nativeapp.model.FormulaCard
 import com.mathboard.nativeapp.model.GraphCard
-import com.mathboard.nativeapp.model.ImageCard
 import com.mathboard.nativeapp.model.GeoGebraCard
 import com.mathboard.nativeapp.model.InkStroke
 import com.mathboard.nativeapp.model.LaserMode
@@ -47,7 +42,6 @@ import com.mathboard.nativeapp.model.isHandwriting
 import com.mathboard.nativeapp.model.isGeometry
 import com.mathboard.nativeapp.model.canFill
 import com.mathboard.nativeapp.model.VideoCard
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -125,8 +119,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
     private val laserDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-    private var doc: NotebookDoc = NotebookDoc()
-    private var pdfBgBitmap: Bitmap? = null
+    internal var doc: NotebookDoc = NotebookDoc()
+    internal var pdfBgBitmap: Bitmap? = null
 
     private val predictor: MotionEventPredictor? = try {
         MotionEventPredictor.newInstance(this)
@@ -134,11 +128,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
         null
     }
 
-    private val viewport = CanvasViewportController(this) { doc }
-    private val zoom get() = viewport.zoom
-    private val offsetX get() = viewport.offsetX
-    private val offsetY get() = viewport.offsetY
-    private val referenceInset get() = viewport.referenceInset
+    internal val viewport = CanvasViewportController(this) { doc }
+    internal val zoom get() = viewport.zoom
+    internal val offsetX get() = viewport.offsetX
+    internal val offsetY get() = viewport.offsetY
+    internal val referenceInset get() = viewport.referenceInset
     var onViewportChanged: (() -> Unit)? = null
     var onUserViewportGesture: (() -> Unit)? = null
 
@@ -160,11 +154,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     }
     fun maskSelection() {
-        selectionBounds?.let { tape.add(RectF(it).apply { inset(-8f,-8f) }) }
+        cards.selectionBounds?.let { tape.add(RectF(it).apply { inset(-8f,-8f) }) }
     }
 
-    private val pageBoundary get() = if (doc.mode == CanvasMode.A4_PAGED) a4Boundary else null
-    private fun onPaper(x: Float, y: Float) = pageBoundary?.contains(x, y) != false
+    internal val pageBoundary get() = if (doc.mode == CanvasMode.A4_PAGED) a4Boundary else null
+    internal fun onPaper(x: Float, y: Float) = pageBoundary?.contains(x, y) != false
     private var contactPage: NotePage? = null
     private var outsideDown = false
     private var strokeEndedAtEdge = false
@@ -204,7 +198,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     var roomSample: ((InkStroke,Boolean)->Unit)? = null
     var remoteInk: RemoteInkOverlay? = null
-    private var activeStroke: InkStroke? = null
+    internal var activeStroke: InkStroke? = null
     private var activeStrokeSnapped: Boolean = false
     private var preSnapStroke: InkStroke? = null
     private var holdAnchorX: Float = 0f
@@ -246,29 +240,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
     private var predictedPoint: StrokePoint? = null
     private var isSideButtonErasing: Boolean = false
-    // Lasso selection state
-    private val lassoPathPoints = mutableListOf<StrokePoint>()
-    private val freeHandles = FreeLassoHandles()
-    private val selection = SelectionController()
-    private val selectedLassoPoints get() = selection.selectedLassoPoints
-    private val selectedStrokeIds get() = selection.selectedStrokeIds
-    private val selectedFormulaIds get() = selection.selectedFormulaIds
-    private val selectedTextIds get() = selection.selectedTextIds
-    private val selectedGraphIds get() = selection.selectedGraphIds
-    private val selectedVideoIds get() = selection.selectedVideoIds
-    private val selectedImageIds get() = selection.selectedImageIds
-    private val selectedGgbIds get() = selection.selectedGgbIds
-    private var selectionBounds: RectF? = null
-    private var transformSaved = false
-    private var isDraggingSelection: Boolean = false
-    private var isResizingSelection: Boolean = false
-    private var dragDownScreenX = 0f
-    private var dragDownScreenY = 0f
-    private var pendingTapVideo: VideoCard? = null
-    private var lastTapCardId: String? = null
-    private var lastTapTimeMs: Long = 0L
-    private var lastDragWorldX: Float = 0f
-    private var lastDragWorldY: Float = 0f
+    private val cards = CardInteractionController(this)
 
     // Hover cursor preview
     private var erasingNow = false
@@ -317,7 +289,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         precision?.cancel()
         precision = null
         eraserCandidates.clear()
-        pendingTapVideo = null
+        cards.pendingTapVideo = null
         laserDown = false
         laserTrail.clear()
         if (palmRejection.isStylusDown) {
@@ -367,374 +339,28 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun fitPageToView() = viewport.fitPageToView()
     fun resetZoom() = viewport.resetZoom()
 
-    fun hasSelection(): Boolean = selectionBounds != null
-    fun hasSelectedHandwriting(): Boolean = viewPage().strokes.any {
-        it.id in selectedStrokeIds && it.tool.isHandwriting
-    }
-
-    fun clearSelection() {
-        lassoPathPoints.clear()
-        freeHandles.invalidate()
-        selectedLassoPoints.clear()
-        selectedStrokeIds.clear()
-        selectedFormulaIds.clear()
-        selectedTextIds.clear()
-        selectedGraphIds.clear()
-        selectedVideoIds.clear()
-        selectedImageIds.clear()
-        selectedGgbIds.clear()
-        selectionBounds = null
-        isDraggingSelection = false
-        isResizingSelection = false
-        listener?.onSelectionChanged(false)
-        invalidate()
-    }
-
-    private val richPaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }
-    private var richDrag: RichResize? = null
-    private fun singleFrame(): TextCard? {
-        if (selectedTextIds.size != 1 || selectedStrokeIds.isNotEmpty() || selectedFormulaIds.isNotEmpty() ||
-            selectedGraphIds.isNotEmpty() || selectedVideoIds.isNotEmpty() || selectedImageIds.isNotEmpty() ||
-            selectedGgbIds.isNotEmpty()) return null
-        return viewPage().texts.firstOrNull { it.id in selectedTextIds && (it.richMarkdown || it.width>0) }
-    }
-
-    fun insertRichNoteCard(markdown:String) {
-        if(readOnlyReferenceMode || markdown.isBlank()) return
-        val page=viewPage()
-        val center=viewport.screenToWorld(width/2f,height/2f,.5f,0f)
-        val t=TextCard(x=0f,y=0f,text=markdown,fontSize=26f,width=680f,richMarkdown=true,bgColor=0xf5f8fafc.toInt())
-        val (w,h)=RichNoteCardRenderer.measureCard(t,richPaint)
-        t.x=center.x-w/2
-        t.y=selectionBounds?.bottom?.plus(24f) ?: (center.y-h/2)
-        if(pageBoundary!=null) {
-            t.x=t.x.coerceIn(24f,A4_WIDTH-w-24f)
-            t.y=t.y.coerceIn(24f,max(24f,A4_HEIGHT-h-24f))
-        }
-        pushUndoSnapshot(page)
-        clearSelection()
-        page.texts.add(t)
-        selectedTextIds.add(t.id)
-        recomputeSelectionBounds()
-        listener?.onSelectionChanged(true)
-        notifyHistoryAndSave()
-    }
-
-    private fun frameDrag(x:Float,y:Float,left:Boolean,top:Boolean):RichResize? {
-        val t=singleFrame() ?: return null
-        val b=selectionBounds ?: return null
-        return RichResize(b.left,b.top,b.width(),b.height(),t.fontSize,left,top,x,y)
-    }
-
-    private fun resizeFrame(drag:RichResize,x:Float,y:Float) {
-        val t=singleFrame() ?: return
-        if(!isResizingSelection || !transformSaved) pushUndoSnapshot(viewPage())
-        transformSaved=true
-        drag.apply(t,x,y,pageBoundary!=null) { RichNoteCardRenderer.measureCard(it,richPaint).second }
-        staticPage.dirty(viewPage().id)
-        recomputeSelectionBounds()
-        if(!isResizingSelection) notifyHistoryAndSave() else invalidate()
-    }
-
-    fun scaleSelection(factor: Float) {
-        staticPage.dirty(viewPage().id)
-        if (readOnlyReferenceMode) return
-        if (!hasSelection() || !factor.isFinite() || factor <= 0f) return
-        val page = viewPage()
-        val bounds = selectionBounds ?: return
-        frameDrag(0f,0f,false,false)?.let {
-            resizeFrame(it,bounds.width()*(factor-1),bounds.height()*(factor-1))
-            return
-        }
-        val free = isResizingSelection && selectedLassoPoints.size >= 3
-        if (free) freeHandles.update(selectedLassoPoints)
-        val opposite = 3 - resizeIndex
-        val pivotX = if (free) freeHandles.x[opposite] else if (isResizingSelection && resizeLeft) bounds.right else bounds.left
-        val pivotY = if (free) freeHandles.y[opposite] else if (isResizingSelection && resizeTop) bounds.bottom else bounds.top
-        var ratio=factor
-        if(pageBoundary!=null && ratio>1f) {
-            fun limit(distance:Float,room:Float) {
-                if(distance>0f) ratio=min(ratio,max(1f,room/distance))
-            }
-            limit(pivotX-bounds.left,pivotX)
-            limit(bounds.right-pivotX,A4_WIDTH-pivotX)
-            limit(pivotY-bounds.top,pivotY)
-            limit(bounds.bottom-pivotY,A4_HEIGHT-pivotY)
-        }
-        fun sx(x: Float) = pivotX + (x-pivotX)*ratio
-        fun sy(y: Float) = pivotY + (y-pivotY)*ratio
-        // Reject a resize that would
-        // send any previously visible stroke completely off the page.
-        if (ratio>1f && pageBoundary != null && selectedStrokeIds.isNotEmpty()) {
-            for (stroke in page.strokes) {
-                if (stroke.id !in selectedStrokeIds) continue
-                val points = stroke.points.mapTo(mutableListOf()) { p ->
-                    p.copy(x = sx(p.x),
-                        y = sy(p.y))
-                }
-                if (stroke.isVisibleOnPage() && !stroke.copy(points = points).isVisibleOnPage()) return
-            }
-        }
-        if (!isResizingSelection || !transformSaved) pushUndoSnapshot(page)
-        transformSaved = true
-        page.geogebras.filter { it.id in selectedGgbIds }.forEach {
-            it.x = sx(it.x)
-            it.y = sy(it.y)
-            it.width = (it.width * ratio).coerceIn(240f, 1200f)
-            it.height = (it.height * ratio).coerceIn(160f, 1000f)
-        }
-        if (selectedStrokeIds.isNotEmpty()) {
-            page.strokes.forEachIndexed { i, stroke ->
-                if (stroke.id in selectedStrokeIds) {
-                    ownedMeshes?.evict(stroke.id)
-                    val points = stroke.points.mapTo(mutableListOf()) { p ->
-                        p.copy(x = sx(p.x), y = sy(p.y))
-                    }
-                    page.strokes[i] = stroke.copy(points = points, width = (stroke.width * ratio).coerceIn(0.2f, 128f))
-                }
-            }
-        }
-        page.images.filter { it.id in selectedImageIds }.forEach { im ->
-            im.x = sx(im.x)
-            im.y = sy(im.y)
-            im.width = (im.width * ratio).coerceIn(100f, 1600f)
-            im.height = (im.height * ratio).coerceIn(80f, 1600f)
-        }
-        page.graphs.filter { it.id in selectedGraphIds }.forEach { g ->
-            g.x = sx(g.x)
-            g.y = sy(g.y)
-            g.width = (g.width * ratio).coerceIn(220f, 1200f)
-            g.height = (g.height * ratio).coerceIn(180f, 1000f)
-        }
-        page.videos.filter { it.id in selectedVideoIds }.forEach { v ->
-            v.x = sx(v.x)
-            v.y = sy(v.y)
-            v.width = (v.width * ratio).coerceIn(200f, 1000f)
-            v.height = (v.height * ratio).coerceIn(130f, 700f)
-        }
-        page.formulas.filter { it.id in selectedFormulaIds }.forEach { f ->
-            f.x = sx(f.x)
-            f.y = sy(f.y)
-            f.fontSize = (f.fontSize * ratio).coerceIn(18f, 96f)
-        }
-        page.texts.filter { it.id in selectedTextIds }.forEach { t ->
-            t.x = sx(t.x)
-            t.y = sy(t.y)
-            if(t.width>0) t.width *= ratio
-            t.fontSize = (t.fontSize * ratio).coerceIn(16f, 96f)
-        }
-        freeHandles.invalidate()
-        for (i in selectedLassoPoints.indices) {
-            val p = selectedLassoPoints[i]
-            selectedLassoPoints[i] = p.copy(x = sx(p.x), y = sy(p.y))
-        }
-        recomputeSelectionBounds()
-        if (!isResizingSelection) notifyHistoryAndSave() else invalidate()
-    }
-
-    fun getSelectedFormulaLatex(): String? {
-        val id = selectedFormulaIds.firstOrNull() ?: return null
-        return viewPage().formulas.firstOrNull { it.id == id }?.latex
-    }
-
-    fun getSelectedFormulaCard(): FormulaCard? {
-        val id = selectedFormulaIds.firstOrNull() ?: return null
-        return viewPage().formulas.firstOrNull { it.id == id }
-    }
-
-    fun getSelectedTextCard(): TextCard? {
-        val id = selectedTextIds.firstOrNull() ?: return null
-        return viewPage().texts.firstOrNull { it.id == id }
-    }
-
-    fun getSelectedVideoCard(): VideoCard? {
-        val id = selectedVideoIds.firstOrNull() ?: return null
-        return viewPage().videos.firstOrNull { it.id == id }
-    }
-
-    fun getSelectedCardType(): String? = when {
-        selectedFormulaIds.isNotEmpty() -> "formula"
-        selectedVideoIds.isNotEmpty() -> "video"
-        selectedTextIds.isNotEmpty() -> "text"
-        selectedImageIds.isNotEmpty() -> "image"
-        selectedGgbIds.isNotEmpty() -> "ggb"
-        selectedGraphIds.isNotEmpty() -> "graph"
-        selectedStrokeIds.isNotEmpty() -> "stroke"
-        else -> null
-    }
-
-    fun updateFormulaLatex(id: String, newLatex: String, bgColor: Int? = null) {
-        if (readOnlyReferenceMode) return
-        val card = viewPage().formulas.firstOrNull { it.id == id } ?: return
-        pushUndoSnapshot(viewPage())
-        card.latex = newLatex
-        if (bgColor != null) card.bgColor = bgColor
-        recomputeSelectionBounds()
-        notifyHistoryAndSave()
-    }
-
-    fun updateTextContent(id: String, newText: String) {
-        if (readOnlyReferenceMode) return
-        val card = viewPage().texts.firstOrNull { it.id == id } ?: return
-        pushUndoSnapshot(viewPage())
-        card.text = newText
-        if (pageBoundary!=null && (card.richMarkdown || card.width>0)) {
-            val (w,h)=RichNoteCardRenderer.measureCard(card,richPaint)
-            card.x=card.x.coerceIn(0f,max(0f,A4_WIDTH-w))
-            card.y=card.y.coerceIn(0f,max(0f,A4_HEIGHT-h))
-        }
-        recomputeSelectionBounds()
-        notifyHistoryAndSave()
-    }
-
-    private fun InkStroke.isVisibleOnPage(): Boolean =
-        if (tool.isGeometry) outlines().any { visiblePath(it) } else visiblePath(points)
-
-    private fun visibleInk(stroke: InkStroke) = visiblePath(stroke.points)
-
-    private fun visiblePath(points: List<StrokePoint>): Boolean {
-        val bounds = pageBoundary ?: return true
-        if (points.any { bounds.contains(it.x, it.y) }) return true
-        return (1 until points.size).any { bounds.intersect(points[it-1], points[it], 0f, 1f) != null }
-    }
-
-    fun getSelectedOrRecentStrokes(): List<InkStroke> {
-        val page = viewPage()
-        if (selectedStrokeIds.isNotEmpty()) {
-            return page.strokes.filter { it.id in selectedStrokeIds }
-        }
-        return page.strokes.filter { (it.tool == ToolType.PEN || it.tool == ToolType.PENCIL) && visibleInk(it) }
-    }
-
-    private fun computeStrokesBounds(strokes: List<InkStroke>): RectF? {
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var maxY = -Float.MAX_VALUE
-        for (s in strokes) {
-            for (pt in s.points) {
-                if (pt.x < minX) minX = pt.x
-                if (pt.y < minY) minY = pt.y
-                if (pt.x > maxX) maxX = pt.x
-                if (pt.y > maxY) maxY = pt.y
-            }
-        }
-        return if (minX.isFinite() && maxX >= minX && maxY >= minY) RectF(minX, minY, maxX, maxY) else null
-    }
-
-    fun replaceSelectedStrokesWithText(text: String) {
-        if (readOnlyReferenceMode) return
-        val page = viewPage()
-        val targets = getSelectedOrRecentStrokes()
-        val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
-        val targetX = insertX(targetBounds?.left ?: 100f)
-        val targetY = insertY(targetBounds?.top ?: 140f)
-        if (targets.isNotEmpty()) {
-            val targetIds = targets.map { it.id }.toHashSet()
-            pushUndoSnapshot(page)
-            page.strokes.removeAll { it.id in targetIds }
-            clearSelection()
-        } else pushUndoSnapshot(page)
-        page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
-        notifyHistoryAndSave()
-    }
-
-    // Leave room for at least the first glyph when placing OCR output near the paper edge.
-    private fun insertX(x: Float) = if (pageBoundary == null) x else x.coerceIn(0f, A4_WIDTH - 80f)
-    private fun insertY(y: Float) = if (pageBoundary == null) y else y.coerceIn(0f, A4_HEIGHT - 80f)
-
-    fun insertTextNearStrokes(text: String) {
-        if (readOnlyReferenceMode) return
-        val page = viewPage()
-        val targets = getSelectedOrRecentStrokes()
-        val b = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
-        val targetX = insertX(b?.left ?: 100f)
-        val targetY = insertY(if (b != null) b.bottom + 24f else 140f)
-        pushUndoSnapshot(viewPage())
-        page.texts.add(TextCard(x = targetX, y = targetY, text = text, color = activeColor))
-        notifyHistoryAndSave()
-    }
-
-    fun replaceSelectedStrokesWithFormula(latex: String, bgColor: Int = Color.TRANSPARENT) {
-        if (readOnlyReferenceMode) return
-        val page = viewPage()
-        val targets = getSelectedOrRecentStrokes()
-        val targetBounds = if (selectedStrokeIds.isNotEmpty()) selectionBounds ?: computeStrokesBounds(targets) else computeStrokesBounds(targets)
-        val targetX = insertX(targetBounds?.left ?: 120f)
-        val targetY = insertY(targetBounds?.top ?: 160f)
-        if (targets.isNotEmpty()) {
-            val targetIds = targets.map { it.id }.toHashSet()
-            pushUndoSnapshot(page)
-            page.strokes.removeAll { it.id in targetIds }
-            clearSelection()
-        } else pushUndoSnapshot(page)
-        page.formulas.add(FormulaCard(x = targetX, y = targetY, latex = latex, bgColor = bgColor))
-        notifyHistoryAndSave()
-    }
-
-    fun updateVideoCover(id: String, coverBase64: String) {
-        if (readOnlyReferenceMode) return
-        val card = viewPage().videos.firstOrNull { it.id == id } ?: return
-        pushUndoSnapshot(viewPage())
-        card.coverBase64 = coverBase64
-        notifyHistoryAndSave()
-    }
-
-    fun deleteSelection() {
-        if (readOnlyReferenceMode) return
-        if (!hasSelection()) return
-        val page = viewPage()
-        pushUndoSnapshot(page)
-        page.strokes.removeAll { it.id in selectedStrokeIds }
-        page.formulas.removeAll { it.id in selectedFormulaIds }
-        page.texts.removeAll { it.id in selectedTextIds }
-        page.graphs.removeAll { it.id in selectedGraphIds }
-        page.videos.removeAll { it.id in selectedVideoIds }
-        page.images.removeAll { it.id in selectedImageIds }
-        page.geogebras.removeAll { it.id in selectedGgbIds }
-        clearSelection()
-        notifyHistoryAndSave()
-    }
-
-    fun duplicateSelection() {
-        if (readOnlyReferenceMode) return
-        if (!hasSelection()) return
-        val page = viewPage()
-        pushUndoSnapshot(page)
-        val (dx, dy) = selectionDelta(32f, 32f).let { (x, y) ->
-            if (x != 0f || y != 0f) x to y else selectionDelta(-32f, -32f)
-        }
-        val newStrokes = page.strokes.filter { it.id in selectedStrokeIds }.map { s ->
-            s.copy(id = UUID.randomUUID().toString(), points = s.points.map { it.copy(x = it.x + dx, y = it.y + dy) }.toMutableList())
-        }
-        val newFormulas = page.formulas.filter { it.id in selectedFormulaIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
-        val newTexts = page.texts.filter { it.id in selectedTextIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
-        val newGraphs = page.graphs.filter { it.id in selectedGraphIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
-        val newVideos = page.videos.filter { it.id in selectedVideoIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
-        val newImages = page.images.filter { it.id in selectedImageIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
-        val newGgb = page.geogebras.filter { it.id in selectedGgbIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + dx, y = it.y + dy) }
-
-        page.strokes.addAll(newStrokes)
-        page.formulas.addAll(newFormulas)
-        page.texts.addAll(newTexts)
-        page.graphs.addAll(newGraphs)
-        page.videos.addAll(newVideos)
-        page.images.addAll(newImages)
-        page.geogebras.addAll(newGgb)
-
-        selectedStrokeIds.clear(); selectedStrokeIds.addAll(newStrokes.map { it.id })
-        selectedFormulaIds.clear(); selectedFormulaIds.addAll(newFormulas.map { it.id })
-        selectedTextIds.clear(); selectedTextIds.addAll(newTexts.map { it.id })
-        selectedGraphIds.clear(); selectedGraphIds.addAll(newGraphs.map { it.id })
-        selectedVideoIds.clear(); selectedVideoIds.addAll(newVideos.map { it.id })
-        selectedImageIds.clear(); selectedImageIds.addAll(newImages.map { it.id })
-        selectedGgbIds.clear(); selectedGgbIds.addAll(newGgb.map { it.id })
-        recomputeSelectionBounds()
-        notifyHistoryAndSave()
-    }
+    fun hasSelection(): Boolean = cards.hasSelection()
+    fun hasSelectedHandwriting(): Boolean = cards.hasSelectedHandwriting()
+    fun clearSelection() = cards.clearSelection()
+    fun insertRichNoteCard(markdown:String) = cards.insertRichNoteCard(markdown)
+    fun scaleSelection(factor: Float) = cards.scaleSelection(factor)
+    fun getSelectedFormulaLatex(): String? = cards.getSelectedFormulaLatex()
+    fun getSelectedFormulaCard(): FormulaCard? = cards.getSelectedFormulaCard()
+    fun getSelectedTextCard(): TextCard? = cards.getSelectedTextCard()
+    fun getSelectedVideoCard(): VideoCard? = cards.getSelectedVideoCard()
+    fun getSelectedCardType(): String? = cards.getSelectedCardType()
+    fun updateFormulaLatex(id: String, newLatex: String, bgColor: Int? = null) = cards.updateFormulaLatex(id, newLatex, bgColor)
+    fun updateTextContent(id: String, newText: String) = cards.updateTextContent(id, newText)
+    fun getSelectedOrRecentStrokes(): List<InkStroke> = cards.getSelectedOrRecentStrokes()
+    fun replaceSelectedStrokesWithText(text: String) = cards.replaceSelectedStrokesWithText(text)
+    fun insertTextNearStrokes(text: String) = cards.insertTextNearStrokes(text)
+    fun replaceSelectedStrokesWithFormula(latex: String, bgColor: Int = Color.TRANSPARENT) = cards.replaceSelectedStrokesWithFormula(latex, bgColor)
+    fun updateVideoCover(id: String, coverBase64: String) = cards.updateVideoCover(id, coverBase64)
+    fun deleteSelection() = cards.deleteSelection()
+    fun duplicateSelection() = cards.duplicateSelection()
 
     var panePage: NotePage? = null
-    private fun viewPage() = panePage ?: doc.currentPage()
+    internal fun viewPage() = panePage ?: doc.currentPage()
     fun syncFocus() {
         listener?.onHistoryChanged(undoStack.isNotEmpty(),redoStack.isNotEmpty())
         listener?.onSelectionChanged(hasSelection())
@@ -750,68 +376,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         clearSelection()
     }
     var readOnlyReferenceMode = false
-    fun exportPagePayload() = SelectionPayload.fromPage(viewPage(),
-        SelectionPayload.Bounds(0f,0f,A4_WIDTH,A4_HEIGHT))
-
-    fun putGgb(card: GeoGebraCard, update: Boolean = false) {
-        if (readOnlyReferenceMode) return
-        val page = viewPage()
-        val index = page.geogebras.indexOfFirst { it.id == card.id }
-        if (update && index < 0) return
-        pushUndoSnapshot(page)
-        if (update) page.geogebras[index] = card
-        else {
-            val pt = viewport.screenToWorld(width/2f,height/2f,.5f,0f)
-            card.x = pt.x-card.width/2
-            card.y = pt.y-card.height/2
-            if (pageBoundary != null) {
-                card.x = card.x.coerceIn(0f,A4_WIDTH-card.width)
-                card.y = card.y.coerceIn(0f,A4_HEIGHT-card.height)
-            }
-            page.geogebras.add(card)
-        }
-        clearSelection()
-        selectedGgbIds.add(card.id)
-        recomputeSelectionBounds()
-        listener?.onSelectionChanged(true)
-        notifyHistoryAndSave()
-    }
-
-    fun exportSelectionPayload(): SelectionPayload? {
-        val b = selectionBounds ?: return null
-        val page = viewPage()
-        val selected = NotePage(
-            strokes = page.strokes.filter { it.id in selectedStrokeIds }.toMutableList(),
-            formulas = page.formulas.filter { it.id in selectedFormulaIds }.toMutableList(),
-            texts = page.texts.filter { it.id in selectedTextIds }.toMutableList(),
-            graphs = page.graphs.filter { it.id in selectedGraphIds }.toMutableList(),
-            videos = page.videos.filter { it.id in selectedVideoIds }.toMutableList(),
-            images = page.images.filter { it.id in selectedImageIds }.toMutableList(),
-            geogebras = page.geogebras.filter { it.id in selectedGgbIds }.toMutableList()
-        )
-        return SelectionPayload.fromPage(selected, SelectionPayload.Bounds(b.left, b.top, b.right, b.bottom))
-    }
-
-    fun importSelectionPayload(payload: SelectionPayload, whole: Boolean = false) {
-        if (readOnlyReferenceMode) return
-        val center = viewport.screenToWorld(width / 2f, height / 2f, .5f, 0f)
-        val added = payload.place(if (whole) A4_WIDTH/2 else center.x, if (whole) A4_HEIGHT/2 else center.y,
-            if (pageBoundary != null) A4_WIDTH else null,
-            if (pageBoundary != null) A4_HEIGHT else null)
-        val page = viewPage()
-        pushUndoSnapshot(page)
-        clearSelection()
-        page.strokes.addAll(added.strokes); selectedStrokeIds.addAll(added.strokes.map { it.id })
-        page.formulas.addAll(added.formulas); selectedFormulaIds.addAll(added.formulas.map { it.id })
-        page.texts.addAll(added.texts); selectedTextIds.addAll(added.texts.map { it.id })
-        page.graphs.addAll(added.graphs); selectedGraphIds.addAll(added.graphs.map { it.id })
-        page.videos.addAll(added.videos); selectedVideoIds.addAll(added.videos.map { it.id })
-        page.images.addAll(added.images); selectedImageIds.addAll(added.images.map { it.id })
-        page.geogebras.addAll(added.geogebras); selectedGgbIds.addAll(added.geogebras.map { it.id })
-        recomputeSelectionBounds()
-        listener?.onSelectionChanged(selectionBounds != null)
-        notifyHistoryAndSave()
-    }
+    fun exportPagePayload() = cards.exportPagePayload()
+    fun putGgb(card: GeoGebraCard, update: Boolean = false) = cards.putGgb(card, update)
+    fun exportSelectionPayload(): SelectionPayload? = cards.exportSelectionPayload()
+    fun importSelectionPayload(payload: SelectionPayload, whole: Boolean = false) = cards.importSelectionPayload(payload, whole)
 
     fun undo() {
         if (readOnlyReferenceMode) return
@@ -835,276 +403,31 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun clearPageHandwriting(): Boolean {
         val page = viewPage()
-        if (page.strokes.none { it.tool.isHandwriting && visibleInk(it) }) return false
+        if (page.strokes.none { it.tool.isHandwriting && cards.visibleInk(it) }) return false
         pushUndoSnapshot(page)
-        page.strokes.removeAll { it.tool.isHandwriting && visibleInk(it) }
+        page.strokes.removeAll { it.tool.isHandwriting && cards.visibleInk(it) }
         clearSelection()
         notifyHistoryAndSave()
         return true
     }
 
-    fun addTeachingFormula(latex: String) {
-        if (readOnlyReferenceMode || latex.isBlank()) return
-        val page = viewPage()
-        val center = viewport.screenToWorld((width + referenceInset) / 2f, height / 2f, .5f, 0f)
-        val card = FormulaCard(x = 0f, y = 0f, latex = latex)
-        val pen = Paint(Paint.ANTI_ALIAS_FLAG)
-        pen.textSize = card.fontSize
-        var (w, h) = NativeMathRenderer.measureFormula(latex, card.fontSize, pen)
-        if (pageBoundary != null) {
-            repeat(3) {
-                val ratio = min((A4_WIDTH - 92f) / w, (A4_HEIGHT - 78f) / h)
-                if (ratio < 1f) {
-                    card.fontSize = max(6f, card.fontSize * ratio)
-                    pen.textSize = card.fontSize
-                    val size = NativeMathRenderer.measureFormula(latex, card.fontSize, pen)
-                    w = size.first
-                    h = size.second
-                }
-            }
-        }
-        w += 44f
-        h += 30f
-        card.x = center.x - w / 2
-        card.y = center.y - h / 2
-        if (pageBoundary != null) {
-            card.x = card.x.coerceIn(24f, max(24f, A4_WIDTH - 24f - w))
-            card.y = card.y.coerceIn(24f, max(24f, A4_HEIGHT - 24f - h))
-        }
-        pushUndoSnapshot(page)
-        clearSelection()
-        page.formulas.add(card)
-        selectedFormulaIds.add(card.id)
-        recomputeSelectionBounds()
-        notifyHistoryAndSave()
-    }
+    fun addTeachingFormula(latex: String) = cards.addTeachingFormula(latex)
+    fun addFormulaCard(latex: String, bgColor: Int = Color.TRANSPARENT) = cards.addFormulaCard(latex, bgColor)
+    fun addTextCard(worldX: Float, worldY: Float, text: String) = cards.addTextCard(worldX, worldY, text)
+    fun selectedGraph() = cards.selectedGraph()
+    fun saveGraph(card: GraphCard) = cards.saveGraph(card)
+    fun addVideoCard(card: VideoCard) = cards.addVideoCard(card)
+    fun addImageCard(base64Png: String, width: Float = 460f, height: Float = 320f) = cards.addImageCard(base64Png, width, height)
+    fun insertReference(png:String, aspect:Float, panelLeft:Float, panelRight:Float) = cards.insertReference(png, aspect, panelLeft, panelRight)
+    fun referenceTarget() = cards.referenceTarget()
 
-    fun addFormulaCard(latex: String, bgColor: Int = Color.TRANSPARENT) {
-        if (readOnlyReferenceMode) return
-        val page = viewPage()
-        val y = 130f + (page.formulas.size % 7) * 120f
-        pushUndoSnapshot(viewPage())
-        page.formulas.add(FormulaCard(x = 90f, y = y, latex = latex, bgColor = bgColor))
-        notifyHistoryAndSave()
-    }
-
-    fun addTextCard(worldX: Float, worldY: Float, text: String) {
-        if (readOnlyReferenceMode) return
-        if (!onPaper(worldX, worldY)) return
-        val page = viewPage()
-        pushUndoSnapshot(viewPage())
-        page.texts.add(TextCard(x = insertX(worldX), y = insertY(worldY), text = text, color = activeColor))
-        notifyHistoryAndSave()
-    }
-
-    fun selectedGraph() = viewPage().graphs.firstOrNull { it.id in selectedGraphIds }?.copy()
-
-    fun saveGraph(card: GraphCard) {
-        if (readOnlyReferenceMode) return
-        val graphs = viewPage().graphs
-        val index = graphs.indexOfFirst { it.id == card.id }
-        pushUndoSnapshot(viewPage())
-        if (index >= 0) graphs[index] = card
-        else if (onPaper(card.x, card.y)) graphs.add(card) else return
-        recomputeSelectionBounds()
-        notifyHistoryAndSave()
-    }
-
-    fun addVideoCard(card: VideoCard) {
-        if (readOnlyReferenceMode) return
-        if (!onPaper(card.x, card.y)) return
-        pushUndoSnapshot(viewPage())
-        viewPage().videos.add(card)
-        notifyHistoryAndSave()
-    }
-
-    fun addImageCard(base64Png: String, width: Float = 460f, height: Float = 320f) {
-        if (readOnlyReferenceMode) return
-        val page = viewPage()
-        val y = 150f + (page.images.size % 4) * 60f
-        pushUndoSnapshot(viewPage())
-        page.images.add(ImageCard(x = 120f, y = y, width = width, height = height, imageBase64 = base64Png))
-        notifyHistoryAndSave()
-    }
-
-    fun insertReference(png:String, aspect:Float, panelLeft:Float, panelRight:Float) {
-        if (readOnlyReferenceMode) return
-        val rightGap = width-panelRight
-        val available = maxOf(panelLeft,rightGap).takeIf { it > width*.2f } ?: width.toFloat()
-        val center = if (rightGap >= panelLeft) width-available/2 else available/2
-        val w = minOf(620f, 800f*aspect, available*.75f/zoom, height*.7f*aspect/zoom)
-        if (w <= 0) return
-        val h = w/aspect
-        val x = (center-offsetX)/zoom-w/2
-        val y = (height/2-offsetY)/zoom-h/2
-        val card = ImageCard(x=if(pageBoundary==null) x else x.coerceIn(0f,A4_WIDTH-w),
-            y=if(pageBoundary==null) y else y.coerceIn(0f,A4_HEIGHT-h),width=w,height=h,imageBase64=png)
-        clearSelection()
-        pushUndoSnapshot(viewPage())
-        viewPage().images.add(card)
-        selectedImageIds.add(card.id)
-        recomputeSelectionBounds()
-        notifyHistoryAndSave()
-    }
-
-    fun referenceTarget() = viewPage()
     var onAudienceFrame: (() -> Unit)? = null
-    fun drawAudience(c:Canvas,w:Float,h:Float,policy:com.mathboard.nativeapp.feature.presentation.ViewportPolicy) {
-        val a4 = pageBoundary != null
-        val t = com.mathboard.nativeapp.feature.presentation.projectionTransform(A4_WIDTH,A4_HEIGHT,w,h,
-            if(a4) policy else com.mathboard.nativeapp.feature.presentation.ViewportPolicy.FOLLOW_PRESENTER,
-            ((width+referenceInset)/2f-offsetX)/zoom,(height/2f-offsetY)/zoom,zoom*minOf(w/width.coerceAtLeast(1),h/height.coerceAtLeast(1)))
-        c.save()
-        c.translate(t.translateX,t.translateY)
-        c.scale(t.scale,t.scale)
-        if(a4) c.clipRect(pageRect) else c.drawColor(doc.paperTheme.pageColor)
-        renderPageToCanvas(c,viewPage(),doc.paperTheme,pdfBgBitmap,a4)
-        activeStroke?.let { drawSingleStroke(c,it,null) }
-        renderLaserTrail(c)
-        c.restore()
-    }
-
-    fun exportCurrentPageBitmap(): Bitmap {
-        val w = A4_WIDTH.toInt()
-        val h = A4_HEIGHT.toInt()
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        renderPageToCanvas(c, viewPage(), doc.paperTheme, pdfBgBitmap, drawA4Bounds = true)
-        return bmp
-    }
-
-    /** Chat never substitutes a page for a missing selection. Render off-page ink in world coordinates. */
-    fun captureForAssistant(selectionOnly: Boolean): Bitmap? {
-        if (!selectionOnly && doc.mode == CanvasMode.A4_PAGED) return exportCurrentPageBitmap()
-        val bounds = if (selectionOnly) {
-            RectF(selectionBounds ?: return null).apply { inset(-12f, -12f) }
-        } else {
-            RectF(-offsetX / zoom, -offsetY / zoom, (width - offsetX) / zoom, (height - offsetY) / zoom)
-        }
-        if (bounds.isEmpty) return null
-        val scale = min(3f, 1920f / max(bounds.width(), bounds.height()))
-        val image = Bitmap.createBitmap((bounds.width() * scale).toInt().coerceAtLeast(1),
-            (bounds.height() * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(image)
-        canvas.drawColor(doc.paperTheme.pageColor)
-        canvas.scale(scale, scale)
-        canvas.translate(-bounds.left, -bounds.top)
-        renderPageToCanvas(canvas, viewPage(), doc.paperTheme, pdfBgBitmap, doc.mode == CanvasMode.A4_PAGED)
-        return image
-    }
-
-    /** Export selected region (if Lasso active) or full page for targeted OCR */
-    fun exportSelectionOrPageBitmap(): Bitmap {
-        val full = exportCurrentPageBitmap()
-        val b = selectionBounds ?: return full
-        val pad = 24
-        val left = (b.left.toInt() - pad).coerceIn(0, full.width - 2)
-        val top = (b.top.toInt() - pad).coerceIn(0, full.height - 2)
-        val w = (b.width().toInt() + pad * 2).coerceIn(2, full.width - left)
-        val h = (b.height().toInt() + pad * 2).coerceIn(2, full.height - top)
-        val cropped = Bitmap.createBitmap(full, left, top, w, h)
-        if (full !== cropped) full.recycle()
-        return cropped
-    }
-
-    /**
-     * Render ONLY handwritten ink strokes (selected strokes, or all pen/pencil strokes when nothing
-     * else is selected) as crisp black ink on pure white (#FFFFFF) with ZERO grid lines or dark-theme
-     * tinting, tightly cropped with balanced padding. Dramatically improves both local Pix2Text-MFR
-     * ONNX and online VLM formula OCR accuracy.
-     */
-    fun exportInkOnlyForOcrBitmap(): Bitmap {
-        val page = viewPage()
-        val strokes: List<InkStroke> = when {
-            selectedStrokeIds.isNotEmpty() -> page.strokes.filter { it.id in selectedStrokeIds }
-            hasSelection() -> return exportSelectionOrPageBitmap()
-            else -> getSelectedOrRecentStrokes()
-        }
-        if (strokes.isEmpty()) return exportSelectionOrPageBitmap()
-
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var maxY = -Float.MAX_VALUE
-        for (s in strokes) {
-            val halfW = (s.width * 0.6f).coerceAtLeast(2f)
-            for (pt in s.points) {
-                if (pt.x - halfW < minX) minX = pt.x - halfW
-                if (pt.y - halfW < minY) minY = pt.y - halfW
-                if (pt.x + halfW > maxX) maxX = pt.x + halfW
-                if (pt.y + halfW > maxY) maxY = pt.y + halfW
-            }
-        }
-        if (pageBoundary != null) {
-            minX = max(0f, minX)
-            minY = max(0f, minY)
-            maxX = min(A4_WIDTH, maxX)
-            maxY = min(A4_HEIGHT, maxY)
-        }
-        if (!minX.isFinite() || maxX <= minX || maxY <= minY) return exportSelectionOrPageBitmap()
-
-        val contentW = (maxX - minX).coerceAtLeast(12f)
-        val contentH = (maxY - minY).coerceAtLeast(12f)
-        val targetMaxSide = 960f
-        val targetMinHeight = 140f
-        val scale = minOf(
-            targetMaxSide / maxOf(contentW, contentH),
-            maxOf(1.5f, targetMinHeight / contentH)
-        ).coerceIn(0.6f, 4.0f)
-
-        val scaledW = contentW * scale
-        val scaledH = contentH * scale
-        val padX = (maxOf(scaledW, scaledH) * 0.10f).coerceIn(22f, 64f)
-        val padY = (maxOf(scaledH * 0.16f, scaledW * 0.05f)).coerceIn(22f, 72f)
-        val outW = (scaledW + padX * 2f).toInt().coerceIn(64, 1400)
-        val outH = (scaledH + padY * 2f).toInt().coerceIn(64, 1400)
-
-        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            style = Paint.Style.FILL
-        }
-
-        val offX = padX - minX * scale
-        val offY = padY - minY * scale
-        if (pageBoundary != null) c.clipRect(offX, offY, offX + A4_WIDTH * scale, offY + A4_HEIGHT * scale)
-        val path = Path()
-        for (s in strokes) {
-            val pts = s.points
-            if (pts.isEmpty()) continue
-            val strokeW = (s.width * scale).coerceIn(3.6f, 8.0f)
-            paint.strokeWidth = strokeW
-            if (pts.size == 1) {
-                c.drawCircle(pts[0].x * scale + offX, pts[0].y * scale + offY, strokeW * 0.55f, dotPaint)
-                continue
-            }
-            path.reset()
-            var x0 = pts[0].x * scale + offX
-            var y0 = pts[0].y * scale + offY
-            path.moveTo(x0, y0)
-            for (i in 1 until pts.size) {
-                val x1 = pts[i].x * scale + offX
-                val y1 = pts[i].y * scale + offY
-                val midX = (x0 + x1) * 0.5f
-                val midY = (y0 + y1) * 0.5f
-                path.quadTo(x0, y0, midX, midY)
-                x0 = x1
-                y0 = y1
-            }
-            path.lineTo(x0, y0)
-            c.drawPath(path, paint)
-        }
-        return bmp
-    }
+    private val capture = CanvasCapture(this, cards)
+    fun drawAudience(c:Canvas,w:Float,h:Float,policy:com.mathboard.nativeapp.feature.presentation.ViewportPolicy) = capture.drawAudience(c, w, h, policy)
+    fun exportCurrentPageBitmap(): Bitmap = capture.exportCurrentPageBitmap()
+    fun captureForAssistant(selectionOnly: Boolean): Bitmap? = capture.captureForAssistant(selectionOnly)
+    fun exportSelectionOrPageBitmap(): Bitmap = capture.exportSelectionOrPageBitmap()
+    fun exportInkOnlyForOcrBitmap(): Bitmap = capture.exportInkOnlyForOcrBitmap()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -1185,14 +508,14 @@ class MathBoardCanvasView @JvmOverloads constructor(
             predictedPoint = null
             viewport.isPanning = false
             invalidate()
-            lassoPathPoints.clear()
+            cards.lassoPathPoints.clear()
             applyPrecision(true)
             if (eraserChanged) notifyHistoryAndSave()
             eraserChanged = false
             eraserCandidates.clear()
-            if (isDraggingSelection || isResizingSelection) notifyHistoryAndSave()
-            isDraggingSelection = false
-            isResizingSelection = false
+            if (cards.isDraggingSelection || cards.isResizingSelection) notifyHistoryAndSave()
+            cards.isDraggingSelection = false
+            cards.isResizingSelection = false
             erasingNow = false
             viewport.stopPull()
             viewport.handleTwoFingerGesture(event)
@@ -1227,17 +550,17 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) opening = null
             return true
         }
-        if (fingerResizesCard(event)) {
-            handleLassoTouch(event)
+        if (cards.fingerResizesCard(event)) {
+            cards.handleLassoTouch(event)
             return true
         }
         when (inputRouter.route(event, activeTool, readOnlyReferenceMode)) {
             InputRouter.Target.LASSO -> {
                 if (action == MotionEvent.ACTION_DOWN) clearSelection()
-                handleLassoTouch(event)
+                cards.handleLassoTouch(event)
                 return true
             }
-            InputRouter.Target.CARD -> { handleHandOrCardTouch(event); return true }
+            InputRouter.Target.CARD -> { cards.handleHandOrCardTouch(event); return true }
             InputRouter.Target.PAN -> { viewport.handleSingleFingerPan(event); return true }
             InputRouter.Target.CONSUME -> return true
             InputRouter.Target.TOOLS -> Unit
@@ -1264,7 +587,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
 
         if (effectiveTool == ToolType.POINTER) {
-            handleHandOrCardTouch(event)
+            cards.handleHandOrCardTouch(event)
             return true
         }
 
@@ -1288,7 +611,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN) {
             val start = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
             outsideDown = !onPaper(start.x, start.y) && effectiveTool != ToolType.ERASER &&
-                !(effectiveTool == ToolType.LASSO && isNearResizeHandle(start.x, start.y))
+                !(effectiveTool == ToolType.LASSO && cards.isNearResizeHandle(start.x, start.y))
         }
         if (outsideDown) {
             if (!isStylus) viewport.handleSingleFingerPan(event)
@@ -1306,7 +629,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         // 4. Lasso selection & drag tool
         if (effectiveTool == ToolType.LASSO) {
-            handleLassoTouch(event)
+            cards.handleLassoTouch(event)
             return true
         }
 
@@ -1492,357 +815,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave(appended = true)
     }
 
-    private var resizeIndex = 0
-    private var resizeLeft = false
-    private var resizeTop = false
-
-    private fun resizeFactor(x: Float, y: Float, bounds: RectF): Float {
-        if (selectedLassoPoints.size >= 3) {
-            freeHandles.update(selectedLassoPoints)
-            val vx = freeHandles.x[resizeIndex] - freeHandles.x[3-resizeIndex]
-            val vy = freeHandles.y[resizeIndex] - freeHandles.y[3-resizeIndex]
-            return (1f + ((x-lastDragWorldX)*vx + (y-lastDragWorldY)*vy) /
-                max(1f,vx*vx+vy*vy)).coerceIn(.85f,1.18f)
-        }
-        val dx = (x-lastDragWorldX) * (if (resizeLeft) -1 else 1)
-        val dy = (y-lastDragWorldY) * (if (resizeTop) -1 else 1)
-        val w = bounds.width()
-        val h = bounds.height()
-        return (1f + (dx*w + dy*h) / max(1f,w*w+h*h)).coerceIn(.85f,1.18f)
-    }
-
-    private fun fingerResizesCard(event: MotionEvent): Boolean {
-        if (readOnlyReferenceMode || activeTool != ToolType.LASSO || event.pointerCount != 1 ||
-            event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER ||
-            palmRejection.isStylusDown || palmRejection.isStylusHovering) return false
-        if (isResizingSelection) return true
-        return event.actionMasked == MotionEvent.ACTION_DOWN && event.getTouchMajor(0) <= 44f &&
-            singleFrame() != null && isNearResizeHandle((event.x - offsetX) / zoom, (event.y - offsetY) / zoom)
-    }
-
-    private fun isNearResizeHandle(wx: Float, wy: Float): Boolean {
-        val b = selectionBounds ?: return false
-        if (readOnlyReferenceMode) return false
-        if (selectedLassoPoints.size >= 3) {
-            freeHandles.update(selectedLassoPoints)
-            val index = freeHandles.hit(wx, wy, resources.displayMetrics.density/zoom)
-            if (index < 0) return false
-            resizeIndex = index
-            return true
-        }
-        val hitR = max(28f, 36f / zoom)
-        resizeLeft = wx < b.centerX()
-        resizeTop = wy < b.centerY()
-        return hypot(wx - (if (resizeLeft) b.left else b.right), wy - (if (resizeTop) b.top else b.bottom)) <= hitR
-    }
-
-    private fun hitTestAndSelectCard(wx: Float, wy: Float): VideoCard? {
-        val hit = CardHitTester.hit(viewPage(), wx, wy, Paint(Paint.ANTI_ALIAS_FLAG)) ?: return null
-        clearSelection()
-        when (hit.kind) {
-            CardKind.FORMULA -> selectedFormulaIds.add(hit.id)
-            CardKind.TEXT -> selectedTextIds.add(hit.id)
-            CardKind.VIDEO -> selectedVideoIds.add(hit.id)
-            CardKind.GRAPH -> selectedGraphIds.add(hit.id)
-            CardKind.GEOGEBRA -> selectedGgbIds.add(hit.id)
-            CardKind.IMAGE -> selectedImageIds.add(hit.id)
-        }
-        recomputeSelectionBounds()
-        listener?.onSelectionChanged(true)
-        return hit.video
-    }
-    private fun handleHandOrCardTouch(event: MotionEvent) {
-        val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                dragDownScreenX = event.x
-                dragDownScreenY = event.y
-                pendingTapVideo = null
-                if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
-                    transformSaved = false
-                    isResizingSelection = true
-                    richDrag=frameDrag(wp.x,wp.y,resizeLeft,resizeTop)
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                    invalidate()
-                    return
-                }
-                if (!onPaper(wp.x, wp.y)) {
-                    clearSelection()
-                    viewport.handleSingleFingerPan(event)
-                    return
-                }
-                val b = selectionBounds
-                if (b != null && b.contains(wp.x, wp.y)) {
-                    transformSaved = false
-                    isDraggingSelection = true
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                    pendingTapVideo = viewPage().videos.firstOrNull { it.id in selectedVideoIds }
-                    invalidate()
-                    return
-                }
-                val tappedVideo = hitTestAndSelectCard(wp.x, wp.y)
-                if (hasSelection()) {
-                    transformSaved = false
-                    isDraggingSelection = true
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                    pendingTapVideo = tappedVideo
-                    invalidate()
-                    return
-                }
-                clearSelection()
-                viewport.handleSingleFingerPan(event)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (isResizingSelection) {
-                    val b = selectionBounds ?: return
-                    val drag=richDrag
-                    if(drag!=null) resizeFrame(drag,wp.x,wp.y) else scaleSelection(resizeFactor(wp.x, wp.y, b))
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                    return
-                }
-                if (isDraggingSelection) {
-                    val dx = wp.x - lastDragWorldX
-                    val dy = wp.y - lastDragWorldY
-                    moveSelectionBy(dx, dy)
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                    invalidate()
-                    return
-                }
-                viewport.handleSingleFingerPan(event)
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (isResizingSelection) {
-                    isResizingSelection = false
-                    notifyHistoryAndSave()
-                    invalidate()
-                    return
-                }
-                if (isDraggingSelection) {
-                    isDraggingSelection = false
-                    val moved = hypot((event.x - dragDownScreenX).toDouble(), (event.y - dragDownScreenY).toDouble())
-                    val vid = pendingTapVideo
-                    pendingTapVideo = null
-                    if (vid != null && moved < 14.0) {
-                        listener?.onVideoCardTapped(vid)
-                    } else if (moved < 14.0) {
-                        val now = android.os.SystemClock.uptimeMillis()
-                        val tappedFormula = getSelectedFormulaCard()
-                        val tappedText = getSelectedTextCard()
-                        val tappedId = tappedFormula?.id ?: tappedText?.id
-                        if (tappedId != null && tappedId == lastTapCardId && now - lastTapTimeMs < 360L) {
-                            lastTapCardId = null
-                            if (tappedFormula != null) listener?.onFormulaDoubleTapped(tappedFormula)
-                            else if (tappedText != null) listener?.onTextDoubleTapped(tappedText)
-                        } else {
-                            lastTapCardId = tappedId
-                            lastTapTimeMs = now
-                        }
-                    } else {
-                        listener?.onDocumentMutated()
-                    }
-                    invalidate()
-                    return
-                }
-                viewport.handleSingleFingerPan(event)
-            }
-        }
-    }
-
-    private fun handleLassoTouch(event: MotionEvent) {
-        val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
-                    transformSaved = false
-                    isResizingSelection = true
-                    richDrag=frameDrag(wp.x,wp.y,resizeLeft,resizeTop)
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                    invalidate()
-                    return
-                }
-                val b = selectionBounds
-                if (b != null && b.contains(wp.x, wp.y)) {
-                    transformSaved = false
-                    isDraggingSelection = true
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                } else {
-                    clearSelection()
-                    lassoPathPoints.add(wp)
-                }
-                invalidate()
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (isResizingSelection) {
-                    val b = selectionBounds ?: return
-                    val drag=richDrag
-                    if(drag!=null) resizeFrame(drag,wp.x,wp.y) else scaleSelection(resizeFactor(wp.x, wp.y, b))
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                } else if (isDraggingSelection) {
-                    val dx = wp.x - lastDragWorldX
-                    val dy = wp.y - lastDragWorldY
-                    moveSelectionBy(dx, dy)
-                    lastDragWorldX = wp.x
-                    lastDragWorldY = wp.y
-                } else {
-                    for (h in 0 until event.historySize) {
-                        addLassoPoint(viewport.screenToWorld(event.getHistoricalX(h), event.getHistoricalY(h), 0.5f, 0f))
-                    }
-                    addLassoPoint(wp)
-                }
-                invalidate()
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (isResizingSelection) {
-                    isResizingSelection = false
-                    notifyHistoryAndSave()
-                } else if (isDraggingSelection) {
-                    isDraggingSelection = false
-                    notifyHistoryAndSave()
-                } else {
-                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) lassoPathPoints.clear()
-                    else {
-                        addLassoPoint(wp)
-                        finalizeLassoSelection()
-                    }
-                }
-                invalidate()
-            }
-        }
-    }
-
-    private fun selectionDelta(dx: Float, dy: Float): Pair<Float, Float> {
-        val page = pageBoundary ?: return dx to dy
-        val b = selectionBounds ?: return dx to dy
-        if(singleFrame()!=null) {
-            return dx.coerceIn(-b.left,max(-b.left,page.width-b.right)) to
-                dy.coerceIn(-b.top,max(-b.top,page.height-b.bottom))
-        }
-        // Group selection decoration adds 10 world units on every side.
-        val shiftX = page.translation(dx, b.left + 10f, b.right - 10f, page.width)
-        val shiftY = page.translation(dy, b.top + 10f, b.bottom - 10f, page.height)
-        if (b.width() <= page.width + 20f && b.height() <= page.height + 20f) return shiftX to shiftY
-
-        // An oversized group may span both page edges. Keep each member reachable.
-        val content = viewPage()
-        fun misses(x: Float, y: Float, w: Float, h: Float) =
-            x + shiftX >= page.width || y + shiftY >= page.height || x + shiftX + w <= 0 || y + shiftY + h <= 0
-        if (content.geogebras.any { it.id in selectedGgbIds && misses(it.x,it.y,it.width,it.height) } ||
-            content.images.any { it.id in selectedImageIds && misses(it.x,it.y,it.width,it.height) } ||
-            content.videos.any { it.id in selectedVideoIds && misses(it.x,it.y,it.width,it.height) } ||
-            content.graphs.any { it.id in selectedGraphIds && misses(it.x,it.y,it.width,it.height) }) return 0f to 0f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (item in content.formulas) if (item.id in selectedFormulaIds) {
-            val (w,h) = NativeMathRenderer.measureFormula(item.latex, item.fontSize, paint)
-            if (misses(item.x,item.y,w+44f,h+30f)) return 0f to 0f
-        }
-        for (item in content.texts) if (item.id in selectedTextIds) {
-            val (w,h)=RichNoteCardRenderer.measureCard(item,paint)
-            if (misses(item.x,item.y,w,h)) return 0f to 0f
-        }
-        for (stroke in content.strokes) if (stroke.id in selectedStrokeIds) {
-            val shifted = stroke.points.mapTo(mutableListOf()) { it.copy(x=it.x+shiftX,y=it.y+shiftY) }
-            if (!stroke.copy(points=shifted).isVisibleOnPage()) return 0f to 0f
-        }
-        return shiftX to shiftY
-    }
-
-    private fun moveSelectionBy(requestX: Float, requestY: Float) {
-        staticPage.dirty(viewPage().id)
-        val (dx, dy) = selectionDelta(requestX, requestY)
-        if (dx == 0f && dy == 0f) return
-        val page = viewPage()
-        if (!transformSaved) {
-            pushUndoSnapshot(page)
-            transformSaved = true
-        }
-        freeHandles.invalidate()
-        selection.translate(page, dx, dy, ownedMeshes)
-        selectionBounds?.offset(dx, dy)
-    }
-
-    private fun addLassoPoint(sample: StrokePoint) {
-        val last = lassoPathPoints.lastOrNull() ?: return
-        val p = pageBoundary?.exit(lassoPathPoints.first(), sample) ?: sample
-        if (lassoMode == LassoMode.RECTANGLE) {
-            if (lassoPathPoints.size == 1) lassoPathPoints.add(p) else lassoPathPoints[1] = p
-        } else if (hypot(last.x - p.x, last.y - p.y) * zoom >= 2f) lassoPathPoints.add(p)
-    }
-
-    private fun finalizeLassoSelection() {
-        val first = lassoPathPoints.firstOrNull() ?: return
-        val rectangle = lassoMode == LassoMode.RECTANGLE
-        if (lassoPathPoints.size < (if (rectangle) 2 else 3) ||
-            lassoPathPoints.all { hypot(it.x - first.x, it.y - first.y) * zoom < 7f }) {
-            lassoPathPoints.clear()
-            hitTestAndSelectCard(first.x, first.y)
-            return
-        }
-        val region = LassoRegion(lassoPathPoints, rectangle)
-        val page = viewPage()
-        page.strokes.forEach { if (region.hits(it)) selectedStrokeIds.add(it.id) }
-        val mp = Paint(Paint.ANTI_ALIAS_FLAG)
-        page.formulas.forEach { f ->
-            mp.textSize = f.fontSize
-            val (w,h) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mp)
-            if (region.intersectsBox(f.x, f.y, f.x+w+44f, f.y+h+30f)) selectedFormulaIds.add(f.id)
-        }
-        page.texts.forEach { t ->
-            val (w,h)=RichNoteCardRenderer.measureCard(t,mp)
-            if (!t.isDeleted && region.intersectsBox(t.x,t.y,t.x+w,t.y+h)) selectedTextIds.add(t.id)
-        }
-        page.graphs.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGraphIds.add(it.id) }
-        page.videos.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedVideoIds.add(it.id) }
-        page.images.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedImageIds.add(it.id) }
-        page.geogebras.forEach { if (region.intersectsBox(it.x,it.y,it.x+it.width,it.y+it.height)) selectedGgbIds.add(it.id) }
-
-        recomputeSelectionBounds()
-        freeHandles.invalidate()
-        selectedLassoPoints.clear()
-        if (!rectangle && selectionBounds != null && singleFrame()==null) selectedLassoPoints.addAll(lassoPathPoints)
-        lassoPathPoints.clear()
-        listener?.onSelectionChanged(selectionBounds != null)
-    }
-
-    private fun recomputeSelectionBounds() {
-        val page = viewPage()
-        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
-        fun include(x0: Float, y0: Float, x1: Float, y1: Float) {
-            minX = min(minX, x0); minY = min(minY, y0); maxX = max(maxX, x1); maxY = max(maxY, y1)
-        }
-        page.strokes.filter { it.id in selectedStrokeIds }.forEach { s ->
-            s.points.forEach { include(it.x, it.y, it.x, it.y) }
-        }
-        val mp = Paint(Paint.ANTI_ALIAS_FLAG)
-        page.formulas.filter { it.id in selectedFormulaIds }.forEach { f ->
-            mp.textSize = f.fontSize
-            val (mw, mh) = NativeMathRenderer.measureFormula(f.latex, f.fontSize, mp)
-            include(f.x, f.y, f.x + mw + 44f, f.y + mh + 30f)
-        }
-        page.texts.filter { it.id in selectedTextIds }.forEach { t ->
-            val (w,h)=RichNoteCardRenderer.measureCard(t,mp)
-            include(t.x,t.y,t.x+w,t.y+h)
-        }
-        page.graphs.filter { it.id in selectedGraphIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
-        page.videos.filter { it.id in selectedVideoIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
-        page.images.filter { it.id in selectedImageIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
-        page.geogebras.filter { it.id in selectedGgbIds }.forEach { include(it.x, it.y, it.x + it.width, it.y + it.height) }
-
-        if(singleFrame()!=null) {
-            selectionBounds=RectF(minX,minY,maxX,maxY)
-            return
-        }
-        selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
-    }
-
     private fun recordSamples(stroke: InkStroke, event: MotionEvent) {
         if (pipeline.recordSamples(stroke, event, pageBoundary, zoom, highlighterStraight, nativeWet, stylusPen)) {
             strokeEndedAtEdge = true
@@ -1879,7 +851,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     }
 
-    private fun renderLaserTrail(canvas: Canvas) {
+    internal fun renderLaserTrail(canvas: Canvas) {
         if (laserTrail.isEmpty()) return
         val now = android.os.SystemClock.uptimeMillis()
         val maxAge = laserDurationMs.coerceIn(400, 3500).toFloat()
@@ -1989,7 +961,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         hoverY = sy
     }
 
-    private fun pushUndoSnapshot(page: NotePage) = pushEdit(PageEdit.Snapshot(snapshotPage(page)))
+    internal fun pushUndoSnapshot(page: NotePage) = pushEdit(PageEdit.Snapshot(snapshotPage(page)))
 
     private fun pushEdit(edit: PageEdit) {
         undoStack.addLast(edit)
@@ -1997,7 +969,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         redoStack.clear()
     }
 
-    private fun notifyHistoryAndSave(appended: Boolean = false) {
+    internal fun notifyHistoryAndSave(appended: Boolean = false) {
         if (appended) {
             staticPage.appended(viewPage())
             if (staticPage.needsCompaction) {
@@ -2010,7 +982,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
-    private var ownedMeshes: InkMeshStore? = null
+    internal var ownedMeshes: InkMeshStore? = null
     internal val meshes: InkMeshStore?
         get() = ownedMeshes ?: if (isAttachedToWindow) {
             InkMeshStore.acquire(doc).also { ownedMeshes = it }
@@ -2074,10 +1046,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
     }
 
-    private val staticPage = StaticPageCache()
+    internal val staticPage = StaticPageCache()
     private val compactInk = Runnable {
         if (staticPage.needsCompaction && activeStroke == null && !erasingNow &&
-            !viewport.isPinching && !viewport.isPanning && !isDraggingSelection && !isResizingSelection) {
+            !viewport.isPinching && !viewport.isPanning && !cards.isDraggingSelection && !cards.isResizingSelection) {
             staticPage.dirty(viewPage().id)
             invalidate()
         }
@@ -2160,7 +1132,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         else JetpackInkMeshCache.scoped(owner) {
             staticPage.draw(canvas, page, doc, pdfBgBitmap, renderStatic, deferred)
         }
-        if (prefetchJob?.isActive != true && !isDraggingSelection && !isResizingSelection &&
+        if (prefetchJob?.isActive != true && !cards.isDraggingSelection && !cards.isResizingSelection &&
             !erasingNow && staticPage.takeMiss()) {
             removeCallbacks(warmMissing)
             post(warmMissing)
@@ -2180,9 +1152,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
             canvas.restoreToCount(token)
         }
         tape.draw(canvas)
-        CanvasOverlayRenderer.drawSelection(canvas, lassoPathPoints, lassoMode, selectedLassoPoints,
-            selectionBounds, zoom, readOnlyReferenceMode, lassoLoop, selBoxFill, lassoPaint, hFill, hStroke,
-            freeHandles, resources.displayMetrics.density)
+        CanvasOverlayRenderer.drawSelection(canvas, cards.lassoPathPoints, lassoMode, cards.selectedLassoPoints,
+            cards.selectionBounds, zoom, readOnlyReferenceMode, lassoLoop, selBoxFill, lassoPaint, hFill, hStroke,
+            cards.freeHandles, resources.displayMetrics.density)
         renderLaserTrail(canvas)
 
         canvas.restore()
@@ -2220,7 +1192,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         const val A4_WIDTH = 1240f
         const val A4_HEIGHT = 1754f
         private val a4Boundary = PageBoundary(A4_WIDTH, A4_HEIGHT)
-        private val pageRect = RectF(0f, 0f, a4Boundary.width, a4Boundary.height)
+        internal val pageRect = RectF(0f, 0f, a4Boundary.width, a4Boundary.height)
 
         fun renderPageToCanvas(
             canvas: Canvas,
