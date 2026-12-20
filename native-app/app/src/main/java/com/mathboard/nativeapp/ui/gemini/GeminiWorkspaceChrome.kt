@@ -137,7 +137,7 @@ fun GeminiWorkspaceOverlay(
                 }
             }
             (actions as? com.mathboard.nativeapp.MainActivity)?.let { TapeControls(it) }
-            if (comparison != null) CompareDivider(state.desk)
+            if (comparison != null) CompareDivider(state.comparisonDesk)
             // 1. Top Floating Gemini Chrome Bar (stays visible while Orca AI is Right-Docked / Floating / Minimized!)
             AnimatedVisibility(
                 visible = !state.focusMode && !isAiFullscreen,
@@ -150,7 +150,7 @@ fun GeminiWorkspaceOverlay(
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 if (comparison == null) GeminiTopBar(state = state, actions = actions)
-                else CompareHeader(comparison, actions, state.compareTick,state.desk)
+                else CompareHeader(comparison, actions, state.compareTick,state.comparisonDesk)
             }
 
             // 2. Focus Mode Exit Pill

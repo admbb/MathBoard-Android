@@ -27,15 +27,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-internal fun WorkspacePill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 4.dp, border = BorderStroke(.6.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, content = content)
-    }
-}
-
-@Composable
 internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     val colors = MaterialTheme.colorScheme
     var tools by remember { mutableStateOf(false) }

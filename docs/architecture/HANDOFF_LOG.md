@@ -123,3 +123,9 @@ Card ID | P2-04
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | Activity 792→176 行，保留公开零参构造。工作区接口和滚动策略独立。
 Next Card ID | P3-01
+
+Date & Commit | 2026-12-20 · refactor(p3-01): separate notebook panel and comparison contracts
+Card ID | P3-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | 抽出笔记操作、预览、对照控制与共享胶囊。
+Next Card ID | P3-01

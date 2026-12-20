@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import com.mathboard.nativeapp.feature.presentation.Studio
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -19,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.mathboard.nativeapp.model.CanvasMode
 
 @Composable
-internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceActions, tick: Int, desk:Studio) {
+fun CompareHeader(state: SplitCompareState, actions: NotebookActions, tick: Int, desk:ComparisonDesk) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         repeat(2) { i ->
@@ -45,10 +44,7 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
                                 menu=false
                                 actions.changePane(1,0,null,false)
                                 actions.toggleCompare()
-                                desk.showNotes=false
-                                desk.folder=index==1
-                                desk.open=true
-                                desk.expanded=true
+                                desk.openReference(index == 1)
                             })
                         }
                     }
@@ -76,7 +72,7 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
             }
             }
             if (i == 0) WorkspacePill {
-                IconButton({desk.panel=!desk.panel},Modifier.size(38.dp)){Icon(Icons.Rounded.Cast,"投屏",Modifier.size(20.dp))}
+                IconButton({desk.toggleProjection()},Modifier.size(38.dp)){Icon(Icons.Rounded.Cast,"投屏",Modifier.size(20.dp))}
                 IconButton(actions::swapPanes,Modifier.size(38.dp)){Icon(Icons.Rounded.SwapHoriz,"交换两栏")}
                 IconButton({actions.copyAcross(true)},Modifier.size(38.dp)){Icon(Icons.Rounded.ContentCopy,"复制整页到另一侧",Modifier.size(19.dp))}
                 VerticalDivider(Modifier.height(18.dp))
@@ -87,7 +83,7 @@ internal fun CompareHeader(state: SplitCompareState, actions: GeminiWorkspaceAct
 }
 
 @Composable
-internal fun CompareDivider(desk: Studio) {
+fun CompareDivider(desk: ComparisonDesk) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val total=constraints.maxWidth.toFloat()
         val minFraction = minOf(.5f,320f/maxWidth.value)

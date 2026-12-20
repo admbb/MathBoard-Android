@@ -50,3 +50,5 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 P1-01 补充 · DONE · Refactor · S/storage/VersionHistoryStore.kt 仅公开历史记录合同，保持 P1-03 纯搬迁。验证 G。
 
 P1-08 前置 · DONE · Refactor · U/GeminiDesignTokens.kt 仅公开跨模块控件，不调整 UI。验证 G。
+
+P3-01 前置 · DONE · Refactor · U 中书架与对照的状态、操作、预览和公共胶囊。仅拆接口与跨模块装配，验证 G。

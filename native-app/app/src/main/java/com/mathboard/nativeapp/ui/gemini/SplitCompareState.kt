@@ -3,7 +3,7 @@ package com.mathboard.nativeapp.ui.gemini
 import com.mathboard.nativeapp.model.NotebookDoc
 
 /** Each pane owns its viewport and page index. Equal document ids share the same model. */
-internal class SplitCompareState(
+class SplitCompareState(
     leftDoc: NotebookDoc,
     rightDoc: NotebookDoc,
     leftPage: Int = leftDoc.activePageIndex,

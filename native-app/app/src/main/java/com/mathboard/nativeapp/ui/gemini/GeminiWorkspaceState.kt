@@ -43,7 +43,29 @@ enum class WorkspaceSheet {
     OCR_RESULT
 }
 
-class GeminiWorkspaceState {
+class GeminiWorkspaceState : NotebookPanel {
+    override fun closeNotebookPanel() { activeSheet = null }
+
+    @androidx.compose.runtime.Composable
+    override fun cover(key: String, label: String, modifier: androidx.compose.ui.Modifier) =
+        ArtworkPreview(key, label, modifier)
+
+    @androidx.compose.runtime.Composable
+    override fun preview(page: com.mathboard.nativeapp.model.NotePage, theme: PaperTheme, index: Int) =
+        PagePreview(page, theme, index)
+
+    internal val comparisonDesk = object : ComparisonDesk {
+        override val fraction get() = desk.fraction
+        override fun adjust(value: Float) = desk.adjust(value)
+        override fun openReference(folder: Boolean) {
+            desk.showNotes = false
+            desk.folder = folder
+            desk.open = true
+            desk.expanded = true
+        }
+        override fun toggleProjection() { desk.panel = !desk.panel }
+    }
+
     internal var room:com.mathboard.nativeapp.collab.CollabSessionController?=null
     internal var compare by mutableStateOf<SplitCompareState?>(null)
     internal var compareTick by mutableStateOf(0)
@@ -57,8 +79,8 @@ class GeminiWorkspaceState {
     var wheelPinned by mutableStateOf(false)
     var wheelSettings by mutableStateOf(false)
     var insertOpen by mutableStateOf(false)
-    var insertPinned by mutableStateOf(false)
-    var insertWide by mutableStateOf(false)
+    override var insertPinned by mutableStateOf(false)
+    override var insertWide by mutableStateOf(false)
     var insertBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var sideSheetBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var topLeftBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
@@ -68,14 +90,14 @@ class GeminiWorkspaceState {
     var pagePull by mutableIntStateOf(0)
     var docTitle by mutableStateOf("数学笔记本")
     var docSubject by mutableStateOf("数学")
-    var pageIndex by mutableIntStateOf(0)
+    override var pageIndex by mutableIntStateOf(0)
     var pageCount by mutableIntStateOf(1)
     var isBookmarked by mutableStateOf(false)
     var canvasMode by mutableStateOf(CanvasMode.INFINITE)
     var pageHasArt by mutableStateOf(false)
     var pageIsPdf by mutableStateOf(false)
     var paperStyle by mutableStateOf(PaperStyle.GRID)
-    var paperTheme by mutableStateOf(PaperTheme.WARM_IVORY)
+    override var paperTheme by mutableStateOf(PaperTheme.WARM_IVORY)
 
     var activeTool by mutableStateOf(ToolType.PEN)
     var activeColor by mutableIntStateOf(AndroidColor.parseColor("#1C1C1E"))

@@ -18,13 +18,7 @@ import com.mathboard.nativeapp.model.ToolType
  * 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome & All-App Sheets.
  * Floats transparently above the 90Hz pure Kotlin + Rust MathBoardCanvasView.
  */
-interface GeminiWorkspaceActions {
-    suspend fun bookSummaries():List<com.mathboard.nativeapp.storage.BookSummary>
-    fun selectBook(id:String,paneIndex:Int?=null)
-    fun toggleCompare()
-    fun swapPanes()
-    fun copyAcross(whole: Boolean)
-    fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean)
+interface GeminiWorkspaceActions : NotebookActions {
     fun onSelectTool(tool: ToolType)
     fun onSelectColor(color: Int)
     fun onLassoMode(mode: LassoMode)
@@ -38,7 +32,6 @@ interface GeminiWorkspaceActions {
     fun onChangeEraserMode(mode: EraserMode)
     fun onChangeEraserRadius(radius: Float)
     fun onToggleEraserHighlighterOnly(enabled: Boolean)
-    fun onClearPageHandwriting()
     fun onChangeLaserRadius(radius: Float)
     fun onStraightHighlighter(enabled: Boolean)
     fun onShapeStyle(dashed: Boolean, filled: Boolean, doubleArrow: Boolean)
@@ -55,12 +48,9 @@ interface GeminiWorkspaceActions {
     fun onResetZoom()
     fun onToggleBookmark()
     fun onNavigatePage(delta: Int)
-    fun onJumpToPage(idx: Int)
-    fun onAddPage()
     fun onApplyTemplate()
     fun onDesignChange(design: com.mathboard.nativeapp.model.NotebookDesign)
     fun onImportArtwork(cover: Boolean)
-    fun onDeletePage(idx: Int)
     fun onToggleGeoGebra()
     fun onOpenDynamicGeo()
     fun onToggleFocusMode()
@@ -103,11 +93,7 @@ interface GeminiWorkspaceActions {
     fun onExportPng()
     fun onExportMathNote()
     fun onImportMathNote()
-    fun onCurrentNotebook(): NotebookDoc
     fun onSelectNotebook(doc: NotebookDoc)
-    fun onCreateNotebook(count: Int)
-    suspend fun onDuplicateNotebook(docId: String)
-    fun onDeleteNotebook(docId: String)
     fun onRenameNotebook(title: String, subject: String)
     fun onAddQuickColor(color: Int)
     fun onRemoveQuickColor(color: Int)

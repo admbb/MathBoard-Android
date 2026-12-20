@@ -49,14 +49,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun BookshelfSheet(
-    state: GeminiWorkspaceState,
-    actions: GeminiWorkspaceActions,
+fun BookshelfSheet(
+    state: NotebookPanel,
+    actions: NotebookActions,
     onDismissDrawer: (() -> Unit)? = null
 ) {
     val closeShelf = {
         onDismissDrawer?.invoke()
-        state.activeSheet = null
+        state.closeNotebookPanel()
     }
     var query by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
@@ -113,7 +113,7 @@ internal fun BookshelfSheet(
                     }
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtworkPreview(doc.cover, "笔记本封面", Modifier.size(58.dp, 82.dp))
+                    state.cover(doc.cover, "笔记本封面", Modifier.size(58.dp, 82.dp))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,7 +145,7 @@ internal fun BookshelfSheet(
 }
 
 @Composable
-internal fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
+fun PageNavSheet(state: NotebookPanel, actions: NotebookActions) {
     val doc = actions.onCurrentNotebook()
     Column(
         modifier = Modifier
@@ -159,8 +159,8 @@ internal fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("页面导览（共 ${doc.pages.size} 页）", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = { state.activeSheet = null; actions.toggleCompare() }) { Text("左右对照") }
-            Button(onClick = { actions.onAddPage(); if (!state.insertWide || !state.insertPinned) state.activeSheet = null }) {
+            TextButton(onClick = { state.closeNotebookPanel(); actions.toggleCompare() }) { Text("左右对照") }
+            Button(onClick = { actions.onAddPage(); if (!state.insertWide || !state.insertPinned) state.closeNotebookPanel() }) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("新增一页")
@@ -175,10 +175,10 @@ internal fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                     modifier = Modifier
                         .width(132.dp)
                         .border(if (isCur) 2.dp else 1.dp, if (isCur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                        .clickable { actions.onJumpToPage(idx); if (!state.insertWide || !state.insertPinned) state.activeSheet = null }
+                        .clickable { actions.onJumpToPage(idx); if (!state.insertWide || !state.insertPinned) state.closeNotebookPanel() }
                 ) {
                     Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        PagePreview(page, state.paperTheme, idx)
+                        state.preview(page, state.paperTheme, idx)
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("第 ${idx + 1} 页", fontSize = 12.sp, fontWeight = if (isCur) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
@@ -200,7 +200,7 @@ internal fun PageNavSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 TextButton(onClick = { confirm = false }) { Text("取消") }
                 TextButton(onClick = {
                     actions.onClearPageHandwriting()
-                    state.activeSheet = null
+                    state.closeNotebookPanel()
                 }) { Text("确认清除", color = MaterialTheme.colorScheme.error) }
             }
         } else {
