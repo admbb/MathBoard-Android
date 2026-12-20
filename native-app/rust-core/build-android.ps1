@@ -13,7 +13,7 @@ try {
     $loads = & "$bin/llvm-readelf.exe" -lW $lib | Select-String '^\s*LOAD\s'
     $loads
     if ($LASTEXITCODE -or !$loads -or ($loads | Where-Object { $_.Line -notmatch '0x4000\s*$' })) { throw 'Expected 16 KB alignment' }
-    Copy-Item -LiteralPath $lib -Destination "$PSScriptRoot/../app/src/main/jniLibs/arm64-v8a/"
+    Copy-Item -LiteralPath $lib -Destination "$PSScriptRoot/../core/math/src/main/jniLibs/arm64-v8a/"
 } finally {
     $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $oldLinker
     $env:RUSTFLAGS = $oldFlags

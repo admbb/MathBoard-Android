@@ -17,6 +17,6 @@ export RUSTFLAGS='-C link-arg=--target=aarch64-linux-android29 -C link-arg=-Wl,-
 cargo build --locked --manifest-path "$root/Cargo.toml" --target-dir "$target" --target aarch64-linux-android --release
 lib="$target/aarch64-linux-android/release/libmathboard_core.so"
 "$bin/llvm-readelf" -lW "$lib" | awk '$1=="LOAD" { print; n++; if ($NF!="0x4000") bad=1 } END { exit (!n || bad) }'
-dest="$root/../app/src/main/jniLibs/arm64-v8a"
+dest="$root/../core/math/src/main/jniLibs/arm64-v8a"
 mkdir -p "$dest"
 cp "$lib" "$dest/"

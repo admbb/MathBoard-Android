@@ -63,3 +63,9 @@ Card ID | P1-04
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (124+2, 16 KB)
 Risks & Notes | 50 页改点只编码 1 页，历史与失败读取后改标题编码 0 页。
 Next Card ID | P1-05
+
+Date & Commit | 2026-12-20 · refactor(p1-05): move math renderer, calculators and Rust JNI to :core:math
+Card ID | P1-05
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (124+2, 16 KB)
+Risks & Notes | JNI 文件与二进制 R100，两个 Rust 构建入口仅更新复制路径。
+Next Card ID | P1-06
