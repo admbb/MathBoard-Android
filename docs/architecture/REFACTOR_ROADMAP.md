@@ -84,3 +84,27 @@ I-09 · DONE · Refactor · app/storage 官方目录与预览图加载、app/ui/
 I-10 · DONE · Refactor · core/math 规范化与原生公式布局、feature/ocr 和 app/network 清洗、app 单测及版本 857。验证 G、数学专项及 Release 16 KB，不改变文档格式。
 
 I-11 · DONE · Refactor · feature/collab 协议和跟随、engine/ink 变换钩子、app 工作区和版本 858、两端 viewer、collab-server 及测试。验证 G、协作专项、npm test 和 Release 16 KB，不修改文档存储。
+
+## 7.23 模块收口
+
+各卡执行 G。Windows 通过 Linux 虚拟机执行原生 Ink。保持存储格式、协议及界面不变。
+
+I-12 · DONE · Pure Move · feature/ocr 与 llama-ocr · 归位 Paddle VL 原生库并同步编译输出。 验证 G。
+
+I-13 · DONE · Refactor · app/storage、app/network、core/storage · 注入 WebDAV 凭据与共享客户端，保留原配置键。 验证 G。
+
+I-14 · DONE · Pure Move · core/storage · 迁入 WebDAV 归档及其专用 HTTP 客户端，保留包名。 验证 G。
+
+I-15 · DONE · Refactor · engine/ink · 抽离画布视口、动画和翻页手势。 验证 G。
+
+I-16 · DONE · Refactor · engine/ink · 分离卡片命令、四角变换、套索手势及画布捕获。 验证 G。
+
+I-17 · DONE · Refactor · engine/ink · 分离画布绘制与激光笔轨迹，不更改笔刷算法。 验证 G。
+
+I-18 · DONE · Refactor · app/network、core/model、feature/ai、core/network、测试及 Detekt · 拆分 Orca 配对、通道和指令，配置由应用注入。 验证 G。
+
+I-19 · DONE · Pure Move · core/network · 迁入 Orca、附件、握手及 7 项协议测试。 验证 G。
+
+I-20 · DONE · Refactor · engine/ink、app/androidTest · 设备测试改用画布只读接口，保留原判定。 验证 G。
+
+I-21 · DONE · Refactor · scripts、verify-apk.ps1、docs/architecture · 固定控制器、库归属和 1200 行上限，检查 APK 三个必需原生库。 验证 G。

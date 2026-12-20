@@ -267,3 +267,63 @@ Card ID | I-011
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (164+2, 16 KB)
 Risks & Notes | 协作专项、npm test、Chrome 本地中继滚轮暂停与恢复、设备测试包编译、Release 16 KB 通过。未真机联测。
 Next Card ID | 无待执行集成卡
+
+Date & Commit | 2026-12-20 · ba6afda
+Card ID | I-12
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | feature/ocr 与 llama-ocr · 归位 Paddle VL 原生库并同步编译输出。未做真机验收。
+Next Card ID | I-13
+
+Date & Commit | 2026-12-20 · 436bb53
+Card ID | I-13
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | app/storage、app/network、core/storage · 注入 WebDAV 凭据与共享客户端，保留原配置键。未做真机验收。
+Next Card ID | I-14
+
+Date & Commit | 2026-12-20 · 2b17ffa
+Card ID | I-14
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | core/storage · 迁入 WebDAV 归档及其专用 HTTP 客户端，保留包名。未做真机验收。
+Next Card ID | I-15
+
+Date & Commit | 2026-12-20 · f3129b7
+Card ID | I-15
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | engine/ink · 抽离画布视口、动画和翻页手势。未做真机验收。
+Next Card ID | I-16
+
+Date & Commit | 2026-12-20 · 1b9c960
+Card ID | I-16
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | engine/ink · 分离卡片命令、四角变换、套索手势及画布捕获。未做真机验收。
+Next Card ID | I-17
+
+Date & Commit | 2026-12-20 · eb356fb
+Card ID | I-17
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | engine/ink · 分离画布绘制与激光笔轨迹，不更改笔刷算法。未做真机验收。
+Next Card ID | I-18
+
+Date & Commit | 2026-12-20 · f8c5b08
+Card ID | I-18
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | app/network、core/model、feature/ai、core/network、测试及 Detekt · 拆分 Orca 配对、通道和指令，配置由应用注入。未做真机验收。
+Next Card ID | I-19
+
+Date & Commit | 2026-12-20 · 4247c8f
+Card ID | I-19
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0
+Risks & Notes | core/network · 迁入 Orca、附件、握手及 7 项协议测试。未做真机验收。
+Next Card ID | I-20
+
+Date & Commit | 2026-12-20 · 2ebeeaa
+Card ID | I-20
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 / assembleRelease / assembleDebugAndroidTest / signed APK 16 KB
+Risks & Notes | engine/ink、app/androidTest · 设备测试改用画布只读接口，保留原判定。未做真机验收。
+Next Card ID | I-21
+
+Date & Commit | 2026-12-20 · ci: guard module ownership, canvas size and packaged JNI libraries
+Card ID | I-21
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 / assembleRelease / assembleDebugAndroidTest / signed APK 16 KB
+Risks & Notes | scripts、verify-apk.ps1、docs/architecture · 固定控制器、库归属和 1200 行上限，检查 APK 三个必需原生库。未做真机验收。
+Next Card ID | SM-X620 独立签名测试包回归（ADB 离线，待验证）

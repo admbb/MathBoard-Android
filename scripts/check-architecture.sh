@@ -52,7 +52,10 @@ for missing in sorted(set(allowed) - declared):
     errors.append(f"Required module removed: {missing}")
 main_sources = [root.joinpath(*name.split(":")[1:], "src/main/java") for name in declared]
 for module, files in {
-    "core/storage": ("PagedStore",), "engine/ink": ("MathBoardCanvasView", "InkMeshStore"),
+    "core/storage": ("PagedStore", "WebDavBackupManager", "WebDavClient"),
+    "core/network": ("OrcaLanRpcClient", "OrcaPairing", "OrcaTransport"),
+    "engine/ink": ("MathBoardCanvasView", "InkMeshStore", "CanvasViewportController",
+                   "CardInteractionController", "CanvasCapture", "CanvasInkPainter"),
     "feature/notebook": ("NotebookSheets",), "feature/calculator": ("CalculatorSheet",),
     "feature/collab": ("CollabHostService",), "feature/ocr": ("OfflineOcrRouter",),
     "feature/ai": ("GeminiAssistantSheet",),
@@ -62,6 +65,13 @@ for module, files in {
         paths = [file for src in main_sources for file in src.rglob(f"{stem}.kt")]
         if len(paths) != 1 or not paths[0].is_relative_to(root/module):
             errors.append(f"Expected one {stem}.kt under {module}: {paths}")
+        if stem == "MathBoardCanvasView" and len(paths) == 1 and len(read(paths[0]).splitlines()) > 1200:
+            errors.append("MathBoardCanvasView exceeds 1200 lines; extract a focused controller")
+for library, owner in (("libmathboard_vl.so", "feature/ocr"), ("libmathboard_core.so", "core/math")):
+    relative = Path("src/main/jniLibs/arm64-v8a") / library
+    copies = [src.parent.parent.parent / relative for src in main_sources]
+    if [path for path in copies if path.is_file()] != [root / owner / relative]:
+        errors.append(f"Expected exactly one {library} in {owner}")
 for name in declared:
     module = root.joinpath(*name.split(":")[1:])
     build = module/"build.gradle.kts"
