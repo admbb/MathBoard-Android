@@ -69,3 +69,9 @@ Card ID | P1-05
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (124+2, 16 KB)
 Risks & Notes | JNI 文件与二进制 R100，两个 Rust 构建入口仅更新复制路径。
 Next Card ID | P1-06
+
+Date & Commit | 2026-12-20 · refactor(p1-06): move shared HTTP pool into :core:network
+Card ID | P1-06
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (124+2, 16 KB)
+Risks & Notes | 共享客户端 R100，镜像策略与分词同文件，分离逻辑归 P1-07。
+Next Card ID | P1-07
