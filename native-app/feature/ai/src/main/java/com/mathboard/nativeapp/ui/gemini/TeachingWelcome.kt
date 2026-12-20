@@ -31,7 +31,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.mathboard.nativeapp.model.CustomQuickPrompt
 import com.mathboard.nativeapp.model.LessonCard
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import com.mathboard.nativeapp.model.TeachingStage
 import com.mathboard.nativeapp.network.TutorClient
 import kotlinx.coroutines.delay
@@ -159,6 +162,41 @@ internal fun TeachingWelcome(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun QuickPromptStrip(
+    templates: List<CustomQuickPrompt>,
+    enabled: Boolean,
+    onOpenPrompts: () -> Unit,
+    onSend: (CustomQuickPrompt) -> Unit
+) {
+    LazyRow(
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item {
+            TextButton(onClick = onOpenPrompts) {
+                Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (templates.isEmpty()) "提示词与快捷模板" else "管理模板")
+            }
+        }
+        items(templates, key = { it.id }) { item ->
+            SuggestionChip(
+                enabled = enabled,
+                onClick = { onSend(item) },
+                shape = CircleShape,
+                label = {
+                    Text(item.title, Modifier.widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                icon = if (item.captureCanvas) {
+                    { Icon(Icons.Rounded.CropFree, "附带画布截图", Modifier.size(16.dp)) }
+                } else null
+            )
         }
     }
 }

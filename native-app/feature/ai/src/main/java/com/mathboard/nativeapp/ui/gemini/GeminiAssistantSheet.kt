@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -124,7 +125,7 @@ fun historyFor(messages: List<GeminiChatMessage>, provider: String) =
     }.takeLast(3).flatMap { listOf("user" to it[0].text, "assistant" to it[1].text) }
 
 // Owned by the window host so a mode change doesn't dispose a running request.
-class AssistantConversation(val scope: CoroutineScope) {
+class AssistantConversation(val scope: CoroutineScope, val onOpenPrompts: () -> Unit = {}) {
     val messages = mutableStateListOf<GeminiChatMessage>()
     val pending = mutableStateListOf<ChatAttachment>()
     val scroll = LazyListState()
@@ -164,6 +165,7 @@ internal fun GeminiAssistantScreen(
     GeminiComposeTheme(darkTheme = darkTheme) {
         val context = LocalContext.current
         val prefs = remember(context) { com.mathboard.nativeapp.storage.SettingsRepository(context) }
+        val templates by prefs.quickPrompts.collectAsState(initial = emptyList())
         var stage by remember(prefs) { mutableStateOf(TeachingStage.restore(prefs.stage)) }
         val scope = chat.scope
         val listState = chat.scroll
@@ -485,6 +487,9 @@ internal fun GeminiAssistantScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        QuickPromptStrip(templates, !isStreaming, chat.onOpenPrompts) {
+                            sendPrompt(it.prompt, captureCanvas = it.captureCanvas)
+                        }
                         Surface(
                             shape = RoundedCornerShape(28.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,

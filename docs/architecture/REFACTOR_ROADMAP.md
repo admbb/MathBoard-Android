@@ -108,3 +108,7 @@ I-19 · DONE · Pure Move · core/network · 迁入 Orca、附件、握手及 7 
 I-20 · DONE · Refactor · engine/ink、app/androidTest · 设备测试改用画布只读接口，保留原判定。 验证 G。
 
 I-21 · DONE · Refactor · scripts、verify-apk.ps1、docs/architecture · 固定控制器、库归属和 1200 行上限，检查 APK 三个必需原生库。 验证 G。
+
+I-22 · DONE · Refactor · core/model、core/storage、core/network、app/network 和启动装配、PromptCustomizationTest。支持分学段覆写、全局补充、OCR 默认回退及模板存储。验证 G 与 app 四组专项测试，不更改文档或协议。
+
+I-23 · DONE · Refactor · feature/ai 助教输入区及 app/ui/gemini 设置面板。共享提示词表单与快捷发送，独立窗口和设置侧栏各自持有单一滚动容器。验证 G 与 app 四组专项测试。

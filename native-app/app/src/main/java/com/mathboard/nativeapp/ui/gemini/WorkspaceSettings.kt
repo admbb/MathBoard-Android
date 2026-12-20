@@ -158,6 +158,11 @@ internal fun SettingsSheet(
         HorizontalDivider()
 
         GeminiSectionTitle("在线 AI 与局域网 Orca")
+        var showPrompts by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { showPrompts = !showPrompts }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showPrompts) "收起 AI 提示词与快捷模板" else "AI 提示词与快捷模板")
+        }
+        if (showPrompts) PromptSettings()
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (OnlineOcrClient.onlineProviders + ("orca_lan" to "Orca 直连")).forEach { (key, name) ->
                 FilterChip(selected = provider == key, onClick = { provider = key }, label = { Text(name) })

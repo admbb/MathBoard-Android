@@ -540,7 +540,9 @@ private fun GeminiWindowHost(
     val context = LocalContext.current
     val density = LocalDensity.current
     val chatScope = rememberCoroutineScope()
-    val chat = remember { AssistantConversation(chatScope) }
+    var editingPrompts by remember { mutableStateOf(false) }
+    val chat = remember { AssistantConversation(chatScope) { editingPrompts = true } }
+    if (editingPrompts) PromptSettingsDialog { editingPrompts = false }
     LaunchedEffect(ocr.assistantDraft) {
         ocr.assistantDraft?.let { draft ->
             chat.input.value = listOf(chat.input.value, draft).filter { it.isNotBlank() }.joinToString("\n")

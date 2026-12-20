@@ -327,3 +327,15 @@ Card ID | I-21
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 / assembleRelease / assembleDebugAndroidTest / signed APK 16 KB
 Risks & Notes | scripts、verify-apk.ps1、docs/architecture · 固定控制器、库归属和 1200 行上限，检查 APK 三个必需原生库。未做真机验收。
 Next Card ID | SM-X620 独立签名测试包回归（ADB 离线，待验证）
+
+Date & Commit | 2026-12-20 · 1b18534
+Card ID | I-22
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 / :app:testDebugUnitTest 四组专项 0
+Risks & Notes | 过滤器仅适用于 app 测试，根任务未限定模块时 engine:ink 无匹配用例。未连接真实模型。
+Next Card ID | I-23
+
+Date & Commit | 2026-12-20 · feat(ai): manage custom prompts and send templates from the assistant
+Card ID | I-23
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 / :app:testDebugUnitTest 四组 13 项通过 / assembleDebug 0
+Risks & Notes | ADB 未列出平板，未实测软键盘、截图发送与真实服务。
+Next Card ID | SM-X620 独立包回归
