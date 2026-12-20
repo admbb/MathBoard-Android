@@ -43,25 +43,28 @@ internal class ExcalidrawLibStore(private val ctx:Context) {
         parse(bytes.decodeToString())
         File(root,digest(bytes)+".excalidrawlib").publish(bytes)
     }
-    private fun fetch(path:String,mirror:Boolean):ByteArray {
+    private fun fetch(path:String,mirror:Boolean,limit:Int=16777216):ByteArray {
         require(!path.contains("..") && !path.contains('?') && !path.contains('#'))
         val bases=listOf("https://raw.githubusercontent.com/excalidraw/excalidraw-libraries/main/",
             "https://cdn.jsdelivr.net/gh/excalidraw/excalidraw-libraries@main/")
         for(url in if(mirror) bases.reversed() else bases) {
             try {
                 SharedHttpClient.base.newCall(Request.Builder().url(url+path).build()).execute().use {
-                    if(it.isSuccessful) return it.peekBody(16777217).bytes().also { bytes->require(bytes.size<=16777216) }
+                    if(it.isSuccessful) return it.peekBody(limit.toLong()+1).bytes().also { bytes->require(bytes.size<=limit) }
                 }
             } catch(_:java.io.IOException) { }
         }
         error("无法连接元件库")
     }
-    fun catalog(mirror:Boolean):List<Pair<String,String>> {
-        val entries=JSONArray(fetch("libraries.json",mirror).decodeToString())
-        return List(entries.length()) { i-> entries.getJSONObject(i).let {
-            (it.getString("name")+" · "+it.optString("description")) to it.getString("source")
-        } }
+    private val directory = File(ctx.cacheDir, "official-libraries.json")
+    fun catalog(mirror: Boolean): List<OfficialLibrary> {
+        val bytes = fetch("libraries.json", mirror)
+        val items = OfficialLibrary.parse(bytes.decodeToString())
+        runCatching { directory.publish(bytes) }
+        return items
     }
+    fun cachedCatalog() = runCatching { OfficialLibrary.parse(directory.readText()) }.getOrDefault(emptyList())
+    val previews = OfficialPreviews(ctx.cacheDir) { path, mirror -> fetch("libraries/$path", mirror, 6291456) }
     fun download(source:String,mirror:Boolean) = install(fetch("libraries/$source",mirror))
     fun export()=mine.readBytes()
 }

@@ -249,3 +249,9 @@ Card ID | I-08
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (156+2, 16 KB)
 Risks & Notes | assembleDebugAndroidTest、assembleRelease、Release 16 KB 与 Debug 签名通过。未做物理设备测试，未推送。
 Next Card ID | 无待执行集成卡
+
+Date & Commit | 2026-12-20 · feat(i-09): browse official Excalidraw library previews before installation
+Card ID | I-09
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (158+2, 16 KB)
+Risks & Notes | 官方目录 232 条，实取 4 张 JPG/PNG，设备测试包和 Release 构建通过，Release 16 KB 通过。未执行真机测试。
+Next Card ID | 无待执行集成卡

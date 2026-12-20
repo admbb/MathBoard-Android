@@ -35,7 +35,6 @@ import org.json.JSONArray
     var mirror by remember { mutableStateOf(false) }
     var local by remember { mutableStateOf(emptyList<LibraryItem>()) }
     var mine by remember { mutableStateOf(emptyList<LibraryItem>()) }
-    var catalog by remember { mutableStateOf(emptyList<Pair<String,String>>()) }
     fun task(block:suspend ()->Unit) {
         if(busy) return
         busy=true;msg=""
@@ -80,8 +79,8 @@ import org.json.JSONArray
         msg="已导出"
     }}
     fun close() { open=false }
-    Dialog(onDismissRequest={close()}) {
-        Surface(shape=GeminiTokens.SheetShape,border=GeminiTokens.FrameBorder,color=MaterialTheme.colorScheme.surfaceContainerLow) {
+    Dialog(onDismissRequest={close()}, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.widthIn(max=if(tab==2) 940.dp else 560.dp).fillMaxWidth(.94f),shape=GeminiTokens.SheetShape,border=GeminiTokens.FrameBorder,color=MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().heightIn(max=630.dp).padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row {
                     GeminiSectionTitle("矢量元件库",Modifier.weight(1f))
@@ -97,17 +96,16 @@ import org.json.JSONArray
                 OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("搜索名称、分类或英文关键词")},shape=GeminiTokens.FieldShape)
                 if(busy || msg.isNotBlank()) Text(if(busy)"正在处理…" else msg)
                 if(tab==2) {
-                    GeminiSwitchRow("使用镜像加速",mirror,{mirror=it})
-                    Button(enabled=!busy,onClick={task { catalog=withContext(Dispatchers.IO){store.catalog(mirror)} }}) {Text("获取官方目录")}
-                }
-                LazyVerticalGrid(GridCells.Fixed(if(tab==2)1 else 2),Modifier.weight(1f,false),
+                    OfficialMarket(store, search, mirror, { mirror = it }, busy) { item ->
+                        task {
+                            withContext(Dispatchers.IO) { store.download(item.source, mirror) }
+                            refresh()
+                            msg = item.name + " 已安装到本地"
+                        }
+                    }
+                } else LazyVerticalGrid(GridCells.Fixed(2),Modifier.weight(1f,false),
                     horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    if(tab==2) items(catalog.filter { it.first.contains(search,true) }) { item->
-                        TextButton(enabled=!busy,onClick={task {
-                            withContext(Dispatchers.IO){store.download(item.second,mirror)}
-                            refresh();msg="已安装到本地"
-                        }}) {Text("＋ 安装  "+item.first, maxLines=3)}
-                    } else items((if(tab==0)local else mine).filter { (it.name+it.tag).contains(search,true) }) { item->
+                    items((if(tab==0)local else mine).filter { (it.name+it.tag).contains(search,true) }) { item->
                         val payload by produceState<SelectionPayload?>(null,item) {
                             value=withContext(Dispatchers.Default){runCatching { ExcalidrawCanvasConverter.convert(item.elements) }.getOrNull()}
                         }
