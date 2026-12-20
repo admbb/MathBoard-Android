@@ -134,49 +134,20 @@ class MathBoardCanvasView @JvmOverloads constructor(
         null
     }
 
-    // Viewport transform: screen = world * zoom + offset
-    private var zoom: Float = 1.0f
-    private var offsetX: Float = 0f
-    private var offsetY: Float = 0f
+    private val viewport = CanvasViewportController(this) { doc }
+    private val zoom get() = viewport.zoom
+    private val offsetX get() = viewport.offsetX
+    private val offsetY get() = viewport.offsetY
+    private val referenceInset get() = viewport.referenceInset
     var onViewportChanged: (() -> Unit)? = null
     var onUserViewportGesture: (() -> Unit)? = null
-    private var viewportAnimator: android.animation.ValueAnimator? = null
 
     fun <T> readViewport(block: (Float, Float, Float, Int, Int) -> T): T =
         block(zoom, offsetX, offsetY, width, height)
 
-    fun cancelViewportAnimation() {
-        viewportAnimator?.cancel()
-        viewportAnimator = null
-    }
-
-    fun animateViewport(scale: Float, x: Float, y: Float, animate: Boolean) {
-        cancelViewportAnimation()
-        val z0 = zoom
-        val x0 = offsetX
-        val y0 = offsetY
-        hasFittedOnce = true
-        fun render(t: Float) {
-            zoom = z0 + (scale - z0) * t
-            offsetX = x0 + (x - x0) * t
-            offsetY = y0 + (y - y0) * t
-            listener?.onZoomChanged((zoom * 100f).toInt())
-            invalidate()
-        }
-        if (!animate) return render(1f)
-        viewportAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 160L
-            interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener { render(it.animatedFraction) }
-            start()
-        }
-    }
-
-    private fun userViewportGesture() {
-        cancelViewportAnimation()
-        onUserViewportGesture?.invoke()
-    }
-    private var hasFittedOnce: Boolean = false
+    fun cancelViewportAnimation() = viewport.cancelViewportAnimation()
+    fun animateViewport(scale: Float, x: Float, y: Float, animate: Boolean) =
+        viewport.animateViewport(scale, x, y, animate)
 
     // Active stroke / lasso / drag state
     val infiniteTape get() = doc.mode != CanvasMode.A4_PAGED
@@ -198,7 +169,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var outsideDown = false
     private var strokeEndedAtEdge = false
     private val eraserCandidates = EraserCandidates()
-    private val pipeline = StrokePipeline(::screenToWorld) {
+    private val pipeline = StrokePipeline(viewport::screenToWorld) {
         predictedPoint = null
         cancelHoldSnap()
     }
@@ -275,14 +246,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
     private var predictedPoint: StrokePoint? = null
     private var isSideButtonErasing: Boolean = false
-    private var isPanning: Boolean = false
-    private var isPinching: Boolean = false
-    private var lastTouchX: Float = 0f
-    private var lastTouchY: Float = 0f
-    private var lastPinchDist: Float = 0f
-    private var lastPinchMidX: Float = 0f
-    private var lastPinchMidY: Float = 0f
-
     // Lasso selection state
     private val lassoPathPoints = mutableListOf<StrokePoint>()
     private val freeHandles = FreeLassoHandles()
@@ -337,7 +300,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     private fun resetContact() {
         endPreview()
-        stopPull()
+        viewport.stopPull()
         cancelHoldSnap()
         contactPage = null
         outsideDown = false
@@ -346,8 +309,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         preSnapStroke = null
         predictedPoint = null
         strokeEndedAtEdge = false
-        isPanning = false
-        isPinching = false
+        viewport.isPanning = false
+        viewport.isPinching = false
         isSideButtonErasing = false
         erasingNow = false
         eraserChanged = false
@@ -388,7 +351,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         redoStack.clear()
         listener?.onHistoryChanged(false, false)
         if (resetView) {
-            hasFittedOnce = false
+            viewport.hasFittedOnce = false
             fitPageToView()
         }
         invalidate()
@@ -400,32 +363,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
-    private var referenceInset = 0f
-    fun reserveReference(px:Float) {
-        if (px == referenceInset) return
-        offsetX += (px-referenceInset)/2f
-        referenceInset=px
-        onViewportChanged?.invoke()
-        invalidate()
-    }
-
-    fun fitPageToView() {
-        cancelViewportAnimation()
-        if (width <= 0 || height <= 0) return
-        val marginX = width * 0.06f
-        val marginY = height * 0.13f
-        val availW = (width - referenceInset - marginX * 2f).coerceAtLeast(200f)
-        val availH = (height - marginY * 2f).coerceAtLeast(200f)
-        zoom = min(availW / A4_WIDTH, availH / A4_HEIGHT).coerceIn(0.35f, 2.5f)
-        offsetX = (width + referenceInset - A4_WIDTH * zoom) / 2f
-        offsetY = (height - A4_HEIGHT * zoom) / 2f
-        hasFittedOnce = true
-        onViewportChanged?.invoke()
-        listener?.onZoomChanged((zoom * 100f).toInt())
-        invalidate()
-    }
-
-    fun resetZoom() { userViewportGesture(); fitPageToView() }
+    fun reserveReference(px: Float) = viewport.reserveReference(px)
+    fun fitPageToView() = viewport.fitPageToView()
+    fun resetZoom() = viewport.resetZoom()
 
     fun hasSelection(): Boolean = selectionBounds != null
     fun hasSelectedHandwriting(): Boolean = viewPage().strokes.any {
@@ -462,7 +402,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun insertRichNoteCard(markdown:String) {
         if(readOnlyReferenceMode || markdown.isBlank()) return
         val page=viewPage()
-        val center=screenToWorld(width/2f,height/2f,.5f,0f)
+        val center=viewport.screenToWorld(width/2f,height/2f,.5f,0f)
         val t=TextCard(x=0f,y=0f,text=markdown,fontSize=26f,width=680f,richMarkdown=true,bgColor=0xf5f8fafc.toInt())
         val (w,h)=RichNoteCardRenderer.measureCard(t,richPaint)
         t.x=center.x-w/2
@@ -821,7 +761,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         pushUndoSnapshot(page)
         if (update) page.geogebras[index] = card
         else {
-            val pt = screenToWorld(width/2f,height/2f,.5f,0f)
+            val pt = viewport.screenToWorld(width/2f,height/2f,.5f,0f)
             card.x = pt.x-card.width/2
             card.y = pt.y-card.height/2
             if (pageBoundary != null) {
@@ -854,7 +794,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun importSelectionPayload(payload: SelectionPayload, whole: Boolean = false) {
         if (readOnlyReferenceMode) return
-        val center = screenToWorld(width / 2f, height / 2f, .5f, 0f)
+        val center = viewport.screenToWorld(width / 2f, height / 2f, .5f, 0f)
         val added = payload.place(if (whole) A4_WIDTH/2 else center.x, if (whole) A4_HEIGHT/2 else center.y,
             if (pageBoundary != null) A4_WIDTH else null,
             if (pageBoundary != null) A4_HEIGHT else null)
@@ -906,7 +846,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun addTeachingFormula(latex: String) {
         if (readOnlyReferenceMode || latex.isBlank()) return
         val page = viewPage()
-        val center = screenToWorld((width + referenceInset) / 2f, height / 2f, .5f, 0f)
+        val center = viewport.screenToWorld((width + referenceInset) / 2f, height / 2f, .5f, 0f)
         val card = FormulaCard(x = 0f, y = 0f, latex = latex)
         val pen = Paint(Paint.ANTI_ALIAS_FLAG)
         pen.textSize = card.fontSize
@@ -1168,7 +1108,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if ((!hasFittedOnce || w != oldw) && w > 0 && h > 0) fitPageToView()
+        if ((!viewport.hasFittedOnce || w != oldw) && w > 0 && h > 0) fitPageToView()
         else if (h != oldh) onViewportChanged?.invoke()
     }
 
@@ -1214,7 +1154,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (event.pointerCount >= 2 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
                 action != MotionEvent.ACTION_CANCEL) {
                 contactPage = viewPage()
-                handleTwoFingerGesture(event)
+                viewport.handleTwoFingerGesture(event)
             }
             invalidate()
             return true
@@ -1223,8 +1163,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         // The original DOWN is already on the canvas. Dismiss chrome without consuming or replaying it.
         if (action == MotionEvent.ACTION_DOWN) {
             predicting = false
-            stopPull()
-            isPanning = false
+            viewport.stopPull()
+            viewport.isPanning = false
             listener?.onCanvasContact()
             contactPage = viewPage()
             outsideDown = false
@@ -1243,7 +1183,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             cancelHoldSnap()
             activeStroke = null
             predictedPoint = null
-            isPanning = false
+            viewport.isPanning = false
             invalidate()
             lassoPathPoints.clear()
             applyPrecision(true)
@@ -1254,15 +1194,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
             isDraggingSelection = false
             isResizingSelection = false
             erasingNow = false
-            stopPull()
-            handleTwoFingerGesture(event)
+            viewport.stopPull()
+            viewport.handleTwoFingerGesture(event)
             return true
         }
-        if (isPinching && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
-            isPinching = false
+        if (viewport.isPinching && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            viewport.isPinching = false
             return true
         }
-        if (isPinching) return true
+        if (viewport.isPinching) return true
 
         if (action == MotionEvent.ACTION_DOWN) {
             opening = null
@@ -1281,7 +1221,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
         opening?.let {
             if (action == MotionEvent.ACTION_UP) {
-                val p = screenToWorld(event.x,event.y,.5f,0f)
+                val p = viewport.screenToWorld(event.x,event.y,.5f,0f)
                 if (openRect(it, badgeRect).contains(p.x,p.y)) listener?.onGeoGebraCardTapped(it)
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) opening = null
@@ -1298,7 +1238,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 return true
             }
             InputRouter.Target.CARD -> { handleHandOrCardTouch(event); return true }
-            InputRouter.Target.PAN -> { handleSingleFingerPan(event); return true }
+            InputRouter.Target.PAN -> { viewport.handleSingleFingerPan(event); return true }
             InputRouter.Target.CONSUME -> return true
             InputRouter.Target.TOOLS -> Unit
         }
@@ -1329,7 +1269,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         }
 
         if (effectiveTool == ToolType.HAND) {
-            handleSingleFingerPan(event)
+            viewport.handleSingleFingerPan(event)
             return true
         }
 
@@ -1346,19 +1286,19 @@ class MathBoardCanvasView @JvmOverloads constructor(
         // A gesture that started on the desk never becomes ink or an insertion on re-entry.
         // A selected resize handle can project beyond the page.
         if (action == MotionEvent.ACTION_DOWN) {
-            val start = screenToWorld(event.x, event.y, 0.5f, 0f)
+            val start = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
             outsideDown = !onPaper(start.x, start.y) && effectiveTool != ToolType.ERASER &&
                 !(effectiveTool == ToolType.LASSO && isNearResizeHandle(start.x, start.y))
         }
         if (outsideDown) {
-            if (!isStylus) handleSingleFingerPan(event)
+            if (!isStylus) viewport.handleSingleFingerPan(event)
             return true
         }
 
         // 3. Text insert tool
         if (effectiveTool == ToolType.TEXT) {
             if (action == MotionEvent.ACTION_UP) {
-                val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
                 if (onPaper(wp.x, wp.y)) listener?.onRequestTextInsert(wp.x, wp.y)
             }
             return true
@@ -1385,7 +1325,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     invalidate()
                     return true
                 }
-                val wp = screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
+                val wp = viewport.screenToWorld(event.x, event.y, event.getPressure(0), event.getAxisValue(MotionEvent.AXIS_TILT, 0))
                 val alpha = when (effectiveTool) {
                     ToolType.HIGHLIGHTER -> highlighterAlpha.coerceIn(40, 180)
                     ToolType.PENCIL -> pencilGrade.alpha
@@ -1612,7 +1552,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return hit.video
     }
     private fun handleHandOrCardTouch(event: MotionEvent) {
-        val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+        val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragDownScreenX = event.x
@@ -1629,7 +1569,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 if (!onPaper(wp.x, wp.y)) {
                     clearSelection()
-                    handleSingleFingerPan(event)
+                    viewport.handleSingleFingerPan(event)
                     return
                 }
                 val b = selectionBounds
@@ -1653,7 +1593,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     return
                 }
                 clearSelection()
-                handleSingleFingerPan(event)
+                viewport.handleSingleFingerPan(event)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (isResizingSelection) {
@@ -1673,7 +1613,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     invalidate()
                     return
                 }
-                handleSingleFingerPan(event)
+                viewport.handleSingleFingerPan(event)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (isResizingSelection) {
@@ -1708,13 +1648,13 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     invalidate()
                     return
                 }
-                handleSingleFingerPan(event)
+                viewport.handleSingleFingerPan(event)
             }
         }
     }
 
     private fun handleLassoTouch(event: MotionEvent) {
-        val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+        val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (hasSelection() && isNearResizeHandle(wp.x, wp.y)) {
@@ -1753,7 +1693,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     lastDragWorldY = wp.y
                 } else {
                     for (h in 0 until event.historySize) {
-                        addLassoPoint(screenToWorld(event.getHistoricalX(h), event.getHistoricalY(h), 0.5f, 0f))
+                        addLassoPoint(viewport.screenToWorld(event.getHistoricalX(h), event.getHistoricalY(h), 0.5f, 0f))
                     }
                     addLassoPoint(wp)
                 }
@@ -1903,113 +1843,6 @@ class MathBoardCanvasView @JvmOverloads constructor(
         selectionBounds = if (minX.isFinite()) RectF(minX - 10f, minY - 10f, maxX + 10f, maxY + 10f) else null
     }
 
-    private var panOriginY = 0f
-    private var pullStartX = 0f
-    private var pullStartY = 0f
-    private var pullLimit: Float? = null
-    private var pullPercent = 0
-
-    private fun stopPull() {
-        pullLimit?.let { if (offsetY < it) { offsetY = it; onViewportChanged?.invoke() } }
-        pullLimit = null
-        if (pullPercent > 0) {
-            pullPercent = 0
-            listener?.onPagePull(0)
-            invalidate()
-        }
-    }
-
-    private fun handleSingleFingerPan(event: MotionEvent) {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                isPanning = true
-                lastTouchX = event.x
-                lastTouchY = event.y
-                if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
-                    doc.mode == CanvasMode.A4_PAGED && doc.design.pullToAdd &&
-                    panePage == null && doc.activePageIndex == doc.pages.lastIndex) {
-                    panOriginY = offsetY
-                    pullStartX = event.x
-                    pullStartY = event.y
-                    // Consume the remaining scroll distance before counting overscroll.
-                    pullLimit = min(offsetY, height * .87f - A4_HEIGHT * zoom)
-                }
-            }
-            MotionEvent.ACTION_MOVE -> if (isPanning) {
-                if (event.x == lastTouchX && event.y == lastTouchY) return
-                userViewportGesture()
-                offsetX += event.x - lastTouchX
-                val limit = pullLimit
-                if (limit == null) offsetY += event.y - lastTouchY
-                else {
-                    val dy = pullStartY - event.y
-                    val raw = panOriginY - dy
-                    val excess = (limit - raw).coerceAtLeast(0f)
-                    val dp = resources.displayMetrics.density
-                    offsetY = max(raw, limit) - min(excess * .32f, 52f * dp)
-                    val vertical = dy > kotlin.math.abs(event.x - pullStartX) * 1.25f
-                    val progress = if (vertical && excess >= 12f * dp)
-                        (excess * 100 / (96f * dp)).toInt().coerceAtMost(100) else 0
-                    if (progress != pullPercent) {
-                        pullPercent = progress
-                        listener?.onPagePull(progress)
-                    }
-                }
-                lastTouchX = event.x
-                lastTouchY = event.y
-                onViewportChanged?.invoke()
-                invalidate()
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val add = isPanning && event.actionMasked == MotionEvent.ACTION_UP &&
-                    pullLimit != null && pullPercent == 100
-                isPanning = false
-                stopPull()
-                invalidate()
-                if (add) listener?.onPullReleased()
-            }
-        }
-    }
-
-    private fun handleTwoFingerGesture(event: MotionEvent) {
-        val x0 = event.getX(0); val y0 = event.getY(0)
-        val x1 = event.getX(1); val y1 = event.getY(1)
-        val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(10f)
-        val midX = (x0 + x1) / 2f; val midY = (y0 + y1) / 2f
-
-        when (event.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                userViewportGesture()
-                isPinching = true; lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (!isPinching) {
-                    isPinching = true; lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY; return
-                }
-                val factor = (dist / lastPinchDist).coerceIn(0.85f, 1.18f)
-                val newZoom = (zoom * factor).coerceIn(0.25f, 5.0f)
-                val actualFactor = newZoom / zoom
-                offsetX = midX - (midX - offsetX) * actualFactor + (midX - lastPinchMidX)
-                offsetY = midY - (midY - offsetY) * actualFactor + (midY - lastPinchMidY)
-                userViewportGesture()
-                zoom = newZoom
-                onViewportChanged?.invoke()
-                lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY
-                listener?.onZoomChanged((zoom * 100f).toInt())
-                invalidate()
-            }
-            // Consume the remaining finger through UP, especially with text and eraser selected.
-            MotionEvent.ACTION_POINTER_UP -> isPinching = true
-            MotionEvent.ACTION_CANCEL -> isPinching = false
-        }
-    }
-
-    private fun screenToWorld(sx: Float, sy: Float, pressure: Float, tilt: Float): StrokePoint {
-        val p = if (activeTool == ToolType.PEN) 0.5f + (pressure - 0.5f) * penPressureSensitivity else pressure
-        return StrokePoint((sx - offsetX) / zoom, (sy - offsetY) / zoom, p.coerceIn(0.08f, 1f),
-            if (activeTool == ToolType.PENCIL && !pencilTiltShading) 0f else tilt)
-    }
-
     private fun recordSamples(stroke: InkStroke, event: MotionEvent) {
         if (pipeline.recordSamples(stroke, event, pageBoundary, zoom, highlighterStraight, nativeWet, stylusPen)) {
             strokeEndedAtEdge = true
@@ -2021,7 +1854,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 hoverVisible = false
-                val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
                 laserDown = true
                 if (laserMode == LaserMode.DOT) laserTrail.clear()
                 laserTrail.addLast(LaserSample(wp.x, wp.y, now, breakBefore = true))
@@ -2030,10 +1863,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (laserMode == LaserMode.DOT) laserTrail.clear()
                 else for (h in 0 until event.historySize) {
-                    val hp = screenToWorld(event.getHistoricalX(0, h), event.getHistoricalY(0, h), 0.5f, 0f)
+                    val hp = viewport.screenToWorld(event.getHistoricalX(0, h), event.getHistoricalY(0, h), 0.5f, 0f)
                     laserTrail.addLast(LaserSample(hp.x, hp.y, now, breakBefore = false))
                 }
-                val wp = screenToWorld(event.x, event.y, 0.5f, 0f)
+                val wp = viewport.screenToWorld(event.x, event.y, 0.5f, 0f)
                 laserTrail.addLast(LaserSample(wp.x, wp.y, now, breakBefore = false))
                 while (laserTrail.size > 360) laserTrail.removeFirst()
                 invalidate()
@@ -2244,7 +2077,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val staticPage = StaticPageCache()
     private val compactInk = Runnable {
         if (staticPage.needsCompaction && activeStroke == null && !erasingNow &&
-            !isPinching && !isPanning && !isDraggingSelection && !isResizingSelection) {
+            !viewport.isPinching && !viewport.isPanning && !isDraggingSelection && !isResizingSelection) {
             staticPage.dirty(viewPage().id)
             invalidate()
         }
