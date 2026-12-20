@@ -171,3 +171,9 @@ Card ID | P3-05 前置
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
 Risks & Notes | 保留识别结果操作和视图，移除两项复杂度豁免。
 Next Card ID | P3-05
+
+Date & Commit | 2026-12-20 · test(p3-05): colocate Pix2Text decoder regression with OCR tests
+Card ID | P3-05 前置
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
+Risks & Notes | 解码测试原样移动。仅统计当前 Gradle 模块，忽略上次尝试的 OCR 模块旧报告。
+Next Card ID | P3-05

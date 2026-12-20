@@ -58,3 +58,5 @@ P3-02 前置 · DONE · Refactor · U 计算器状态与绘图回调、窗口模
 P3-03 前置 · DONE · Refactor · S/collab、S/WorkspaceBootstrap.kt、U 中协作装配、公开跨模块回归测试入口。仅拆接口与跨模块装配，验证 G。
 
 P3-05 前置 · DONE · Refactor · U 结果页、设置、导航与 S/network/OfflineOcrRouter.kt，清除已拆函数的旧豁免。仅拆接口与跨模块装配，验证 G。
+
+P3-05 前置 · DONE · Refactor · T/MathEngineAndPalmTest.kt 和 T/network/OfflineOcrTest.kt 原样归拢解码用例。仅拆接口与跨模块装配，验证 G。
