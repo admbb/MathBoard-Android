@@ -49,7 +49,7 @@ object LatexNormalizer {
 
     fun splitTopLevelLines(src: String) = split(src, "\\\\")
     internal fun columns(src: String) = split(src, "&")
-    private val events = Regex("""\\(?:begin|end)\{[a-zA-Z*]+}|\\.|[{}&]""")
+    private val events = Regex("""\\(?:begin|end)\{[a-zA-Z*]+\}|\\.|[{}&]""")
 
     private fun split(src: String, separator: String): List<String> {
         val parts = mutableListOf<String>()

@@ -22,6 +22,7 @@ class MathSmokeRunner : Instrumentation() {
     private var relay:String?=null
     private var join:String=""
     override fun onCreate(arguments: Bundle?) {
+        formulaOnly = arguments?.getString("formula") == "true"
         relay=arguments?.getString("relay")
         join=arguments?.getString("join").orEmpty()
         handles = arguments?.getString("handles").orEmpty()
@@ -621,7 +622,36 @@ class MathSmokeRunner : Instrumentation() {
     private var inkOnly = false
     private var handles = ""
 
+    private var formulaOnly = false
+
+    // Android uses ICU regex syntax, which differs from the host JVM for literal braces.
+    private fun checkFormulaRendering() {
+        val renderer = com.mathboard.nativeapp.math.NativeMathRenderer
+        renderer.initFonts(targetContext)
+        val bitmap = Bitmap.createBitmap(960, 480, Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        try {
+            for (tex in listOf("x^2", """\left（ \dfrac{1}{2} \right ）""",
+                """\begin{cases}x & x>0 \\ -x & x\leq 0\end{cases}""",
+                """\begin{pmatrix}1&2\\3&4\end{pmatrix}""")) {
+                bitmap.eraseColor(0)
+                val (w, h) = renderer.measureFormula(tex, 36f, paint)
+                check(w in 1f..940f && h in 1f..460f)
+                renderer.drawFormula(Canvas(bitmap), tex, 10f, 10f, 36f, paint)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                check(pixels.any { it != 0 }) { "Blank formula: $tex" }
+            }
+        } finally { bitmap.recycle() }
+    }
+
     override fun onStart() {
+        if (formulaOnly) {
+            val result = runCatching { checkFormulaRendering(); "4 Android formula renders OK" }
+            finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
+                Bundle().apply { putString("stream", result.getOrElse { it.stackTraceToString() }) })
+            return
+        }
         relay?.let { url ->
             val result=runCatching { roomCheck(url,join) }
             finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
@@ -651,6 +681,7 @@ class MathSmokeRunner : Instrumentation() {
             ai.onnxruntime.OnnxTensor.createTensor(ort,java.nio.FloatBuffer.wrap(floatArrayOf(3f)),longArrayOf(1L)).use {
                 check(it.floatBuffer.get(0) == 3f)
             }
+            checkFormulaRendering()
             checkLegacyCopy()
             check(RustMathCore.isNativeLoaded)
             val card = GraphCard(x = 0f, y = 0f, width = 760f, height = 460f,

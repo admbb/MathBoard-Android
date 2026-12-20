@@ -15,8 +15,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 861
-        versionName = "7.22.7-smx620"
+        versionCode = 862
+        versionName = "7.22.8-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -28,6 +28,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             applicationIdSuffix = when {
+                providers.gradleProperty("startupProbe").isPresent -> ".debug.startupprobe"
                 providers.gradleProperty("roomPeer").isPresent -> ".debug.roompeer"
                 providers.gradleProperty("inkTest").isPresent -> ".debug.inktest"
                 providers.gradleProperty("isolatedMigration").isPresent -> ".debug.migration"
