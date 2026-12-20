@@ -40,7 +40,7 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | P2-03 | DONE | Refactor | 落实三页 RenderNode、文档级 InkMeshStore、常数签名和后台预建 | 修改笔迹格式 | engine/ink、S/CompareWorkspace.kt、S/MainActivity.kt、T | G |
 | P2-04 | DONE | Refactor | 拆解 GeminiWorkspaceChrome 和 MainActivity，Activity 约 150 行，事件交由协调器 | 重绘 UI | S/*.kt、U、T | G |
 | P3-01 | DONE | Pure Move | 抽离 :feature:notebook 的书架、分页、对照 | 改存储 | S/Notebook*.kt、S/CompareWorkspace.kt、U、feature/notebook | G |
-| P3-02 | TODO | Pure Move | 抽离 :feature:calculator 面板及宿主 | 改算术 | U/Calc*.kt、U/RustCalcSheet.kt、feature/calculator | G |
+| P3-02 | DONE | Pure Move | 抽离 :feature:calculator 面板及宿主 | 改算术 | U/Calc*.kt、U/RustCalcSheet.kt、U/GraphViewport.kt、U/WindowLayoutStore.kt → core/storage、U/AgslGeminiShaders.kt → core/ui-kit、feature/calculator | G |
 | P3-03 | TODO | Pure Move | 抽离 :feature:collab 服务与房间面板 | 改协议 | S/collab、U/CollabRoomSheet.kt、U/WorkspaceLanSyncSheet.kt、feature/collab | G |
 | P3-04 | TODO | Refactor | 回归本机房主 6 小时 PARTIAL_WAKE_LOCK、通知时序和省电提示 | 新增权限 | feature/collab、T | G |
 | P3-05 | TODO | Pure Move | 抽离 :feature:ocr、识别路由与结果面板 | 改模型目录 | S/ink、S/network、S/RecognitionActions.kt、U/WorkspaceOcrResultSheet.kt、feature/ocr | G |
