@@ -27,3 +27,9 @@ Card ID | P0-03
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (119+2, 16 KB) / working tree detekt 0
 Risks & Notes | 初始基线 228 条，含 854 的 186 条及工作区 855 的 42 条额外存量。
 Next Card ID | P0-04
+
+Date & Commit | 2026-12-20 · test(p0-04): cover workspace identities and erased ink disk-to-peer recovery
+Card ID | P0-04
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
+Risks & Notes | -PinkTest assembleDebug assembleDebugAndroidTest 0，aapt 确认独立 .debug.inktest 包。
+Next Card ID | P1-01
