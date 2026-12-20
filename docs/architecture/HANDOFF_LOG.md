@@ -189,3 +189,9 @@ Card ID | P3-06 前置
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
 Risks & Notes | 引入 TutorClient 和 MediaWindowState。应用负责客户端与 UI 绑定，保留旧宿主类型别名。
 Next Card ID | P3-06
+
+Date & Commit | 2026-12-20 · refactor(p3-06): move assistant and media panels to separate features
+Card ID | P3-06
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
+Risks & Notes | 12 个文件 R100。应用仍持有网络凭证与具体客户端，媒体模块持有播放器及 GeoGebra 控制器。
+Next Card ID | P3-07

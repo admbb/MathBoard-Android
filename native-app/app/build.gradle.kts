@@ -76,6 +76,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":feature:media-window"))
+    implementation(project(":feature:ai"))
     implementation(project(":feature:ocr"))
     implementation(project(":feature:collab"))
     implementation(project(":feature:calculator"))
