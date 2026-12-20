@@ -117,3 +117,9 @@ Card ID | P2-03
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | 复用 855 缓存算法，加入文档隔离和窗口释放测试。未测硬件帧率。
 Next Card ID | P2-04
+
+Date & Commit | 2026-12-20 · refactor(p2-04): delegate workspace events, launchers and bootstrap outside Activity
+Card ID | P2-04
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | Activity 792→176 行，保留公开零参构造。工作区接口和滚动策略独立。
+Next Card ID | P3-01

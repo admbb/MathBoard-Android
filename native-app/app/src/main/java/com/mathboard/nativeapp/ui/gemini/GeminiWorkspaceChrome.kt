@@ -1,7 +1,5 @@
 package com.mathboard.nativeapp.ui.gemini
 
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,78 +34,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.BorderColor
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.ChangeHistory
-import androidx.compose.material.icons.rounded.Circle
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Create
-import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.Functions
-import androidx.compose.material.icons.rounded.Gesture
-import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.NearMe
-import androidx.compose.material.icons.rounded.PanTool
-import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ShowChart
-import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,18 +71,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import com.mathboard.nativeapp.model.isHandwriting
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -139,133 +82,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import androidx.compose.ui.viewinterop.AndroidView
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
-import com.mathboard.nativeapp.math.LiveLatexPreviewView
-import com.mathboard.nativeapp.model.GraphCard
 import com.mathboard.nativeapp.geo.GeoGebraSidebarController
-import com.mathboard.nativeapp.math.NativeMathRenderer
-import com.mathboard.nativeapp.model.CanvasMode
-import com.mathboard.nativeapp.model.LassoMode
-import com.mathboard.nativeapp.model.EraserMode
-import com.mathboard.nativeapp.model.LaserMode
-import com.mathboard.nativeapp.model.NotebookDoc
-import com.mathboard.nativeapp.model.PaperStyle
-import com.mathboard.nativeapp.model.PaperTheme
-import com.mathboard.nativeapp.model.PenNibStyle
-import com.mathboard.nativeapp.model.PencilGrade
-import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.network.LanSyncClient
 import com.mathboard.nativeapp.network.OfflineOcrRouter
 import com.mathboard.nativeapp.network.OnlineOcrClient
 import com.mathboard.nativeapp.network.OrcaAiClient
 import com.mathboard.nativeapp.network.OrcaLanRpcClient
-import com.mathboard.nativeapp.ui.TeachingPalette
 import kotlinx.coroutines.launch
-
-/**
- * 100% Unified Android Gemini Jetpack Compose + Material 3 Chrome & All-App Sheets.
- * Floats transparently above the 90Hz pure Kotlin + Rust MathBoardCanvasView.
- */
-interface GeminiWorkspaceActions {
-    suspend fun bookSummaries():List<com.mathboard.nativeapp.storage.BookSummary>
-    fun selectBook(id:String,paneIndex:Int?=null)
-    fun toggleCompare()
-    fun swapPanes()
-    fun copyAcross(whole: Boolean)
-    fun changePane(i:Int, delta:Int, book:NotebookDoc?, lock:Boolean)
-    fun onSelectTool(tool: ToolType)
-    fun onSelectColor(color: Int)
-    fun onLassoMode(mode: LassoMode)
-    fun onChangeWidth(width: Float)
-    fun onChangePenNibStyle(style: PenNibStyle)
-    fun onChangePenPressure(sensitivity: Float)
-    fun onChangePencilGrade(grade: PencilGrade)
-    fun onTogglePencilTilt(enabled: Boolean)
-    fun onChangeHighlighterWidth(width: Float)
-    fun onChangeHighlighterAlpha(alpha: Int)
-    fun onChangeEraserMode(mode: EraserMode)
-    fun onChangeEraserRadius(radius: Float)
-    fun onToggleEraserHighlighterOnly(enabled: Boolean)
-    fun onClearPageHandwriting()
-    fun onChangeLaserRadius(radius: Float)
-    fun onStraightHighlighter(enabled: Boolean)
-    fun onShapeStyle(dashed: Boolean, filled: Boolean, doubleArrow: Boolean)
-    fun onChangeLaserMode(mode: LaserMode)
-    fun onChangeLaserColor(color: Int)
-    fun onChangeLaserDuration(durationMs: Int)
-    fun onToggleAutoStraighten(enabled: Boolean)
-    fun onToggleStylusOnly(enabled: Boolean)
-    fun onSelectCanvasMode(mode: CanvasMode)
-    fun onSelectPaperStyle(style: PaperStyle)
-    fun onSelectPaperTheme(theme: PaperTheme)
-    fun onUndo()
-    fun onRedo()
-    fun onResetZoom()
-    fun onToggleBookmark()
-    fun onNavigatePage(delta: Int)
-    fun onJumpToPage(idx: Int)
-    fun onAddPage()
-    fun onApplyTemplate()
-    fun onDesignChange(design: com.mathboard.nativeapp.model.NotebookDesign)
-    fun onImportArtwork(cover: Boolean)
-    fun onDeletePage(idx: Int)
-    fun onToggleGeoGebra()
-    fun onOpenDynamicGeo()
-    fun onToggleFocusMode()
-    fun onToggleHideStatusBar(hide: Boolean)
-    fun onRunOcr()
-    fun onToggleUseLocalFormulaOcr(useLocal: Boolean)
-    fun onDownloadLocalFormulaModel()
-    fun onCancelLocalFormulaModel()
-    fun onDeleteLocalFormulaModel()
-    fun onDownloadHandwritingModel()
-    fun onDeleteHandwritingModel()
-    fun onConvertHandwritingToText()
-    fun onReplaceStrokesWithFormula(latex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
-    fun onReplaceStrokesWithText(text: String)
-    fun onInsertTextNearStrokes(text: String)
-    fun onScaleSelection(factor: Float)
-    fun onDuplicateSelection()
-    fun onDeleteSelection()
-    fun onEditSelectedCard()
-    fun onPlaySelectedVideo()
-    fun onReplaceSelectedVideoCover()
-    fun onSendSelectionToGeoGebra()
-    fun onInsertFormulaBlocks(rawLatex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
-    fun onUpdateFormulaCard(id: String, newLatex: String, bgColor: Int = android.graphics.Color.TRANSPARENT)
-    fun onSendLatexToGeoGebra(latex: String)
-    fun onSaveGraph(card: GraphCard)
-    fun onEditGraph()
-    fun onInsertTextAt(worldX: Float, worldY: Float, text: String)
-    fun onInsertTextCenter(text: String)
-    fun onUpdateTextCard(id: String, newText: String)
-    fun onImportGgbCard()
-    fun onPickGalleryImage()
-    fun onPickLocalVideo()
-    fun onSmartClipboardPaste()
-    fun onInsertVideoUrl(url: String, timestamp: String)
-    fun onInsertVideoSnapshot(bmp: Bitmap)
-    fun onOpenExternalUrl(url: String)
-    fun onImportPdf()
-    fun onExportPdf()
-    fun onExportPng()
-    fun onExportMathNote()
-    fun onImportMathNote()
-    fun onCurrentNotebook(): NotebookDoc
-    fun onSelectNotebook(doc: NotebookDoc)
-    fun onCreateNotebook(count: Int)
-    suspend fun onDuplicateNotebook(docId: String)
-    fun onDeleteNotebook(docId: String)
-    fun onRenameNotebook(title: String, subject: String)
-    fun onAddQuickColor(color: Int)
-    fun onRemoveQuickColor(color: Int)
-    fun onCaptureCanvasSnapshot(): Bitmap?
-    fun onCaptureSelectionSnapshot(): Bitmap?
-    fun onRequestMicPermission()
-    suspend fun onSyncPush(url: String): String
-    suspend fun onSyncPull(url: String): String
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -971,38 +795,3 @@ private fun GeminiWindowHost(
         }
     }
 }
-
-@Composable
-internal fun GeminiActionCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Icon(icon, contentDescription = title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.height(8.dp))
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-    }
-}
-
-internal val WorkspaceSheet.scrollOwner: ScrollOwner
-    get() = when (this) {
-        WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC,
-        WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT -> ScrollOwner.SHELL
-        WorkspaceSheet.INSERT_HUB, WorkspaceSheet.BRUSH_PAPER, WorkspaceSheet.NOTEBOOK,
-        WorkspaceSheet.FORMULA_EDITOR, WorkspaceSheet.RUST_CALC, WorkspaceSheet.CALCULATOR,
-        WorkspaceSheet.BOOKSHELF, WorkspaceSheet.PAGE_NAV, WorkspaceSheet.MORE_HUB,
-        WorkspaceSheet.SETTINGS, WorkspaceSheet.OCR_RESULT -> ScrollOwner.CONTENT
-    }
