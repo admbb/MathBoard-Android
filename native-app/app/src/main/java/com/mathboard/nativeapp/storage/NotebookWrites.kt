@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** Schedule on the UI thread. The worker never traverses the live canvas. */
-internal class NotebookWrites(
+class NotebookWrites(
     private val save: (NotebookDoc)->Unit,
     private val remove: (String)->Unit,
     private val list: ()->List<BookSummary>,

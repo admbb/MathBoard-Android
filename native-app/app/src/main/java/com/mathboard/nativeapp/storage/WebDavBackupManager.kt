@@ -22,7 +22,7 @@ internal data class DavSettings(val url:String="", val user:String="",val passwo
     fun client() = WebDavClient(url,user,password)
 }
 
-internal class WebDavBackupManager(private val app:Context,private val repo:NotebookRepository) {
+internal class WebDavBackupManager(private val app:Context,private val repo:NotebookRepository) : NotebookChangeSink {
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private companion object { val lock = Mutex() }
     private val pending = mutableMapOf<String,Job>()
@@ -34,7 +34,7 @@ internal class WebDavBackupManager(private val app:Context,private val repo:Note
         prefs.edit().putString("url",s.url).putString("user",s.user).putString("password",s.password)
             .putBoolean("auto",s.auto).putBoolean("wifi",s.wifi).apply()
     }
-    @Synchronized fun changed(id:String) {
+    @Synchronized override fun changed(id:String) {
         pending.remove(id)?.cancel()
         pending[id] = scope.launch {
             delay(30_000)

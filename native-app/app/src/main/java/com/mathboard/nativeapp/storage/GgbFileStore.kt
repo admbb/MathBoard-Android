@@ -12,7 +12,7 @@ import java.util.Base64
 import java.util.zip.ZipInputStream
 
 /** Content-addressed immutable GeoGebra documents. */
-internal class GgbFileStore(private val directory: File) {
+class GgbFileStore(private val directory: File) {
     companion object {
         const val MAX_BYTES = 32 * 1024 * 1024
         private const val MAX_UNPACKED = 128L * 1024 * 1024
@@ -82,7 +82,7 @@ internal class GgbFileStore(private val directory: File) {
         }
     }
 
-    internal fun thumbnailBytes(bytes: ByteArray): ByteArray? {
+    fun thumbnailBytes(bytes: ByteArray): ByteArray? {
         require(bytes.size in 1..MAX_BYTES) { "GGB 文件大小超出限制" }
         validateZip(bytes)
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->

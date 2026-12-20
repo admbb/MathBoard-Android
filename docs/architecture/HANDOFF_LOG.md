@@ -33,3 +33,9 @@ Card ID | P0-04
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
 Risks & Notes | -PinkTest assembleDebug assembleDebugAndroidTest 0，aapt 确认独立 .debug.inktest 包。
 Next Card ID | P1-01
+
+Date & Commit | 2026-12-20 · refactor(p1-01): isolate page codec, PDF painter and backup notifications
+Card ID | P1-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
+Risks & Notes | 装配与 WebDAV、素材下载留在 app。模型、存储和数学的跨模块入口已开放。
+Next Card ID | P1-02

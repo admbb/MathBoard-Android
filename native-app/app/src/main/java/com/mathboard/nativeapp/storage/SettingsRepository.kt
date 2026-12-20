@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 
 /** Keep the existing keys and persisted SAF grants across upgrades. */
-internal class SettingsRepository(context: Context) {
+class SettingsRepository(context: Context) {
     private val bank = PreferenceStores.ordinary(context)
     val state get() = bank.state
     val sync = bank.section("mathboard_lan_sync")

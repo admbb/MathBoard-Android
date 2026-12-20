@@ -11,7 +11,7 @@ import androidx.datastore.preferences.core.Preferences
 import java.io.File
 
 /** The UI sees edits immediately. The single writer persists the latest complete snapshot. */
-internal class PreferenceBank(
+class PreferenceBank(
     private val disk: DataStore<Preferences>?,
     initial: Preferences,
     scope: CoroutineScope,
@@ -56,7 +56,7 @@ internal class PreferenceBank(
     }
 }
 
-internal fun merged(current: Preferences, prefix: String, delta: Map<String, Any?>, onlyMissing: Boolean = false): Preferences {
+fun merged(current: Preferences, prefix: String, delta: Map<String, Any?>, onlyMissing: Boolean = false): Preferences {
     val next = current.toMutablePreferences()
     for ((key,value) in delta) {
         val name = prefix + key
@@ -75,7 +75,7 @@ internal fun merged(current: Preferences, prefix: String, delta: Map<String, Any
     return next.toPreferences()
 }
 
-internal object PreferenceStores {
+object PreferenceStores {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val banks = java.util.concurrent.ConcurrentHashMap<String, Lazy<Result<PreferenceBank>>>()
     private val names = listOf("mathboard_prefs", "canvas_tools", "references", "assistant_teaching",

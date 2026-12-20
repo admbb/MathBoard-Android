@@ -6,15 +6,15 @@ import com.mathboard.nativeapp.rust.RustMathCore.calculate
 import java.math.BigDecimal
 import java.math.MathContext
 
-internal enum class GraphAction(val label: String) {
+enum class GraphAction(val label: String) {
     VALUE("求值"), EXPAND("展开"), DERIVATIVE("求导"), SECOND("二阶导"), TANGENT("切线"),
     PRIMITIVE("原函数"), INTEGRAL("定积分"), ROOTS("零点"), CROSS("交点"), EXTREMA("极值")
 }
 
-internal data class GraphResult(val text: String, val latex: String? = null, val curve: String? = null,
+data class GraphResult(val text: String, val latex: String? = null, val curve: String? = null,
     val markers: List<Pair<Double, Double>> = emptyList())
 
-internal object GraphCalculation {
+object GraphCalculation {
     private val name = Regex("""(?i)(y|[a-z]\s*[(（]\s*x\s*[)）])""")
 
     fun expressions(input: String): List<String> {

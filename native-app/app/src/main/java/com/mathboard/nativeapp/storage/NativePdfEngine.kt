@@ -8,19 +8,26 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import com.mathboard.nativeapp.canvas.MathBoardCanvasView
+import com.mathboard.nativeapp.model.PaperTheme
 import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.NotebookDoc
 import com.mathboard.nativeapp.model.PaperStyle
 import java.io.File
 import java.util.UUID
 
+interface PdfPagePainter {
+    val width: Int
+    val height: Int
+    fun draw(canvas: Canvas, page: NotePage, theme: PaperTheme, background: Bitmap?)
+}
+
 /**
  * Pure Native Android PDF Import (PdfRenderer) & Annotated PDF Export (PdfDocument).
  */
 class NativePdfEngine(
     private val context: Context,
-    private val repository: NotebookRepository
+    private val repository: NotebookRepository,
+    private val painter: PdfPagePainter
 ) {
     fun importPdfIntoNotebook(uri: Uri, title: String): NotebookDoc {
         val localName = "pdf_${UUID.randomUUID()}.pdf"
@@ -72,8 +79,8 @@ class NativePdfEngine(
     fun exportNotebookToPdf(doc: NotebookDoc, outputUri: Uri, keepMasks:Boolean=true) {
         val pdfDoc = PdfDocument()
         try {
-            val pageW = MathBoardCanvasView.A4_WIDTH.toInt()
-            val pageH = MathBoardCanvasView.A4_HEIGHT.toInt()
+            val pageW = painter.width
+            val pageH = painter.height
             doc.pages.forEachIndexed { idx, page ->
                 val info = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
                 val pdfPage = pdfDoc.startPage(info)
@@ -82,13 +89,7 @@ class NativePdfEngine(
                 val raster=if(masks.isEmpty()) null else Bitmap.createBitmap(pageW,pageH,Bitmap.Config.ARGB_8888)
                 val canvas=raster?.let { Canvas(it) } ?: pdfPage.canvas
                 val bg = background(page, pageW, pageH)
-                MathBoardCanvasView.renderPageToCanvas(
-                    canvas = canvas,
-                    page = com.mathboard.nativeapp.canvas.JetpackInkBridge.expand(page.copy(tapes=masks)),
-                    theme = doc.paperTheme,
-                    pdfBg = bg,
-                    drawA4Bounds = true
-                )
+                painter.draw(canvas, page.copy(tapes=masks), doc.paperTheme, bg)
                 if(raster!=null) {
                     pdfPage.canvas.drawBitmap(raster,null,android.graphics.Rect(0,0,pageW,pageH),null)
                     raster.recycle()

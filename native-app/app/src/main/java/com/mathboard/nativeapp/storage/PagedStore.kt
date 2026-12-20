@@ -1,7 +1,6 @@
 package com.mathboard.nativeapp.storage
 
 import com.mathboard.nativeapp.model.*
-import com.mathboard.nativeapp.canvas.JetpackInkBridge
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.*
@@ -13,8 +12,8 @@ import org.json.JSONObject
 
 private val format = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 private val digestPattern = Regex("[0-9a-f]{64}")
-internal fun digest(data:ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).toHexString()
-internal fun File.publish(bytes:ByteArray) {
+fun digest(data:ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).toHexString()
+fun File.publish(bytes:ByteArray) {
     val parent = requireNotNull(parentFile)
     parent.mkdirs()
     val tmp = File.createTempFile("save-", ".tmp", parent)
@@ -26,7 +25,7 @@ internal fun File.publish(bytes:ByteArray) {
 
 // Link the previous immutable manifest without a second payload write or fsync.
 // Filesystems without link support retain the atomic copy path.
-internal fun File.checkpoint(target:File) {
+fun File.checkpoint(target:File) {
     val tmp = File(parentFile,".checkpoint-"+java.util.UUID.randomUUID())
     try {
         Files.createLink(tmp.toPath(),toPath())
@@ -38,14 +37,14 @@ internal fun File.checkpoint(target:File) {
     } finally { tmp.delete() }
 }
 
-internal class MediaBlobStore(private val root:File) {
+class MediaBlobStore(private val root:File, private val codec: InkPageCodec) {
     private fun mapMedia(page:NotePage, transform:(String)->String):NotePage = page.copy(
         images=page.images.mapTo(mutableListOf()) { it.copy(imageBase64=transform(it.imageBase64)) },
         videos=page.videos.mapTo(mutableListOf()) { it.copy(coverBase64=transform(it.coverBase64)) },
         geogebras=page.geogebras.mapTo(mutableListOf()) { it.copy(previewBase64=transform(it.previewBase64)) }
     )
 
-    private fun externalize(page:NotePage,pack:JSONObject?=null) = mapMedia(JetpackInkBridge.compact(page)) { source ->
+    private fun externalize(page:NotePage,pack:JSONObject?=null) = mapMedia(codec.compact(page)) { source ->
         if (source.isEmpty()) return@mapMedia ""
         val bytes = Base64.getDecoder().decode(source.filterNot(Char::isWhitespace))
         val key = digest(bytes)
@@ -57,7 +56,7 @@ internal class MediaBlobStore(private val root:File) {
 
     fun bytes(page:NotePage):ByteArray = format.encodeToString(externalize(page)).encodeToByteArray()
 
-    private fun hydrate(page:NotePage,pack:JSONObject?=null) = mapMedia(JetpackInkBridge.expand(page)) { key ->
+    private fun hydrate(page:NotePage,pack:JSONObject?=null) = mapMedia(codec.expand(page)) { key ->
         if (key.isEmpty()) return@mapMedia ""
         require(digestPattern.matches(key))
         val bytes = if (pack == null) File(root,key).readBytes()
@@ -90,10 +89,10 @@ internal class MediaBlobStore(private val root:File) {
 }
 
 @Serializable
-internal data class Manifest(val header:NotebookDoc, val versions:Map<String,String>,val schema:Int = 2)
+data class Manifest(val header:NotebookDoc, val versions:Map<String,String>,val schema:Int = 2)
 
 /** Publish immutable page revisions before atomically moving the single commit point. */
-internal class PagedStore(private val dir:File, private val media:MediaBlobStore) {
+class PagedStore(private val dir:File, private val media:MediaBlobStore) {
     private var last:NotebookDoc? = null
     private var committed:Manifest? = null
     private var candidates:Set<String>? = null
@@ -117,7 +116,7 @@ internal class PagedStore(private val dir:File, private val media:MediaBlobStore
         return read(root, manifest(meta))
     }
 
-    internal fun version(id:String,bytes:ByteArray):NotebookDoc {
+    fun version(id:String,bytes:ByteArray):NotebookDoc {
         val data = format.decodeFromString<Manifest>(bytes.decodeToString())
         require(data.schema==2 && data.header.id==id && data.versions.isNotEmpty())
         return read(book(id),data)

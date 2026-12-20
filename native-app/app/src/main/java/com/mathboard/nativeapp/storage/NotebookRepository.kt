@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp.storage
 
 import android.content.Context
+import com.mathboard.nativeapp.model.InkPageCodec
 import com.mathboard.nativeapp.model.TapeMask
 import android.net.Uri
 import com.mathboard.nativeapp.model.CanvasMode
@@ -28,22 +29,30 @@ import java.util.UUID
 /**
  * Pure Native Local Bookshelf, Atomic JSON Persistence & .mathnote SAF Backup/Restore.
  */
-class NotebookRepository(private val context: Context) {
+fun interface NotebookChangeSink {
+    fun changed(id: String)
+}
+
+class NotebookRepository(
+    private val context: Context,
+    codec: InkPageCodec,
+    createSink: (NotebookRepository) -> NotebookChangeSink
+) {
 
     val artwork = NotebookArtwork(context)
     private val dir: File = File(context.filesDir, "mathboard_notebooks").apply { mkdirs() }
     private val pdfDir: File = File(context.filesDir, "mathboard_pdfs").apply { mkdirs() }
-    internal val ggbStore = GgbFileStore(File(context.filesDir, "mathboard_ggb"))
+    val ggbStore = GgbFileStore(File(context.filesDir, "mathboard_ggb"))
 
-    internal val backups by lazy { WebDavBackupManager(context.applicationContext,this) }
-    internal fun version(id:String,bytes:ByteArray) = paged.version(id,bytes)
+    val changeSink by lazy { createSink(this) }
+    fun version(id:String,bytes:ByteArray) = paged.version(id,bytes)
     fun getPdfFile(name: String): File = File(pdfDir, name)
 
-    private val media = MediaBlobStore(File(context.filesDir,"mathboard_blobs"))
+    private val media = MediaBlobStore(File(context.filesDir,"mathboard_blobs"), codec)
     private val paged = PagedStore(dir,media)
     private val index = NotebookIndex(dir,paged)
     @Synchronized fun summaries() = index.list()
-    @Synchronized internal fun startupFallback(notify: (String) -> Unit): NotebookDoc {
+    @Synchronized fun startupFallback(notify: (String) -> Unit): NotebookDoc {
         val ids = try { notebookFiles(dir).keys } catch (_: Exception) {
             notify("无法读取书架，已打开临时笔记，请检查存储空间")
             return NotebookDoc()
@@ -75,13 +84,13 @@ class NotebookRepository(private val context: Context) {
     @Synchronized fun save(doc:NotebookDoc) {
         paged.save(doc)
         index.updated(doc)
-        backups.changed(doc.id)
+        changeSink.changed(doc.id)
     }
 
-    @Synchronized internal fun saveFrozen(doc:NotebookDoc) {
+    @Synchronized fun saveFrozen(doc:NotebookDoc) {
         paged.save(doc,true)
         index.updated(doc)
-        backups.changed(doc.id)
+        changeSink.changed(doc.id)
     }
 
     @Synchronized
@@ -117,7 +126,7 @@ class NotebookRepository(private val context: Context) {
     fun serializeDocToJsonString(doc: NotebookDoc): String =
         ggbStore.pack(doc, artwork.pack(doc, media.export(doc))).toString()
 
-    internal fun decodeBackup(json:JSONObject) = media.import(json)
+    fun decodeBackup(json:JSONObject) = media.import(json)
 
     fun importDocFromJsonString(jsonText: String): NotebookDoc {
         val imported = media.import(JSONObject(jsonText).also { artwork.restore(it); ggbStore.restore(it) })
@@ -145,7 +154,7 @@ class NotebookRepository(private val context: Context) {
 
 }
 
-internal object NotebookJson {
+object NotebookJson {
     fun toJson(doc: NotebookDoc): JSONObject {
         val pagesArr = JSONArray()
         for (p in doc.pages) {

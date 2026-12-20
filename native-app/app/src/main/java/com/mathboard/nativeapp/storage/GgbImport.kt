@@ -4,9 +4,9 @@ import android.content.ContentResolver
 import android.net.Uri
 import com.mathboard.nativeapp.model.GeoGebraCard
 
-internal data class ImportedGgb(val mode:String, val bytes:ByteArray, val card:GeoGebraCard? = null)
+data class ImportedGgb(val mode:String, val bytes:ByteArray, val card:GeoGebraCard? = null)
 
-internal fun GgbFileStore.importFile(contentResolver:ContentResolver, uri:Uri, asCard:Boolean): ImportedGgb {
+fun GgbFileStore.importFile(contentResolver:ContentResolver, uri:Uri, asCard:Boolean): ImportedGgb {
     val bytes = contentResolver.openInputStream(uri)?.use { input ->
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(65536)

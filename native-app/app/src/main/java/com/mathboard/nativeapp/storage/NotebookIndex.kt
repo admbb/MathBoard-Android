@@ -9,10 +9,10 @@ import java.io.File
 data class BookSummary(val id:String, val title:String, val subject:String, val mode:CanvasMode,
                        val cover:String, val count:Int, val updated:Long)
 
-internal fun NotebookDoc.summary() = BookSummary(id,title,subject,mode,design.cover,pages.size,updatedAt)
+fun NotebookDoc.summary() = BookSummary(id,title,subject,mode,design.cover,pages.size,updatedAt)
 
 /** Disposable metadata cache. Only changed or previously unseen files need parsing. */
-internal fun notebookFiles(dir:File):Map<String,File> {
+fun notebookFiles(dir:File):Map<String,File> {
     val children = requireNotNull(dir.listFiles())
     val files = children.filter { it.isFile && it.extension=="json" }.associateBy { it.nameWithoutExtension }.toMutableMap()
     for (book in children) {
@@ -22,7 +22,7 @@ internal fun notebookFiles(dir:File):Map<String,File> {
     return files
 }
 
-internal class NotebookIndex(private val dir:File, private val paged:PagedStore? = null) {
+class NotebookIndex(private val dir:File, private val paged:PagedStore? = null) {
     private val index = File(dir,"metadata/index.json")
     private var entries: JSONObject? = null
 
