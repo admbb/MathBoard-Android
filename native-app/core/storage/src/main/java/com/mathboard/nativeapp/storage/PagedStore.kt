@@ -112,8 +112,24 @@ class PagedStore(private val dir:File, private val media:MediaBlobStore) {
     fun load(id:String, previous:Boolean=false):NotebookDoc {
         val root = book(id)
         val meta = File(root,if(previous) "previous.json" else "meta.json")
-        if (!meta.exists() && !previous) return NotebookJson.fromJson(JSONObject(File(dir,id+".json").readText()))
-        return read(root, manifest(meta))
+        if (!meta.exists() && !previous) {
+            val legacy = NotebookJson.fromJson(JSONObject(File(dir,id+".json").readText()))
+            committed = null
+            last = null
+            candidates = null
+            return legacy
+        }
+        val current = manifest(meta)
+        val doc = read(root, current)
+        if (!previous) {
+            // Publish only after every revision and media blob passed validation.
+            // The caller may edit the returned page and its point list in place.
+            val snapshot = doc.snapshot()
+            committed = current
+            last = snapshot
+            candidates = null
+        }
+        return doc
     }
 
     fun version(id:String,bytes:ByteArray):NotebookDoc {

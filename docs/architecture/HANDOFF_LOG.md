@@ -57,3 +57,9 @@ Card ID | P1-03
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
 Risks & Notes | 11 份实现和 3 份单测 R100，跨模块集成测试留在 app。
 Next Card ID | P1-04
+
+Date & Commit | 2026-12-20 · fix(p1-04): seed detached page snapshots after verified loads
+Card ID | P1-04
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (124+2, 16 KB)
+Risks & Notes | 50 页改点只编码 1 页，历史与失败读取后改标题编码 0 页。
+Next Card ID | P1-05
