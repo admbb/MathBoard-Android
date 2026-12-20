@@ -87,3 +87,9 @@ Card ID | P1-08
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (131+2, 16 KB)
 Risks & Notes | 仅移除 internal，不变更 UI。
 Next Card ID | P1-08
+
+Date & Commit | 2026-12-20 · refactor(p1-08): move theme and shared Compose controls to :core:ui-kit
+Card ID | P1-08
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (131+2, 16 KB)
+Risks & Notes | 主题与组件 R100，颜色和尺寸不变。
+Next Card ID | P1-09

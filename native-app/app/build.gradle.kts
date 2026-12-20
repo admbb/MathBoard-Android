@@ -76,6 +76,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:ui-kit"))
     implementation(project(":core:network"))
     implementation(project(":core:math"))
     implementation(project(":core:storage"))
