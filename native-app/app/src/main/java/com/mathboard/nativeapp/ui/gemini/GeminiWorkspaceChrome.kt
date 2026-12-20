@@ -593,7 +593,7 @@ private fun GeminiWindowHost(
                             .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
                             .clip(RoundedCornerShape(24.dp))
                     ) {
-                        GeminiAssistantScreen(
+                        AssistantPanel(
                             chat = chat,
                             darkTheme = state.isDarkUi,
                             orcaClient = orcaClient,
@@ -680,7 +680,7 @@ private fun GeminiWindowHost(
                             .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
                             .clip(RoundedCornerShape(24.dp))
                     ) {
-                        GeminiAssistantScreen(
+                        AssistantPanel(
                             chat = chat,
                             darkTheme = state.isDarkUi,
                             orcaClient = orcaClient,
@@ -784,7 +784,7 @@ private fun GeminiWindowHost(
 
             AiWindowMode.FULLSCREEN -> {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    GeminiAssistantScreen(
+                    AssistantPanel(
                         chat = chat,
                         darkTheme = state.isDarkUi,
                         orcaClient = orcaClient,

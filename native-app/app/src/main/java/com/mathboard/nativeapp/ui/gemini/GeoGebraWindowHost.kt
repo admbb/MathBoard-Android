@@ -1,5 +1,6 @@
 package com.mathboard.nativeapp.ui.gemini
 
+import com.mathboard.nativeapp.ui.gemini.MediaWindowState as GeminiWorkspaceState
 import android.view.ViewGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

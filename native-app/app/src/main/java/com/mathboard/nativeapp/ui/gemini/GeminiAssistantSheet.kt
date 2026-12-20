@@ -96,7 +96,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mathboard.nativeapp.network.OrcaAiClient
+import com.mathboard.nativeapp.network.TutorClient as OrcaAiClient
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -118,13 +118,13 @@ data class GeminiChatMessage(
     val status: String = ""
 )
 
-internal fun historyFor(messages: List<GeminiChatMessage>, provider: String) =
+fun historyFor(messages: List<GeminiChatMessage>, provider: String) =
     messages.chunked(2).filter { pair ->
         pair.size == 2 && pair[0].isUser && !pair[1].isUser && pair[1].complete && pair[1].provider == provider
     }.takeLast(3).flatMap { listOf("user" to it[0].text, "assistant" to it[1].text) }
 
 // Owned by the window host so a mode change doesn't dispose a running request.
-internal class AssistantConversation(val scope: CoroutineScope) {
+class AssistantConversation(val scope: CoroutineScope) {
     val messages = mutableStateListOf<GeminiChatMessage>()
     val pending = mutableStateListOf<ChatAttachment>()
     val scroll = LazyListState()
@@ -953,3 +953,38 @@ private fun AttachOptionTile(
         }
     }
 }
+
+@Composable
+fun AssistantPanel(
+    chat: AssistantConversation,
+    darkTheme: Boolean,
+    orcaClient: OrcaAiClient,
+    initialIncludeCanvas: Boolean,
+    windowMode: AiWindowMode = AiWindowMode.DOCKED_RIGHT,
+    onChangeWindowMode: (AiWindowMode) -> Unit = {},
+    dragHandleModifier: Modifier = Modifier,
+    onCaptureCanvasSnapshot: () -> Bitmap?,
+    onCaptureSelectionSnapshot: () -> Bitmap?,
+    onInsertFormulaToCanvas: (String) -> Unit,
+    onInsertTextToCanvas: (String) -> Unit,
+    onSendFormulaToGeoGebra: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onRequestMicPermission: () -> Unit,
+    onClose: () -> Unit
+) = GeminiAssistantScreen(
+    chat,
+    darkTheme,
+    orcaClient,
+    initialIncludeCanvas,
+    windowMode,
+    onChangeWindowMode,
+    dragHandleModifier,
+    onCaptureCanvasSnapshot,
+    onCaptureSelectionSnapshot,
+    onInsertFormulaToCanvas,
+    onInsertTextToCanvas,
+    onSendFormulaToGeoGebra,
+    onOpenSettings,
+    onRequestMicPermission,
+    onClose
+)

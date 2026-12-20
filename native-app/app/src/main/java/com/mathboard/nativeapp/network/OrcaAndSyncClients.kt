@@ -20,8 +20,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-data class TutorUpdate(val text: String = "", val status: String = "")
-
 /**
  * Native Kotlin Orca AI Math Assistant with:
  * - Real SSE streaming (Doubao / OpenAI `stream: true` & Gemini `streamGenerateContent?alt=sse`)
@@ -32,7 +30,7 @@ data class TutorUpdate(val text: String = "", val status: String = "")
 class OrcaAiClient(
     private val ocrClient: OnlineOcrClient,
     private val lanClient: OrcaLanRpcClient? = null
-) {
+) : TutorClient {
 
     private val httpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -41,35 +39,24 @@ class OrcaAiClient(
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    fun getActiveProvider(): String = ocrClient.getProvider()
-    fun setActiveProvider(provider: String) = ocrClient.setActiveProvider(provider)
-    fun getModel(provider: String): String = ocrClient.getModel(provider)
+    override fun getActiveProvider(): String = ocrClient.getProvider()
+    override fun setActiveProvider(provider: String) = ocrClient.setActiveProvider(provider)
+    override fun getModel(provider: String): String = ocrClient.getModel(provider)
 
-    fun hasApiKey(provider: String = ocrClient.getProvider()): Boolean =
+    override fun hasApiKey(provider: String): Boolean =
         if (provider == "orca_lan") lanClient?.isConfigured() == true
         else ocrClient.getApiKey(provider).isNotBlank()
 
-    fun isLanConfigured(): Boolean = lanClient?.isConfigured() == true
-    fun lanRevision() = lanClient?.configurationRevision ?: 0
-    suspend fun checkLanReady() = lanClient?.checkReady() == true
-    fun resetSession() { lanClient?.resetSession() }
-    fun supportsImages(provider: String) = OnlineOcrClient.supportsImages(provider, getModel(provider))
+    override fun isLanConfigured(): Boolean = lanClient?.isConfigured() == true
+    override fun lanRevision() = lanClient?.configurationRevision ?: 0
+    override suspend fun checkLanReady() = lanClient?.checkReady() == true
+    override fun resetSession() { lanClient?.resetSession() }
+    override fun supportsImages(provider: String) = OnlineOcrClient.supportsImages(provider, getModel(provider))
 
-    fun streamMathTutor(
-        question: String,
-        attachments: List<Bitmap> = emptyList(),
-        providerOverride: String? = null,
-        history: List<Pair<String, String>> = emptyList(),
-        stage: TeachingStage = TeachingStage.MIDDLE
-    ): Flow<TutorUpdate> = channelFlow {
-        val provider = providerOverride ?: ocrClient.getProvider()
-
-        if (provider == "orca_lan") {
-            val lan = lanClient ?: throw IllegalStateException("局域网直连客户端未初始化")
-            lan.streamChat(question, attachments, stage).collect { send(it) }
-            return@channelFlow
-        }
-
+    private fun tutorRequest(
+        provider: String, question: String, attachments: List<Bitmap>,
+        history: List<Pair<String, String>>, stage: TeachingStage
+    ): Request {
         val apiKey = ocrClient.getApiKey(provider)
 
         require(apiKey.isNotBlank()) { "请先在设置 → 在线 AI 配置密钥" }
@@ -86,7 +73,7 @@ class OrcaAiClient(
         }
 
         val bodyJson = tutorBody(isGemini, model, stage, question, history, encodedImages)
-        val req = Request.Builder()
+        return Request.Builder()
             .url(endpoint)
             .header("Accept", "text/event-stream")
             .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -95,7 +82,25 @@ class OrcaAiClient(
                 else header("Authorization", "Bearer $apiKey")
             }
             .build()
+    }
 
+    override fun streamMathTutor(
+        question: String,
+        attachments: List<Bitmap>,
+        providerOverride: String?,
+        history: List<Pair<String, String>>,
+        stage: TeachingStage
+    ): Flow<TutorUpdate> = channelFlow {
+        val provider = providerOverride ?: ocrClient.getProvider()
+
+        if (provider == "orca_lan") {
+            val lan = lanClient ?: throw IllegalStateException("局域网直连客户端未初始化")
+            lan.streamChat(question, attachments, stage).collect { send(it) }
+            return@channelFlow
+        }
+
+        val req = tutorRequest(provider, question, attachments, history, stage)
+        val isGemini = provider == "gemini"
         val answer = StringBuilder()
         var lastEmitMs = 0L
         var thinking = false

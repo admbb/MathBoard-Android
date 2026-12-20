@@ -36,7 +36,7 @@ enum class WorkspaceSheet {
     OCR_RESULT
 }
 
-class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState {
+class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState, MediaWindowState {
     override fun closeNotebookPanel() { activeSheet = null }
 
     @androidx.compose.runtime.Composable
@@ -115,7 +115,7 @@ class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState {
     var shapeFilled by mutableStateOf(false)
     var doubleArrow by mutableStateOf(false)
     var lastShape by mutableStateOf(ToolType.ARROW)
-    var geoBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    override var geoBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var aiBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var activeToolSettingsTarget by mutableStateOf<ToolType?>(null)
     var autoStraighten by mutableStateOf(true)
@@ -136,13 +136,13 @@ class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState {
     var showBookshelfDrawer by mutableStateOf(false)
 
     // GeoGebra Gemini-style multi-mode popup window
-    var geoGebraOpen by mutableStateOf(false)
-    var geoGebraWindowMode by mutableStateOf(AiWindowMode.FLOATING)
-    var geoGebraMode by mutableStateOf("graphing")
+    override var geoGebraOpen by mutableStateOf(false)
+    override var geoGebraWindowMode by mutableStateOf(AiWindowMode.FLOATING)
+    override var geoGebraMode by mutableStateOf("graphing")
 
     // In-app Gemini-style floating video player window
     var activeVideoCard by mutableStateOf<VideoCard?>(null)
-    var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
+    override var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
 
     override var calculatorVisible by mutableStateOf(false)
     override var calculatorWindowMode by mutableStateOf(AiWindowMode.FLOATING)

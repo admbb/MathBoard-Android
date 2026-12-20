@@ -33,11 +33,11 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mathboard.nativeapp.model.LessonCard
 import com.mathboard.nativeapp.model.TeachingStage
-import com.mathboard.nativeapp.network.OrcaAiClient
+import com.mathboard.nativeapp.network.TutorClient
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun ServiceStatus(client: OrcaAiClient, provider: String, streaming: Boolean) {
+internal fun ServiceStatus(client: TutorClient, provider: String, streaming: Boolean) {
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
     val paired = client.isLanConfigured()
     val revision = client.lanRevision()

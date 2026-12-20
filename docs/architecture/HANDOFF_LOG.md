@@ -183,3 +183,9 @@ Card ID | P3-05
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
 Risks & Notes | 8 个文件 R100。保留 Activity 识别入口与在线凭证装配，未改模型目录。
 Next Card ID | P3-06
+
+Date & Commit | 2026-12-20 · refactor(p3-06): introduce tutor and media window contracts
+Card ID | P3-06 前置
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
+Risks & Notes | 引入 TutorClient 和 MediaWindowState。应用负责客户端与 UI 绑定，保留旧宿主类型别名。
+Next Card ID | P3-06

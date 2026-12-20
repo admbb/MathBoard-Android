@@ -1,5 +1,6 @@
 package com.mathboard.nativeapp.ui.gemini
 
+import com.mathboard.nativeapp.ui.gemini.MediaWindowState as GeminiWorkspaceState
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas

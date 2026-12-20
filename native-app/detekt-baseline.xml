@@ -27,7 +27,6 @@
     <ID>CyclomaticComplexMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkCanvas()</ID>
     <ID>CyclomaticComplexMethod:NativeMathRenderer.kt$NativeMathRenderer$private fun layoutSequence(src: String, size: Float, paint: Paint): Box</ID>
     <ID>CyclomaticComplexMethod:NotebookRepository.kt$NotebookJson$fun fromJson(obj: JSONObject): NotebookDoc</ID>
-    <ID>CyclomaticComplexMethod:OrcaAndSyncClients.kt$OrcaAiClient$fun streamMathTutor( question: String, attachments: List&lt;Bitmap&gt; = emptyList(), providerOverride: String? = null, history: List&lt;Pair&lt;String, String&gt;&gt; = emptyList(), stage: TeachingStage = TeachingStage.MIDDLE ): Flow&lt;TutorUpdate&gt;</ID>
     <ID>CyclomaticComplexMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient$private suspend fun streamViaStructuredSession( conn: AuthenticatedConnection, cfg: LanConfig, worktreeId: String, question: String, attachments: List&lt;Bitmap&gt;, beforeSend: () -&gt; Unit, onPartial: suspend (TutorUpdate) -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient.Companion$fun parsePairingOffer(rawInput: String): ParsedPairingOffer?</ID>
     <ID>CyclomaticComplexMethod:PageContentRenderer.kt$internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)</ID>
