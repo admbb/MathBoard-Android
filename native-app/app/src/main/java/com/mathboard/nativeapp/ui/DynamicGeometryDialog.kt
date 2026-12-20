@@ -46,11 +46,11 @@ object DynamicGeometryDialog {
         val stage = remember { DynamicGeoCanvas() }
         GeminiComposeTheme(darkTheme = dark) {
             Dialog(onDismissRequest = dismiss) {
-                Surface(shape = GeminiTokens.SheetShape, color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 6.dp) {
+                Surface(shape = GeminiTokens.SheetShape, color = MaterialTheme.colorScheme.surfaceContainerLow, border = GeminiTokens.FrameBorder, shadowElevation = GeminiTokens.WindowElevation) {
                     Column(Modifier.widthIn(max = 560.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("原生动态几何", style = MaterialTheme.typography.titleLarge)
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                            Surface(shape = GeminiTokens.CardShape, color = MaterialTheme.colorScheme.surfaceContainer,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Template.entries.forEach { t ->

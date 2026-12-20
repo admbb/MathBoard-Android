@@ -1,6 +1,8 @@
 package com.mathboard.nativeapp.ui.gemini
 
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -66,7 +68,7 @@ private fun Throwable.hint() = if(this is IllegalStateException || this is Illeg
 @Composable internal fun HistoryButton(actions:GeminiWorkspaceActions) {
     val host=actions as? MainActivity ?: return
     var show by remember { mutableStateOf(false) }
-    FilledTonalButton(onClick={show=true}) { Text("历史版本与回滚") }
+    GeminiActionRow("历史版本与回滚", Icons.Rounded.History) { show=true }
     if(!show) return
     val id=host.currentDoc.id
     val manager=host.repository.backups
@@ -84,7 +86,9 @@ private fun Throwable.hint() = if(this is IllegalStateException || this is Illeg
             msg=if(rows.isEmpty()) "还没有历史版本" else "恢复前会自动保留当前版本"
         } catch(e:Exception) { if(isActive) msg=e.hint() }
     }
-    AlertDialog(onDismissRequest={if(!busy) show=false},title={Text("历史版本")},text={
+    AlertDialog(
+        shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+        onDismissRequest={if(!busy) show=false},title={Text("历史版本")},text={
         Column {
             Row {
                 listOf("本机","WebDAV").forEachIndexed { i,t ->

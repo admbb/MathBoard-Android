@@ -21,6 +21,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -232,8 +235,13 @@ private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?
                             .clickable {selected=item.uri;single=true}.padding(5.dp)) {
                             Box {
                                 Preview(d.pages,src,true,false,null){}
-                                IconButton({insert(src)},Modifier.align(Alignment.TopEnd).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=.92f), RoundedCornerShape(20.dp))) {
-                                    Icon(Icons.Rounded.Add,"整图插入",tint=MaterialTheme.colorScheme.primary)
+                                IconButton({insert(src)},Modifier.align(Alignment.TopEnd)) {
+                                    Box(Modifier.size(30.dp).shadow(2.dp, CircleShape).clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .94f)),
+                                        contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Add, "整图插入", Modifier.size(18.dp),
+                                            MaterialTheme.colorScheme.onPrimaryContainer)
+                                    }
                                 }
                             }
                             Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=12.sp)

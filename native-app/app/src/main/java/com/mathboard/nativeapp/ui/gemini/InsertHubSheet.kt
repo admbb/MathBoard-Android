@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,12 +28,12 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
         if (!side || !state.insertPinned) state.insertOpen = false
         state.activeSheet = sheet
     }
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Surface(shape = GeminiTokens.SheetShape, border = if(side) GeminiTokens.FrameBorder else null, color = MaterialTheme.colorScheme.surfaceContainerLow,
         shadowElevation = if (side) 8.dp else 0.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("插入到画布", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                Text("插入到画布", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
                 if (side) {
                     GeminiPinButton(state.insertPinned, { state.insertPinned = it })
@@ -46,9 +47,9 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             @Composable fun entry(icon: ImageVector, name: String, subtitle: String? = null, click: () -> Unit) {
-                Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(horizontal = 8.dp, vertical = 9.dp),
+                Row(Modifier.fillMaxWidth().clip(GeminiTokens.CardShape).clickable(onClick = click).padding(horizontal = 8.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, null, Modifier.size(23.dp), tint = MaterialTheme.colorScheme.primary)
+                    GeminiActionIcon(icon)
                     Spacer(Modifier.width(14.dp))
                     Column { Text(name, fontSize = 15.sp); if (subtitle != null)
                         Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

@@ -30,10 +30,10 @@ import androidx.compose.ui.unit.dp
 internal fun RenameDocSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     var title by remember { mutableStateOf(state.docTitle) }
     var subject by remember { mutableStateOf(state.docSubject) }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("编辑笔记本信息", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("笔记本标题") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("学科标签") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)) {
+        if (!state.insertWide) Text("编辑笔记本信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("笔记本标题") }, singleLine = true, shape = GeminiTokens.FieldShape, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("学科标签") }, singleLine = true, shape = GeminiTokens.FieldShape, modifier = Modifier.fillMaxWidth())
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { state.activeSheet = null }) { Text("取消") }
             Button(onClick = { actions.onRenameNotebook(title.trim(), subject.trim()); state.activeSheet = null }) { Text("保存") }

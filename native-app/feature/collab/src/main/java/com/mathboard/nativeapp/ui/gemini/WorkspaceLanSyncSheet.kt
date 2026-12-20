@@ -35,12 +35,14 @@ fun LanSyncSheet(
     serverUrl: () -> String,
     save: (String) -> Unit,
     push: suspend (String) -> String,
-    pull: suspend (String) -> String
+    pull: suspend (String) -> String,
+    showTitle: Boolean = true
 ) {
     var url by remember { mutableStateOf(serverUrl()) }
     var status by remember { mutableStateOf("可与桌面端 / Homelab Sync 服务双向同步当前笔记本。") }
     val scope = rememberCoroutineScope()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)) {
+        if (showTitle) GeminiSectionTitle("局域网协作与同步")
         room?.let { CollabRoomSheet(it) }
         GeminiSectionCard {
         GeminiSectionTitle("多设备同步")

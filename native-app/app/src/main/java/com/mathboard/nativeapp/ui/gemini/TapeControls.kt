@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.mathboard.nativeapp.MainActivity
 
@@ -17,13 +18,16 @@ import com.mathboard.nativeapp.MainActivity
     }
     tape.editing.value?.let { m->
         var draft by remember(m){mutableStateOf(m)}
-        AlertDialog(onDismissRequest={tape.editing.value=null},title={Text("答案胶带")},text={
+        AlertDialog(
+            shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+            onDismissRequest={tape.editing.value=null},title={Text("答案胶带")},text={
             Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(draft.label,{draft=draft.copy(label=it.take(60))},label={Text("提示文字")},shape=GeminiTokens.FieldShape)
                 Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     listOf(0xff6366f1,0xff458dcc,0xffd59528,0xff778392).forEach { c->
-                        Surface(onClick={draft=draft.copy(color=c.toInt())},shape=CircleShape,color=Color(c),modifier=Modifier.size(42.dp)) {
-                            Box(contentAlignment=Alignment.Center) { if(c.toInt()==draft.color) Text("✓",color=Color.White) }
+                        IconToggleButton(checked = draft.color == c.toInt(), onCheckedChange = { draft=draft.copy(color=c.toInt()) },
+                            modifier = Modifier.size(42.dp).semantics { contentDescription = "胶带颜色 " + c.toString(16) }) {
+                            GeminiSwatch(Color(c), draft.color == c.toInt())
                         }
                     }
                 }
@@ -42,7 +46,9 @@ import com.mathboard.nativeapp.MainActivity
         host.uiState.activeSheet=null
         host.onExportPdf()
     }
-    AlertDialog(onDismissRequest=dismiss,title={Text("导出批注 PDF")},text={
+    AlertDialog(
+        shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+        onDismissRequest=dismiss,title={Text("导出批注 PDF")},text={
         Text("自测卷会盖上所有胶带并将带胶带的页面合成为图片。解析版会忽略全部胶带。")
     },confirmButton={ Button(onClick={export(true)}) {Text("自测卷")} },
         dismissButton={ TextButton(onClick={export(false)}) {Text("完整解析版")} })

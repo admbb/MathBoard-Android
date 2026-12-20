@@ -20,6 +20,7 @@ fun OcrResultSheet(
     update: (String) -> Unit,
     submit: (OcrDestination, String, Boolean) -> Unit,
     router: OfflineOcrRouter,
+    showTitle: Boolean = true,
 ) {
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val source = router.last
@@ -36,7 +37,7 @@ fun OcrResultSheet(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        GeminiSectionTitle(if (handwriting) "手写转文字" else "识别结果")
+        ResultTitle(showTitle, handwriting)
         if (source != null && !handwriting) {
             DisposableEffect(source) {
                 onDispose { if (router.last === source) router.clearInput() }
@@ -192,4 +193,9 @@ private fun FormulaPreview(formula: Boolean, text: String, color: Int) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+}
+
+@Composable
+private fun ResultTitle(showTitle: Boolean, handwriting: Boolean) {
+    if (showTitle) GeminiSectionTitle(if (handwriting) "手写转文字" else "识别结果")
 }

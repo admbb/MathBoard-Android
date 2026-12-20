@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.*
@@ -45,7 +46,7 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
                 .padding(horizontal = 6.dp, vertical = 7.dp),
                 fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box {
-                Row(Modifier.clip(CircleShape).background(colors.primaryContainer).clickable { expanded = true }
+                Row(Modifier.heightIn(min = 32.dp).clip(CircleShape).background(colors.primaryContainer).clickable { expanded = true }
                     .padding(start = 10.dp, end = 5.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(if (state.canvasMode == CanvasMode.A4_PAGED) "A4" else "无限",
@@ -74,9 +75,14 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
         WorkspacePill(Modifier.align(Alignment.CenterEnd).onGloballyPositioned { state.topRightBounds = it.boundsInRoot() }) {
             @Composable
             fun action(title: String, selected: Boolean, click: () -> Unit, icon: @Composable () -> Unit) {
-                IconButton(click, button.clip(CircleShape)
-                    .background(if (selected) colors.primaryContainer else Color.Transparent)
-                    .semantics { contentDescription = title; this.selected = selected }) { icon() }
+                IconButton(click, button.semantics { contentDescription = title; this.selected = selected }) {
+                    Box(Modifier.size(if (compact) 30.dp else 34.dp).clip(CircleShape)
+                        .background(if (selected) colors.primaryContainer else Color.Transparent),
+                        contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalContentColor provides
+                            if (selected) colors.onPrimaryContainer else colors.onSurface) { icon() }
+                    }
+                }
             }
             val d = state.desk
 
@@ -90,31 +96,43 @@ internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
             val castTint = when {
                 d.frozen || d.black -> Color(0xffd78110)
                 d.live -> Color(0xff009768)
-                else -> colors.onSurface
+                else -> null
             }
             Box {
                 action(if (tools) "收起预览、投屏、对照" else "展开预览、投屏、对照",
                     tools || d.expanded || d.panel, { tools = !tools }) {
                     Icon(if(tools) Icons.Rounded.KeyboardDoubleArrowRight else Icons.Rounded.KeyboardDoubleArrowLeft,
-                        null, Modifier.size(20.dp), castTint)
+                        null, Modifier.size(20.dp), castTint ?: LocalContentColor.current)
                 }
                 if(!inline) DropdownMenu(tools,{tools=false}) {
                     DropdownMenuItem({Text("局域网协作")},{tools=false;state.activeSheet=WorkspaceSheet.LAN_SYNC})
                     DropdownMenuItem({Text("资料预览")},{tools=false;preview()},leadingIcon={Icon(Icons.Rounded.FolderOpen,null)})
-                    DropdownMenuItem({Text("演播投屏")},{tools=false;d.panel=!d.panel},leadingIcon={Icon(Icons.Rounded.Cast,null,tint=castTint)})
+                    DropdownMenuItem({Text("演播投屏")},{tools=false;d.panel=!d.panel},leadingIcon={Icon(Icons.Rounded.Cast,null,tint=castTint ?: LocalContentColor.current)})
                     DropdownMenuItem({Text("左右对照")},{tools=false;actions.toggleCompare()},leadingIcon={Icon(Icons.Rounded.ViewWeek,null)})
                 }
             }
             if (inline && tools) {
                 action("资料预览",d.expanded,::preview) { Icon(Icons.Rounded.FolderOpen,null,Modifier.size(21.dp)) }
-                action("演播投屏",d.panel,{d.panel=!d.panel}) { Icon(Icons.Rounded.Cast,null,Modifier.size(20.dp),castTint) }
+                action("演播投屏",d.panel,{d.panel=!d.panel}) { Icon(Icons.Rounded.Cast,null,Modifier.size(20.dp),castTint ?: LocalContentColor.current) }
                 action("左右对照",false,actions::toggleCompare) { Icon(Icons.Rounded.ViewWeek,null,Modifier.size(21.dp)) }
                 VerticalDivider(Modifier.height(18.dp).padding(horizontal=3.dp))
             }
             state.room?.let { room ->
-                if(room.running || (inline && tools)) action("局域网协作",room.running,{state.activeSheet=WorkspaceSheet.LAN_SYNC}) {
-                    if(room.running) Text("● "+room.members.size,color=if(room.status=="已连接") Color(0xff008365) else colors.error,fontSize=12.sp)
-                    else Icon(Icons.Rounded.GroupAdd,null,Modifier.size(21.dp))
+                if (room.running) {
+                    val online = room.status == "已连接"
+                    val dark = colors.surface.luminance() < .5f
+                    val bg = if (!online) colors.errorContainer else if (dark) Color(0xFF133A22) else Color(0xFFE6F4EA)
+                    val fg = if (!online) colors.error else if (dark) Color(0xFF81C995) else Color(0xFF137333)
+                    Row(Modifier.height(34.dp).clip(CircleShape).background(bg)
+                        .clickable { state.activeSheet = WorkspaceSheet.LAN_SYNC }
+                        .semantics { contentDescription = "局域网协作，${room.status}，${room.members.size} 人" }
+                        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(7.dp).background(fg, CircleShape))
+                        Text(room.members.size.toString(), color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else if (inline && tools) action("局域网协作", false, { state.activeSheet = WorkspaceSheet.LAN_SYNC }) {
+                    Icon(Icons.Rounded.GroupAdd, null, Modifier.size(21.dp))
                 }
             }
             action("AI", state.showGeminiAi, {

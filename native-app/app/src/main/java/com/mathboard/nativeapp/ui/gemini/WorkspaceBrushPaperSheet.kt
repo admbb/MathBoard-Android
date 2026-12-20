@@ -28,7 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -56,36 +57,27 @@ internal fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)
     ) {
         if (state.canvasMode == CanvasMode.A4_PAGED) {
             TextButton(onClick = { state.activeSheet = WorkspaceSheet.NOTEBOOK }) { Text("A4 笔记本设置") }
         }
-        Text("纸张与常用色", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (!state.insertWide) Text("纸张与常用色", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
         // Curated swatches with Notability-style white checkmark + quick-slot management
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(TeachingPalette.curatedSwatches) { _, c ->
+            itemsIndexed(TeachingPalette.curatedSwatches) { index, c ->
                 val sel = c == state.activeColor
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .border(if (sel) 2.5.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        .padding(3.dp)
                         .clickable { actions.onSelectColor(c) }
+                        .semantics { selected = sel; contentDescription = "常用色 ${index + 1}" }
                 ) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(c)))
-                    if (sel) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = "已选中",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    GeminiSwatch(Color(c), sel)
                 }
             }
         }
@@ -108,30 +100,16 @@ internal fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
             }
         }
 
-        // Material 3 Switches
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("钢笔与铅笔停笔自动规整", fontSize = 14.5.sp)
-            Switch(checked = state.autoStraighten, onCheckedChange = { actions.onToggleAutoStraighten(it) })
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("S Pen 专用防误触（手指仅拖动画布）", fontSize = 14.5.sp)
-            Switch(checked = state.stylusOnly, onCheckedChange = { actions.onToggleStylusOnly(it) })
-        }
+        GeminiSwitchRow("钢笔与铅笔停笔自动规整", state.autoStraighten, { actions.onToggleAutoStraighten(it) })
+        GeminiSwitchRow("S Pen 专用防误触", state.stylusOnly, { actions.onToggleStylusOnly(it) }, "手指仅拖动画布")
 
         HorizontalDivider()
 
         Text("纸张模板", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaperStyle.values().forEach { ps ->
                 FilterChip(
+                    shape = CircleShape,
                     selected = !state.pageHasArt && !state.pageIsPdf && state.paperStyle == ps,
                     enabled = !state.pageIsPdf && !(state.design.coverPage && state.pageIndex == 0),
                     onClick = { actions.onSelectPaperStyle(ps) },
@@ -158,7 +136,8 @@ internal fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspa
                         fontSize = 11.5.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                         color = if (pt.isDark) Color.White else Color(0xFF1C1C1E),
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
                         maxLines = 1
                     )
                 }

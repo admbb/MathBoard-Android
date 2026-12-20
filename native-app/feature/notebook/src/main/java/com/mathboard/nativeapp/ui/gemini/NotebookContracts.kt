@@ -34,6 +34,7 @@ interface NotebookPanel {
 }
 
 interface ComparisonDesk {
+    val panel: Boolean get() = false
     val fraction: Float
     fun adjust(value: Float)
     fun openReference(folder: Boolean)

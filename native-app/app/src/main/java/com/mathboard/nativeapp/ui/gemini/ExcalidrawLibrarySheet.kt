@@ -81,10 +81,10 @@ import org.json.JSONArray
     }}
     fun close() { open=false }
     Dialog(onDismissRequest={close()}) {
-        Surface(shape=GeminiTokens.SheetShape,color=MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(shape=GeminiTokens.SheetShape,border=GeminiTokens.FrameBorder,color=MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().heightIn(max=630.dp).padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row {
-                    Text("矢量元件库",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    GeminiSectionTitle("矢量元件库",Modifier.weight(1f))
                     TextButton(onClick={load.launch(arrayOf("*/*"))}) { Text("导入") }
                     TextButton(enabled=mine.isNotEmpty(),onClick={export.launch("我的元件.excalidrawlib")}) { Text("导出我的") }
                     TextButton(onClick={close()}) { Text("关闭") }
@@ -154,7 +154,9 @@ import org.json.JSONArray
             withContext(Dispatchers.IO) { store.write(if(remove) rest else listOf(item.copy(name=name.trim(),tag=tag))+rest) }
             refresh();editing=null;search=""
         }
-        AlertDialog(onDismissRequest={editing=null},title={Text("我的元件")},text={
+        AlertDialog(
+            shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+            onDismissRequest={editing=null},title={Text("我的元件")},text={
             Column {
                 OutlinedTextField(name,{name=it},label={Text("名称")},shape=GeminiTokens.FieldShape)
                 OutlinedTextField(tag,{tag=it},label={Text("分类标签")},shape=GeminiTokens.FieldShape)

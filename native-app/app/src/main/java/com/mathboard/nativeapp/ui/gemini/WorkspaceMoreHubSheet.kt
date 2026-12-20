@@ -51,15 +51,14 @@ internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)
     ) {
         if (state.canvasMode == CanvasMode.A4_PAGED && !state.insertWide) {
             GeminiActionCard(Icons.Rounded.AutoStories, "A4 笔记本设置", "翻页手势、默认模板和封面", Modifier.fillMaxWidth()) {
                 state.activeSheet = WorkspaceSheet.NOTEBOOK
             }
         }
-        HistoryButton(actions)
         val host=actions as? com.mathboard.nativeapp.MainActivity
         var pdfOptions by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         if(host!=null) {
@@ -79,17 +78,11 @@ internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
             if(host?.currentDoc?.pages?.any { it.tapes.isNotEmpty() }==true) pdfOptions=true
             else {state.activeSheet=null;actions.onExportPdf()}
         }
-        Text("导出、同步与偏好", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (!state.insertWide) Text("导出、同步与偏好", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        HistoryButton(actions)
         if (state.insertWide) {
             @Composable fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, click: () -> Unit) {
-                Surface(onClick = click, modifier = Modifier.fillMaxWidth(), shape = GeminiTokens.CardShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(12.dp))
-                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                GeminiActionRow(label, icon, click)
             }
             if (state.canvasMode == CanvasMode.A4_PAGED) action("A4 笔记本设置", Icons.Rounded.AutoStories) { state.activeSheet = WorkspaceSheet.NOTEBOOK }
             action("导出批注 PDF", Icons.Rounded.PictureAsPdf) { exportPdf() }
@@ -133,37 +126,11 @@ internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceA
         }
 
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Pencil 模式（S Pen 专用书写）", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                Text("开启后 S Pen 书写，手指滑动平移画布不误画", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = state.stylusOnly,
-                onCheckedChange = { actions.onToggleStylusOnly(it) }
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("隐藏顶部系统状态栏", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                Text("隐藏时间、电量与通知图标（下滑顶部边缘可临时查看）", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = state.hideStatusBar,
-                onCheckedChange = { actions.onToggleHideStatusBar(it) }
-            )
+        GeminiSectionCard {
+            GeminiSwitchRow("仅用 S Pen 书写", state.stylusOnly, actions::onToggleStylusOnly,
+                "手指用于平移与缩放画布")
+            GeminiSwitchRow("隐藏顶部系统状态栏", state.hideStatusBar, actions::onToggleHideStatusBar,
+                "从顶部边缘下滑可临时查看")
         }
         Spacer(Modifier.height(14.dp))
     }

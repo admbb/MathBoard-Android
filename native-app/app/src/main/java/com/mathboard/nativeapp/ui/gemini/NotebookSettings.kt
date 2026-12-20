@@ -110,13 +110,13 @@ internal fun NotebookSettings(state: GeminiWorkspaceState, actions: GeminiWorksp
                         }
                         Image(preview, null, frame.clip(RoundedCornerShape(5.dp)))
                     }
-                    Text(label, fontSize = 12.sp, color = if (chosen) colors.primary else colors.onSurface)
+                    Text(label, fontSize = 12.sp, color = if (chosen) colors.onPrimaryContainer else colors.onSurface)
                 }
             }
         }
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp, 8.dp, 22.dp, 20.dp)) {
-        Text("A4 笔记本设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(GeminiTokens.SheetHorizontalPadding, 8.dp, GeminiTokens.SheetHorizontalPadding, 20.dp)) {
+        if (!state.insertWide) Text("A4 笔记本设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(state.docTitle, color = colors.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
         if (state.importingArt) LinearProgressIndicator(Modifier.fillMaxWidth())
         toggle("末页上拉松手新增一页", design.pullToAdd) {

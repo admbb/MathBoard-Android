@@ -29,14 +29,14 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun TextInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions) {
     var text by remember(state.editingTextId, state.editingTextInitial) { mutableStateOf(state.editingTextInitial) }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (state.editingTextId != null) "编辑文本注释" else "插入文本注释", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)) {
+        if (!state.insertWide) Text(if (state.editingTextId != null) "编辑文本注释" else "插入文本注释", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
             label = { Text("输入文字内容（支持多行）") },
             minLines = 3,
-            shape = RoundedCornerShape(16.dp),
+            shape = GeminiTokens.FieldShape,
             modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

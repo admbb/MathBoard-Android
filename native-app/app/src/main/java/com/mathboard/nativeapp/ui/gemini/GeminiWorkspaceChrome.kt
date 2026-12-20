@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -131,8 +132,8 @@ fun GeminiWorkspaceOverlay(
                 androidx.activity.compose.BackHandler(enabled = !state.geoGebraOpen && state.activeSheet == null) { actions.toggleCompare() }
                 Row(Modifier.fillMaxSize()) {
                     repeat(2) { i ->
-                        Box(Modifier.weight(if(i==0)state.desk.fraction else 1f-state.desk.fraction).fillMaxHeight().border(if (i == comparison.active.ordinal) 2.dp else 0.5.dp,
-                            if (i == comparison.active.ordinal) Color(0xff1a73e8) else Color.LightGray))
+                        Box(Modifier.weight(if(i==0)state.desk.fraction else 1f-state.desk.fraction).fillMaxHeight().border(if (i == comparison.active.ordinal) 2.dp else 1.dp,
+                            if (i == comparison.active.ordinal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
                     }
                 }
             }
@@ -165,7 +166,8 @@ fun GeminiWorkspaceOverlay(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = GeminiTokens.FrameBorder,
                     tonalElevation = 4.dp,
                     shadowElevation = 4.dp,
                     modifier = Modifier.clip(CircleShape).clickable { actions.onToggleFocusMode() }
@@ -198,16 +200,14 @@ fun GeminiWorkspaceOverlay(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .geminiAuroraBorder(active = true, cornerRadius = 28.dp, strokeWidth = 1.6.dp)
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = GeminiTokens.FrameBorder,
+                    shadowElevation = GeminiTokens.WindowElevation
                 ) {
                     Row(
                         modifier = Modifier
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -337,14 +337,14 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.LAN_SYNC -> LanSyncSheet(
                         state.room, lanSyncClient::getServerUrl,
                         { lanSyncClient.saveServerUrl(it); state.activeSheet = null },
-                        actions::onSyncPush, actions::onSyncPull
+                        actions::onSyncPush, actions::onSyncPull, showTitle = !wideInsert
                     )
                     WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, orcaLanClient, actions)
                     WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
                     WorkspaceSheet.OCR_RESULT -> OcrResultSheet(
                         state.ocrResultLatex, state.ocrResultIsText, { state.ocrResultLatex = it },
                         { target, text, formula -> routeOcr(state, actions, localOcrEngine, target, text, formula) },
-                        localOcrEngine
+                        localOcrEngine, showTitle = !wideInsert
                     )
                 }
             }
@@ -355,15 +355,33 @@ fun GeminiWorkspaceOverlay(
                         .imePadding().padding(top = 64.dp, bottom = 10.dp,
                             start = if (currentSheet == WorkspaceSheet.RENAME_DOC) 10.dp else 0.dp,
                             end = if (currentSheet == WorkspaceSheet.RENAME_DOC) 0.dp else 10.dp)
-                        .fillMaxHeight().width(if (currentSheet == WorkspaceSheet.RUST_CALC) 520.dp else 420.dp)
+                        .fillMaxHeight().width(if (currentSheet == WorkspaceSheet.RUST_CALC) 520.dp else (config.screenWidthDp - 1060).coerceIn(380, 420).dp)
                         .onGloballyPositioned { state.sideSheetBounds = it.boundsInRoot() },
-                    shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp
+                    shape = GeminiTokens.SheetShape, border = GeminiTokens.FrameBorder, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp
                 ) {
                     Column {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (state.insertOpen) TextButton(onClick = { state.activeSheet = null }) { Text("‹  返回插入") }
-                            if (currentSheet == WorkspaceSheet.RUST_CALC) Text("函数图像", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.weight(1f))
+                            if (state.insertOpen) {
+                                IconButton({ state.activeSheet = null }, Modifier.size(38.dp)) {
+                                    Icon(Icons.Rounded.ChevronLeft, "返回插入")
+                                }
+                            }
+                            val title = when (currentSheet) {
+                                WorkspaceSheet.NOTEBOOK -> "A4 笔记本设置"
+                                WorkspaceSheet.BRUSH_PAPER -> "纸张与常用色"
+                                WorkspaceSheet.FORMULA_EDITOR -> "LaTeX 公式编辑器"
+                                WorkspaceSheet.RUST_CALC -> "函数图像"
+                                WorkspaceSheet.VIDEO_INSERT -> "插入视频笔记卡片"
+                                WorkspaceSheet.PAGE_NAV -> "页面导览"
+                                WorkspaceSheet.MORE_HUB -> "导出、同步与偏好"
+                                WorkspaceSheet.RENAME_DOC -> "编辑笔记本信息"
+                                WorkspaceSheet.LAN_SYNC -> "局域网协作与同步"
+                                WorkspaceSheet.SETTINGS -> "设置"
+                                WorkspaceSheet.TEXT_INSERT -> if (state.editingTextId != null) "编辑文本注释" else "插入文本注释"
+                                WorkspaceSheet.OCR_RESULT -> if (state.ocrResultIsText) "手写转文字" else "识别结果"
+                                else -> ""
+                            }
+                            GeminiSectionTitle(title, Modifier.weight(1f))
                             GeminiPinButton(state.insertPinned, { state.insertPinned = it })
                             IconButton(onClick = { state.activeSheet = null }) { Icon(Icons.Rounded.Close, "关闭") }
                         }
@@ -446,9 +464,10 @@ fun GeminiWorkspaceOverlay(
             ) {
                 Surface(
                     shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                    border = GeminiTokens.FrameBorder,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 8.dp,
-                    shadowElevation = 20.dp,
+                    shadowElevation = GeminiTokens.WindowElevation,
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(360.dp)
@@ -459,11 +478,11 @@ fun GeminiWorkspaceOverlay(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                                .padding(start = GeminiTokens.SheetHorizontalPadding, end = 12.dp, top = 12.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("我的书架", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            GeminiSectionTitle("我的书架")
                             IconButton(onClick = { state.showBookshelfDrawer = false }) {
                                 Icon(Icons.Rounded.Close, contentDescription = "关闭书架")
                             }
@@ -579,15 +598,13 @@ private fun GeminiWindowHost(
                         .fillMaxHeight()
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 6.dp,
-                        shadowElevation = 16.dp,
+                        shape = GeminiTokens.SheetShape, border = GeminiTokens.FrameBorder,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shadowElevation = GeminiTokens.WindowElevation,
                         modifier = Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { state.aiBounds = it.boundsInRoot() }
-                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(GeminiTokens.SheetShape)
                     ) {
                         AssistantPanel(
                             chat = chat,
@@ -666,15 +683,13 @@ private fun GeminiWindowHost(
                         .size(width = curW.dp, height = curH.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 8.dp,
-                        shadowElevation = 22.dp,
+                        shape = GeminiTokens.SheetShape, border = GeminiTokens.FrameBorder,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shadowElevation = GeminiTokens.WindowElevation,
                         modifier = Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { state.aiBounds = it.boundsInRoot() }
-                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(GeminiTokens.SheetShape)
                     ) {
                         AssistantPanel(
                             chat = chat,
@@ -747,13 +762,12 @@ private fun GeminiWindowHost(
 
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 8.dp,
-                    shadowElevation = 14.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = GeminiTokens.FrameBorder,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
                         .size(bubbleSizeDp)
-                        .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
                         .pointerInput(maxWpx, maxHpx) {
                             detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                 change.consume()

@@ -10,7 +10,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
-import com.mathboard.nativeapp.collab.host.CollabHostService
+import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -87,9 +93,13 @@ private fun readCode(ctx:Context,uri:Uri):String {
         }
     }
     val scan=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(::decode) }
+    var pendingLocalStart by remember { mutableStateOf<Triple<String,String,String>?>(null) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && room.hosting) CollabHostService.updateRoom(room.code, room.members.size)
-        if (!granted) android.widget.Toast.makeText(ctx, "已关闭通知权限，仍可在系统任务管理中停止服务", android.widget.Toast.LENGTH_LONG).show()
+        pendingLocalStart?.let { (address, displayName, key) ->
+            pendingLocalStart = null
+            if (!granted) Toast.makeText(ctx, "未开启通知权限，切后台后系统可能回收协作服务", Toast.LENGTH_LONG).show()
+            if (!room.running && !room.hosting) room.startLocal(address, displayName, key)
+        }
     }
     val capture=remember {
         val dir=java.io.File(ctx.cacheDir,"room-qr").apply { mkdirs() }
@@ -98,7 +108,6 @@ private fun readCode(ctx:Context,uri:Uri):String {
     val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok->
         if(ok) decode(capture)
     }
-    Text("局域网协作",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     if(!room.running && !room.hosting) {
         var discovered by remember { mutableStateOf("") }
         DisposableEffect(Unit) {
@@ -135,12 +144,14 @@ private fun readCode(ctx:Context,uri:Uri):String {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
             Button({ if (localHost) {
-                if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                val key = if (encrypt) newKey() else ""
+                if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    pendingLocalStart = Triple(selectedAddress, name, key)
                     notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                room.startLocal(selectedAddress, name, if(encrypt) newKey() else "")
+                } else room.startLocal(selectedAddress, name, key)
             }
                 else room.start(url,"",name,if(encrypt) newKey() else "") },
-                enabled=if(localHost) selectedAddress.isNotBlank() else url.isNotBlank()){Text("创建房间")}
+                enabled=if(localHost) pendingLocalStart == null && selectedAddress.isNotBlank() else url.isNotBlank()){Text("创建房间")}
         }
         }
         GeminiSectionCard {
@@ -171,6 +182,7 @@ private fun readCode(ctx:Context,uri:Uri):String {
             Text("房间 "+room.code+" · "+room.members.size+" 人",Modifier.weight(1f))
             TextButton({room.stop()}) {Text("退出房间")}
         }
+        if (room.hosting) HostPowerAdvice()
         if(room.status!="已连接") TextButton({ room.reconnect() }) { Text("重新同步") }
         if(room.link.isNotBlank()) {
             val qr=remember(room.link) {
@@ -198,4 +210,34 @@ private fun readCode(ctx:Context,uri:Uri):String {
         room.status.contains("失败") || room.status.contains("无法") || room.status.contains("错误") -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.primary
     })
+}
+
+@Composable
+private fun HostPowerAdvice() {
+    val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val power = remember(ctx) { ctx.getSystemService(PowerManager::class.java) }
+    var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    DisposableEffect(owner, ctx) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME)
+                unrestricted = power.isIgnoringBatteryOptimizations(ctx.packageName)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    if (unrestricted) {
+        Text("已允许后台无限制运行 · 建议锁屏前保持屏幕常亮或息屏不断网", style = MaterialTheme.typography.bodySmall)
+    } else {
+        Text("本机建房建议保持应用在前台运行，锁屏或切后台可能被系统省电策略断开。",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        FilledTonalButton(onClick = {
+            runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }.recoverCatching {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", ctx.packageName, null)))
+            }.onFailure { Toast.makeText(ctx, "请在系统设置中打开 MathBoard 的电池选项", Toast.LENGTH_LONG).show() }
+        }) { Text("去关闭省电限制") }
+    }
 }

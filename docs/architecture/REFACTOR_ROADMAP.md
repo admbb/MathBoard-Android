@@ -68,3 +68,5 @@ I-01 · DONE · Refactor · feature/media-window 抖音播放器及回归测试�
 I-02 · DONE · Refactor · core/model、storage、math、engine/ink 与 AI 插入链路，富文本卡片、自由套索及相关测试。保持 24 张原任务卡与独立分支不变，验证 G。
 
 I-03 · DONE · Refactor · app/network 与设置页在线多模型、离线镜像配置及测试。保持 24 张原任务卡与独立分支不变，验证 G。
+
+I-04 · DONE · Refactor · app、core/ui-kit 和 feature 统一胶囊、弧形笔宽、底栏避让、侧栏与浮窗外观，不改几何公式。保持 24 张原任务卡与独立分支不变，验证 G。

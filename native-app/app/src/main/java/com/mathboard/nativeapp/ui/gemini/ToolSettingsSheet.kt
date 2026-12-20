@@ -134,7 +134,7 @@ internal fun ToolOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
 @Composable
 private fun Segments(labels: List<String>, index: Int, choose: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceContainerHigh, CircleShape).padding(3.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceContainerHigh, CircleShape).padding(4.dp)) {
         labels.forEachIndexed { i, label ->
             val active = i == index
             Box(Modifier.weight(1f).clip(CircleShape).background(if (active) colors.primary else Color.Transparent)
@@ -174,8 +174,9 @@ private fun SizeDots(values: List<Float>, value: Float, choose: (Float) -> Unit)
             Box(Modifier.weight(1f).height(39.dp).clip(CircleShape)
                 .semantics { contentDescription = "大小第${i+1}档" }
                 .selectable(active, role = Role.RadioButton) { choose(preset) }, contentAlignment = Alignment.Center) {
-                if (active) Box(Modifier.size(34.dp).border(1.8.dp, colors.primary, CircleShape))
-                Box(Modifier.size(sizes[i].dp).background(if (active) colors.primary else colors.onSurface, CircleShape))
+                GeminiBadge(active) {
+                    Box(Modifier.size(sizes[i].dp).background(if (active) colors.onPrimaryContainer else colors.onSurface, CircleShape))
+                }
             }
         }
     }
@@ -210,14 +211,9 @@ private fun Swatches(state: GeminiWorkspaceState, actions: GeminiWorkspaceAction
                     .selectable(active, role = Role.RadioButton) {
                         if (tool == ToolType.LASER) actions.onChangeLaserColor(argb) else actions.onSelectColor(argb)
                     }, contentAlignment = Alignment.Center) {
-                    if (active) Box(Modifier.size(34.dp).border(1.8.dp, colors.primary, CircleShape))
                     val swatch = if (tool == ToolType.HIGHLIGHTER)
                         ink.copy(alpha = .50f + state.highlighterAlpha / 400f) else ink
-                    Box(Modifier.size(25.dp).background(swatch, CircleShape)
-                        .border(.6.dp, colors.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                        if (active) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp),
-                            if (ink.luminance() > .45f) Color.Black else Color.White)
-                    }
+                    GeminiSwatch(swatch, active)
                 }
             }
         }
@@ -232,14 +228,13 @@ private fun ShapeOptions(state: GeminiWorkspaceState, actions: GeminiWorkspaceAc
         shapes.forEachIndexed { i, tool ->
             val both = i == 2
             val selected = state.activeTool == tool && (tool != ToolType.ARROW || state.doubleArrow == both)
-            Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(12.dp))
-                .background(if (selected) colors.primaryContainer else Color.Transparent)
+            Box(Modifier.weight(1f).height(38.dp).clip(CircleShape)
                 .semantics { contentDescription = if (both) "双箭头" else tool.label }
                 .selectable(selected, role = Role.RadioButton) {
                     actions.onSelectTool(tool)
                     if (tool == ToolType.ARROW) actions.onShapeStyle(state.shapeDashed, state.shapeFilled, both)
                 }, contentAlignment = Alignment.Center) {
-                ShapeGlyph(tool, both, if (selected) colors.primary else colors.onSurfaceVariant)
+                GeminiBadge(selected) { ShapeGlyph(tool, both, LocalContentColor.current) }
             }
         }
     }

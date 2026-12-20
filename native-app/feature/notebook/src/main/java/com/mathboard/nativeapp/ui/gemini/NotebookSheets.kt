@@ -66,13 +66,12 @@ fun BookshelfSheet(
     val filtered = docs.filter {
         query.isBlank() || it.title.contains(query, ignoreCase = true) || it.subject.contains(query, ignoreCase = true)
     }
-    val accents = listOf(Color(0xFF0B57D0), Color(0xFF146C43), Color(0xFF7C3AED), Color(0xFFD97706), Color(0xFFC81E1E))
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -95,18 +94,18 @@ fun BookshelfSheet(
             onValueChange = { query = it },
             label = { Text("搜索笔记本标题或学科…") },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = GeminiTokens.FieldShape,
             modifier = Modifier.fillMaxWidth()
         )
-        filtered.forEachIndexed { idx, doc ->
+        filtered.forEach { doc ->
             val active = doc.id == currentId
-            val accent = accents[idx % accents.size]
+            val accent = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = GeminiTokens.CardShape,
                 color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(GeminiTokens.CardShape)
                     .clickable {
                         actions.selectBook(doc.id)
                         closeShelf()
@@ -118,7 +117,7 @@ fun BookshelfSheet(
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(doc.subject, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.weight(1f))
-                            if (active) Text("当前", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            if (active) Text("当前", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accent)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(doc.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -150,7 +149,7 @@ fun PageNavSheet(state: NotebookPanel, actions: NotebookActions) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 8.dp),
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -170,7 +169,7 @@ fun PageNavSheet(state: NotebookPanel, actions: NotebookActions) {
             itemsIndexed(doc.pages) { idx, page ->
                 val isCur = idx == state.pageIndex
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = GeminiTokens.CardShape,
                     color = if (isCur) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .width(132.dp)

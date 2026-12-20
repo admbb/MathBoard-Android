@@ -86,8 +86,10 @@ internal fun ReferenceWindow(d:Studio,signal:Color,tab:Int,progress:String,onTab
                             GeminiSegmentedTabs(listOf("笔记", "PDF", "图库"), tab, onTab)
                             Spacer(Modifier.weight(1f))
                             IconButton({large=!large},Modifier.size(36.dp)) {
-                                Icon(if(large) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                    if(large)"还原预览" else "放大预览",Modifier.size(21.dp))
+                                GeminiBadge(large) {
+                                    Icon(if(large) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                        if(large)"还原预览" else "放大预览",Modifier.size(21.dp))
+                                }
                             }
                             IconButton({d.open=false;d.retract()},Modifier.size(36.dp)) {
                                 Icon(Icons.Rounded.Close,"关闭资料",Modifier.size(19.dp))
@@ -108,7 +110,7 @@ internal fun ReferenceWindow(d:Studio,signal:Color,tab:Int,progress:String,onTab
             Surface(onClick={ d.expanded=true }, modifier=Modifier.offset(y=(maxHeight*.35f-36.dp).coerceAtLeast(0.dp))
                 .size(36.dp,76.dp).systemGestureExclusion(),
                 shape=RoundedCornerShape(topEnd=18.dp,bottomEnd=18.dp),color=colors.surfaceContainerLow,
-                shadowElevation=4.dp,border=BorderStroke(.6.dp,colors.outlineVariant)) {
+                shadowElevation=4.dp,border=GeminiTokens.FrameBorder) {
               Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                 Icon(when(tab){0->Icons.Rounded.MenuBook;1->Icons.Rounded.PictureAsPdf;else->Icons.Rounded.PhotoLibrary},
                     null,Modifier.size(17.dp),colors.primary)

@@ -58,7 +58,7 @@ private fun RangeMenu(card: GraphCard, close: () -> Unit, update: (GraphCard) ->
                     repeat(2) { col ->
                         val i = 2*row+col
                         OutlinedTextField(values[i], { v -> values = values.toMutableList().also { it[i] = v } },
-                            Modifier.weight(1f), singleLine = true, label = {
+                            Modifier.weight(1f), shape = GeminiTokens.FieldShape, singleLine = true, label = {
                                 Text(listOf("x 最小", "x 最大", "y 最小", "y 最大")[i])
                             })
                     }

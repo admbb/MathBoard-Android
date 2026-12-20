@@ -301,13 +301,12 @@ fun GeoGebraWindowHost(
 
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 8.dp,
-                    shadowElevation = 14.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = GeminiTokens.FrameBorder,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
                         .size(bubbleSizeDp)
-                        .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
                         .pointerInput(maxWpx, maxHpx) {
                             detectDragGestures(onDragEnd = { persistBounds() }) { change, dragAmount ->
                                 change.consume()
@@ -593,6 +592,7 @@ private fun GeoGebraModeDialog(
     onDismiss: () -> Unit
 ) {
     AlertDialog(
+        shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
         onDismissRequest = onDismiss,
         title = { Text("切换离线 GeoGebra 模式", fontWeight = FontWeight.SemiBold) },
         text = {
@@ -600,7 +600,7 @@ private fun GeoGebraModeDialog(
                 controller.modes.forEach { (key, title, desc) ->
                     val selected = key == currentMode
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = GeminiTokens.FieldShape,
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -631,6 +631,7 @@ private fun GeoGebraTemplatesDialog(
     val customTemplates = remember(refreshTick) { controller.loadCustomTemplates() }
 
     AlertDialog(
+        shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
         onDismissRequest = onDismiss,
         title = { Text("GeoGebra 教学模板库", fontWeight = FontWeight.SemiBold) },
         text = {
@@ -699,11 +700,11 @@ private fun GeoGebraTemplatesDialog(
                                 Text(tpl.name, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
                                 Text("模式：${tpl.mode}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                                 Text(
                                     tpl.category,
                                     fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
@@ -723,6 +724,7 @@ private fun GeoGebraSaveTemplateDialog(
 ) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
+        shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
         onDismissRequest = onDismiss,
         title = { Text("保存为本地模板", fontWeight = FontWeight.SemiBold) },
         text = {
@@ -731,7 +733,7 @@ private fun GeoGebraSaveTemplateDialog(
                 onValueChange = { name = it },
                 label = { Text("例如：圆锥曲线切线动态模板") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = GeminiTokens.FieldShape,
                 modifier = Modifier.fillMaxWidth()
             )
         },

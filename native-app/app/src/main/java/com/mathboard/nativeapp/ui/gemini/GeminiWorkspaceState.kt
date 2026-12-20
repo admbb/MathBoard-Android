@@ -48,6 +48,7 @@ class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState, MediaWindowSt
         PagePreview(page, theme, index)
 
     internal val comparisonDesk = object : ComparisonDesk {
+        override val panel get() = desk.panel
         override val fraction get() = desk.fraction
         override fun adjust(value: Float) = desk.adjust(value)
         override fun openReference(folder: Boolean) {

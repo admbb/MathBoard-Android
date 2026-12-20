@@ -97,20 +97,31 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
         val end = start + span
         val topStart = maxOf(start, (state.topLeftBounds?.right ?: origin.x) - origin.x + gap).coerceAtMost(end)
         val topEnd = minOf(end, (state.topRightBounds?.left ?: (origin.x + screen)) - origin.x - gap).coerceAtLeast(topStart)
-        val dockStart = if (edge == DockEdge.TOP) topStart else start
+        val wheelVisible = state.wheelExpanded && state.activeTool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER)
+        val wheelClearancePx by animateFloatAsState(
+            if (edge == DockEdge.BOTTOM && wheelVisible) with(density) { 208.dp.toPx() } else 0f,
+            spring(stiffness = 520f), label = "dockWheelClearance"
+        )
+        // Keep the measurement limit independent of the old width so a scrolling dock can shrink.
+        val clearStart = maxOf(start, wheelClearancePx).coerceAtMost(maxOf(start, end - 10 * gap))
+        val bottomStart = if (end - clearStart < dockSize.width) (end - dockSize.width).coerceAtLeast(start) else clearStart
+        val dockStart = when (edge) {
+            DockEdge.TOP -> topStart
+            DockEdge.BOTTOM -> bottomStart
+            else -> start
+        }
         val dockEnd = if (edge == DockEdge.TOP) topEnd else end
         val dockSpan = (dockEnd - dockStart).coerceAtLeast(0f)
         val activeInk = Color(state.activeColor)
         val pagerWidth = maxOf(pagerSize.width.toFloat(), 16 * gap)
         val pagerHeight = maxOf(pagerSize.height.toFloat(), 4 * gap)
-        val reserve = if (state.compare == null && edge == DockEdge.BOTTOM && span > pagerWidth + 23 * gap) pagerWidth + gap else 0f
+        val reserve = if (state.compare == null && edge == DockEdge.BOTTOM && end - clearStart > pagerWidth + 23 * gap) pagerWidth + gap else 0f
         val lowerPager = edge != DockEdge.BOTTOM || reserve > 0
         val pagerY = h - pagerHeight - if (lowerPager) 0f else 6 * gap
         if (state.compare == null) PagePill(state, actions, Modifier.align(Alignment.TopStart)
             .offset { IntOffset((end - pagerWidth).coerceAtLeast(0f).roundToInt(), pagerY.coerceAtLeast(0f).roundToInt()) }
             .onSizeChanged { pagerSize = it })
 
-        val wheelVisible = state.wheelExpanded && state.activeTool in listOf(ToolType.PEN, ToolType.PENCIL, ToolType.HIGHLIGHTER, ToolType.ERASER)
         val railHeight = (when {
             edge == DockEdge.RIGHT -> pagerY - gap
             edge == DockEdge.LEFT && wheelVisible -> h - with(density) { 205.dp.toPx() }
@@ -147,6 +158,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                 .background(MaterialTheme.colorScheme.primary, CircleShape))
         }
 
+        val widthLimit = if (edge == DockEdge.BOTTOM) end - clearStart else dockSpan
         val dockModifier = Modifier.offset {
             // Measurement can complete before the next composition (e.g. waking from sleep).
             val measured = dockSize
@@ -155,11 +167,11 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                     .coerceAtLeast(start).roundToInt(), (h - measured.height).coerceAtLeast(0f).roundToInt())
             else IntOffset(pos.x.roundToInt(), pos.y.roundToInt())
         }
-            .sizeIn(maxWidth = with(density) { (dockSpan - reserve).coerceAtLeast(0f).toDp() },
+            .sizeIn(maxWidth = with(density) { (widthLimit - reserve).coerceAtLeast(0f).toDp() },
                 maxHeight = with(density) { railHeight.toDp() }).onSizeChanged { dockSize = it }
         Surface(modifier = dockModifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
             shadowElevation = elevation,
-            border = BorderStroke(.6.dp, if (point != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+            border = BorderStroke(1.dp, if (point != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
             val grip: @Composable () -> Unit = {
                 val latestPos by rememberUpdatedState(pos)
                 Box(Modifier.size(if (vertical) 40.dp else 32.dp, if (vertical) 32.dp else 40.dp)
@@ -308,7 +320,7 @@ private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActi
                 .graphicsLayer { scaleX = 1f - back * .12f; scaleY = scaleX; alpha = 1f - back * .5f }
                 .width(width).heightIn(max = with(density) { maxH.coerceAtLeast(0f).toDp() })
                 .onSizeChanged { measured = it }, shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shadowElevation = 8.dp, border = BorderStroke(.6.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                shadowElevation = 8.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 Box(Modifier.padding(
                     start = if (edge == DockEdge.LEFT) arrow else 0.dp,
                     end = if (edge == DockEdge.RIGHT) arrow else 0.dp,
@@ -359,14 +371,17 @@ private fun DockButton(label: String, active: Boolean, slot: androidx.compose.ui
                        press: () -> Unit, glyph: @Composable (Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.size(slot).clip(CircleShape)
-        .background(if (active) colors.primaryContainer else Color.Transparent)
         .semantics { contentDescription = label; selected = active }
         .clickable(enabled = enabled, role = Role.Button, onClick = press), contentAlignment = Alignment.Center) {
-        glyph(when {
-            active -> colors.primary
-            enabled -> colors.onSurfaceVariant
-            else -> colors.onSurfaceVariant.copy(alpha = 0.32f)
-        })
+        Box(Modifier.size(minOf(slot, 34.dp))
+            .background(if (active) colors.primaryContainer else Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center) {
+            glyph(when {
+                active -> colors.onPrimaryContainer
+                enabled -> colors.onSurfaceVariant
+                else -> colors.onSurfaceVariant.copy(alpha = 0.32f)
+            })
+        }
     }
 }
 

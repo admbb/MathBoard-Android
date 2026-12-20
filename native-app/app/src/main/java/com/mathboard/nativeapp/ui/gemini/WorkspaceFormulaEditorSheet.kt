@@ -79,22 +79,22 @@ internal fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWork
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)
     ) {
-        Text("LaTeX 公式编辑器", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (!state.insertWide) Text("LaTeX 公式编辑器", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
             if (NativeMathRenderer.isPublicationFontReady) "KaTeX 专业数学印刷字体实时排版" else "实时原生公式排版",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = GeminiTokens.CardShape,
             color = previewSurfaceColor,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(92.dp)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, GeminiTokens.CardShape)
         ) {
             AndroidView(
                 factory = { ctx -> LiveLatexPreviewView(ctx).apply { textColor = inkColor; this.latex = latex } },
@@ -128,7 +128,7 @@ internal fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWork
             onValueChange = { latex = it },
             label = { Text("输入 LaTeX（支持 $...$ / $$...$$ 多块拆分）") },
             minLines = 2,
-            shape = RoundedCornerShape(16.dp),
+            shape = GeminiTokens.FieldShape,
             modifier = Modifier.fillMaxWidth()
         )
         Row(

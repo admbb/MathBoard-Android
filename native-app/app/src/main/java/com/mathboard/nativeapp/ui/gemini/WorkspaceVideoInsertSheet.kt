@@ -42,10 +42,10 @@ internal fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorksp
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)
     ) {
-        Text("插入视频笔记卡片", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (!state.insertWide) Text("插入视频笔记卡片", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("可直接粘贴抖音分享文案、B 站或 YouTube 链接。视频受限时可从卡片外部打开。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FilledTonalButton(
             onClick = {
@@ -64,7 +64,7 @@ internal fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorksp
             onValueChange = { url = it },
             label = { Text("视频链接、抖音分享文案或 BV 号") },
             maxLines = 4,
-            shape = RoundedCornerShape(16.dp),
+            shape = GeminiTokens.FieldShape,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
@@ -72,7 +72,7 @@ internal fun VideoInsertSheet(state: GeminiWorkspaceState, actions: GeminiWorksp
             onValueChange = { ts = it },
             label = { Text("时间戳备注（例如 05:20）") },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = GeminiTokens.FieldShape,
             modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

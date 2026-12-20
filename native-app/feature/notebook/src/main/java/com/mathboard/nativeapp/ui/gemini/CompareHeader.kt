@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.mathboard.nativeapp.model.CanvasMode
 
@@ -30,7 +31,7 @@ fun CompareHeader(state: SplitCompareState, actions: NotebookActions, tick: Int,
                     verticalAlignment=Alignment.CenterVertically) {
                     if (state.active.ordinal == i) Box(Modifier.padding(start=7.dp).size(7.dp).background(MaterialTheme.colorScheme.primary,CircleShape))
                     Box {
-                        Row(Modifier.clickable {menu=true}.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){ Icon(Icons.Rounded.Book,"选本",Modifier.size(17.dp)); Text(p.doc.title,Modifier.widthIn(max=116.dp),fontSize=14.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis);Icon(Icons.Rounded.ArrowDropDown,null,Modifier.size(16.dp)) }
+                        Row(Modifier.clip(CircleShape).clickable {menu=true}.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){ Icon(Icons.Rounded.Book,"选本",Modifier.size(17.dp)); Text(p.doc.title,Modifier.widthIn(max=116.dp),fontSize=14.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis);Icon(Icons.Rounded.ArrowDropDown,null,Modifier.size(16.dp)) }
                         DropdownMenu(menu,{ menu = false }) {
                             if (menu) {
                                 val docs by produceState(emptyList<com.mathboard.nativeapp.storage.BookSummary>(),tick) {
@@ -72,7 +73,14 @@ fun CompareHeader(state: SplitCompareState, actions: NotebookActions, tick: Int,
             }
             }
             if (i == 0) WorkspacePill {
-                IconButton({desk.toggleProjection()},Modifier.size(38.dp)){Icon(Icons.Rounded.Cast,"投屏",Modifier.size(20.dp))}
+                val colors = MaterialTheme.colorScheme
+                IconButton({ desk.toggleProjection() }, Modifier.size(38.dp)) {
+                    Box(Modifier.size(34.dp).background(if (desk.panel) colors.primaryContainer else Color.Transparent, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Cast, "投屏", Modifier.size(20.dp),
+                            if (desk.panel) colors.onPrimaryContainer else colors.onSurface)
+                    }
+                }
                 IconButton(actions::swapPanes,Modifier.size(38.dp)){Icon(Icons.Rounded.SwapHoriz,"交换两栏")}
                 IconButton({actions.copyAcross(true)},Modifier.size(38.dp)){Icon(Icons.Rounded.ContentCopy,"复制整页到另一侧",Modifier.size(19.dp))}
                 VerticalDivider(Modifier.height(18.dp))

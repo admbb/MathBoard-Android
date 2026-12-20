@@ -463,13 +463,12 @@ fun VideoPlayerWindowHost(
 
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 8.dp,
-                    shadowElevation = 14.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = GeminiTokens.FrameBorder,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
                         .size(bubbleSizeDp)
-                        .geminiAuroraBorder(active = true, cornerRadius = 29.dp, strokeWidth = 2.dp)
                         .pointerInput(maxWpx, maxHpx) {
                             detectDragGestures(
                                 onDragEnd = { persistBounds() }
@@ -592,12 +591,12 @@ private fun VideoWindowContent(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(6.dp))
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                     Text(
                         text = platformLabel,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
@@ -713,6 +712,8 @@ private fun VideoActionChip(
     }
 }
 
+// The official player can render a fixed portrait surface inside a landscape window.
+// Resize the iframe only. Leave the player's controls and content untouched.
 private const val DOUYIN_FIT = """
 <script>
 (() => {

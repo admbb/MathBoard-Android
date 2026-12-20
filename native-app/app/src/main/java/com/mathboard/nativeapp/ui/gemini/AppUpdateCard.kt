@@ -185,7 +185,7 @@ internal fun AppUpdateCard() {
     GeminiSectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             GeminiSectionTitle("应用更新")
-            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
                     Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
             }
@@ -223,7 +223,9 @@ internal fun AppUpdateCard() {
         }
     }
     val notes = release?.notes.orEmpty()
-    if (showNotes && notes.isNotBlank()) AlertDialog(onDismissRequest = { showNotes = false },
+    if (showNotes && notes.isNotBlank()) AlertDialog(
+        shape = GeminiTokens.SheetShape, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+        onDismissRequest = { showNotes = false },
         title = { Text("更新日志") },
         text = { Text(notes, Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { showNotes = false }) { Text("关闭") } })

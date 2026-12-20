@@ -13,11 +13,11 @@ internal fun MediaWindowFrame(
     content: @Composable () -> Unit
 ) {
     FloatingWindowScaffold(
-        modifier = modifier.fillMaxSize()
-            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = if (docked) 1.4.dp else 1.6.dp)
-            .clip(GeminiTokens.SheetShape),
-        tonalElevation = if (docked) 6.dp else 8.dp,
-        shadowElevation = if (docked) 16.dp else 22.dp,
+        modifier = modifier.fillMaxSize().clip(GeminiTokens.SheetShape),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+        border = GeminiTokens.FrameBorder,
+        tonalElevation = if (docked) 0.dp else 2.dp,
+        shadowElevation = GeminiTokens.WindowElevation,
         content = content
     )
 }

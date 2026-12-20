@@ -219,3 +219,9 @@ Card ID | I-03
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (145+2, 16 KB)
 Risks & Notes | 兼容原模型 ID，保留 Q4 和 Q8 切换。未联网调用外部模型。
 Next Card ID | I-04
+
+Date & Commit | 2026-12-20 · refactor(i-04): unify controls and floating panels across workspace modules
+Card ID | I-04
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (145+2, 16 KB)
+Risks & Notes | 保留共享浮窗壳与模块接口，WheelLayout 未改，未实测主题和触控。
+Next Card ID | I-05

@@ -59,7 +59,7 @@ private fun CurveCard(index: Int, row: CurveRow, selected: Boolean, editing: Boo
     var palette by remember { mutableStateOf(false) }
     val color = Color(row.color)
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
+    val shape = GeminiTokens.CardShape
     Surface(Modifier.fillMaxWidth(), shape = shape, color = scheme.surface,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) color else scheme.outlineVariant)) {
         Row(Modifier.height(64.dp), verticalAlignment=Alignment.CenterVertically) {
@@ -72,9 +72,8 @@ private fun CurveCard(index: Int, row: CurveRow, selected: Boolean, editing: Boo
                     Row(Modifier.padding(horizontal=6.dp)) {
                         FunctionPlot.colors.forEachIndexed { i,c ->
                             IconButton(onClick={change(row.copy(color=c));palette=false}, Modifier.size(40.dp)) {
-                                Box(Modifier.size(26.dp).background(Color(c),CircleShape)
-                                    .semantics { contentDescription="颜色 ${i+1}" },contentAlignment=Alignment.Center) {
-                                    if (c == row.color) Icon(Icons.Rounded.Check,null,tint=Color.White,modifier=Modifier.size(18.dp))
+                                Box(Modifier.semantics { contentDescription="颜色 ${i+1}" }) {
+                                    GeminiSwatch(Color(c), c == row.color)
                                 }
                             }
                         }
@@ -359,7 +358,9 @@ private fun GraphEditor.GraphLayout(
         val split=maxWidth>=680.dp
         val compact=maxHeight<480.dp
         Surface(Modifier.fillMaxWidth(if(embedded) 1f else if(wide) .85f else .98f).fillMaxHeight(if(embedded) 1f else if(compact) .99f else .91f),
-            shape=RoundedCornerShape(if(embedded) 0.dp else 24.dp),shadowElevation=if(embedded) 0.dp else 10.dp,color=scheme.surface) {
+            shape=if (embedded) RoundedCornerShape(0.dp) else GeminiTokens.SheetShape,
+            border=if (embedded) null else GeminiTokens.FrameBorder,
+            shadowElevation=if(embedded) 0.dp else GeminiTokens.WindowElevation,color=scheme.surfaceContainerLow) {
             Column {
                 GraphHeader(compact, wide, split, embedded, editing, valid, graph, sendToGeoGebra, saveGraph, dismiss)
                 HorizontalDivider(color=scheme.outlineVariant)
