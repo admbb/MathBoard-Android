@@ -81,3 +81,9 @@ Card ID | P1-07
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (131+2, 16 KB)
 Risks & Notes | 复用 855 镜像策略与测试。设置页编辑器仍在原工作区，独立分支读取已保存的镜像配置。
 Next Card ID | P1-08
+
+Date & Commit | 2026-12-20 · refactor(p1-08): expose shared Compose tokens before relocation
+Card ID | P1-08
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (131+2, 16 KB)
+Risks & Notes | 仅移除 internal，不变更 UI。
+Next Card ID | P1-08

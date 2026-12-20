@@ -48,3 +48,5 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | P3-07 | TODO | Refactor | GeoGebra 与视频共用浮窗壳，清理失效装配，Release 对齐与最终依赖验收 | 改资源、符号或发布 | feature/media-window、core/ui-kit、S、B、scripts/check-architecture.sh、.github/workflows/ci.yml | G + R |
 
 P1-01 补充 · DONE · Refactor · S/storage/VersionHistoryStore.kt 仅公开历史记录合同，保持 P1-03 纯搬迁。验证 G。
+
+P1-08 前置 · DONE · Refactor · U/GeminiDesignTokens.kt 仅公开跨模块控件，不调整 UI。验证 G。

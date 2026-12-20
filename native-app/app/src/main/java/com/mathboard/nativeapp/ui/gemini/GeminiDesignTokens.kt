@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal object GeminiTokens {
+object GeminiTokens {
     val SheetShape = RoundedCornerShape(24.dp)
     val CardShape = RoundedCornerShape(16.dp)
     val FieldShape = RoundedCornerShape(14.dp)
@@ -28,19 +28,19 @@ internal object GeminiTokens {
 }
 
 @Composable
-internal fun GeminiSectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun GeminiSectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = GeminiTokens.CardShape, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing), content = content)
     }
 }
 
 @Composable
-internal fun GeminiSectionTitle(text: String, modifier: Modifier = Modifier) {
+fun GeminiSectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
-internal fun GeminiStatusDot(text: String, color: Color, modifier: Modifier = Modifier) {
+fun GeminiStatusDot(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -48,7 +48,7 @@ internal fun GeminiStatusDot(text: String, color: Color, modifier: Modifier = Mo
 }
 
 @Composable
-internal fun GeminiSwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit,
+fun GeminiSwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit,
     subtitle: String? = null, enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
@@ -60,7 +60,7 @@ internal fun GeminiSwitchRow(title: String, checked: Boolean, onChange: (Boolean
 }
 
 @Composable
-internal fun GeminiSegmentedTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun GeminiSegmentedTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(3.dp),
         verticalAlignment = Alignment.CenterVertically) {
         labels.forEachIndexed { i, title ->
@@ -75,7 +75,7 @@ internal fun GeminiSegmentedTabs(labels: List<String>, selected: Int, onSelect: 
 }
 
 @Composable
-internal fun GeminiPinButton(pinned: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun GeminiPinButton(pinned: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     IconToggleButton(checked = pinned, onCheckedChange = onChange, modifier = modifier) {
         Icon(if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
             if (pinned) "取消钉住" else "钉住", Modifier.size(20.dp).rotate(if (pinned) 0f else 45f),
