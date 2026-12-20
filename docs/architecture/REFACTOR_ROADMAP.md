@@ -54,3 +54,5 @@ P1-08 前置 · DONE · Refactor · U/GeminiDesignTokens.kt 仅公开跨模块�
 P3-01 前置 · DONE · Refactor · U 中书架与对照的状态、操作、预览和公共胶囊。仅拆接口与跨模块装配，验证 G。
 
 P3-02 前置 · DONE · Refactor · U 计算器状态与绘图回调、窗口模式归入 WindowLayoutStore，后续原样移到 core/storage。仅拆接口与跨模块装配，验证 G。
+
+P3-03 前置 · DONE · Refactor · S/collab、S/WorkspaceBootstrap.kt、U 中协作装配、公开跨模块回归测试入口。仅拆接口与跨模块装配，验证 G。

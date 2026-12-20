@@ -1,13 +1,12 @@
 package com.mathboard.nativeapp.collab
 
-import com.mathboard.nativeapp.MainActivity
 import com.mathboard.nativeapp.model.*
 import java.io.File
 import java.util.Base64
 import kotlinx.serialization.json.*
 
-internal class RoomAssets(private val activity:MainActivity,private val client:LanCollabClient) {
-    private val art=File(activity.filesDir,"notebook_art")
+internal class RoomAssets(private val activity:CollabWorkspace,private val client:LanCollabClient) {
+    private val art=File(activity.context.filesDir,"notebook_art")
     private val repo=activity.repository
     private val sent=mutableMapOf<String,String>()
     private val received=mutableMapOf<String,String>()

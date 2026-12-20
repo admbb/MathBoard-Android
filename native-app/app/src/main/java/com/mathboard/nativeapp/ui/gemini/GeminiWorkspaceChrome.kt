@@ -338,7 +338,11 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.PAGE_NAV -> PageNavSheet(state, actions)
                     WorkspaceSheet.MORE_HUB -> MoreHubSheet(state, actions)
                     WorkspaceSheet.RENAME_DOC -> RenameDocSheet(state, actions)
-                    WorkspaceSheet.LAN_SYNC -> LanSyncSheet(state, lanSyncClient, actions)
+                    WorkspaceSheet.LAN_SYNC -> LanSyncSheet(
+                        state.room, lanSyncClient::getServerUrl,
+                        { lanSyncClient.saveServerUrl(it); state.activeSheet = null },
+                        actions::onSyncPush, actions::onSyncPull
+                    )
                     WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, orcaLanClient, actions)
                     WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
                     WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions, localOcrEngine)

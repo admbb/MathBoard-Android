@@ -147,3 +147,9 @@ Card ID | P3-02
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | 6 个文件原样迁移，窗口配置归 storage，极光描边归 ui-kit。
 Next Card ID | P3-03
+
+Date & Commit | 2026-12-20 · refactor(p3-03): isolate collaboration workspace and sync callbacks
+Card ID | P3-03 前置
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | 协作宿主改用应用上下文与工作区接口，保留原房间协议。
+Next Card ID | P3-03

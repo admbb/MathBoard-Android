@@ -22,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mathboard.nativeapp.network.LanSyncClient
+import com.mathboard.nativeapp.collab.CollabSessionController
 import kotlinx.coroutines.launch
 
 /**
@@ -30,28 +30,34 @@ import kotlinx.coroutines.launch
  * Floats transparently above the 90Hz pure Kotlin + Rust MathBoardCanvasView.
  */
 @Composable
-internal fun LanSyncSheet(state: GeminiWorkspaceState, lanSyncClient: LanSyncClient, actions: GeminiWorkspaceActions) {
-    var url by remember { mutableStateOf(lanSyncClient.getServerUrl()) }
+fun LanSyncSheet(
+    room: CollabSessionController?,
+    serverUrl: () -> String,
+    save: (String) -> Unit,
+    push: suspend (String) -> String,
+    pull: suspend (String) -> String
+) {
+    var url by remember { mutableStateOf(serverUrl()) }
     var status by remember { mutableStateOf("可与桌面端 / Homelab Sync 服务双向同步当前笔记本。") }
     val scope = rememberCoroutineScope()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = GeminiTokens.SheetHorizontalPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(GeminiTokens.SectionSpacing)) {
-        state.room?.let { CollabRoomSheet(it) }
+        room?.let { CollabRoomSheet(it) }
         GeminiSectionCard {
         GeminiSectionTitle("多设备同步")
         OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("MathBoard Sync HTTPS 地址") }, singleLine = true, shape = GeminiTokens.FieldShape, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilledTonalButton(onClick = {
                 status = "正在上传…"
-                scope.launch { status = actions.onSyncPush(url) }
+                scope.launch { status = push(url) }
             }) { Text("上传当前笔记") }
             FilledTonalButton(onClick = {
                 status = "正在拉取…"
-                scope.launch { status = actions.onSyncPull(url) }
+                scope.launch { status = pull(url) }
             }) { Text("拉取云端版本") }
         }
         Text(status, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Button(onClick = { lanSyncClient.saveServerUrl(url); state.activeSheet = null }) { Text("保存并关闭") }
+            Button(onClick = { save(url) }) { Text("保存并关闭") }
         }
         }
         Spacer(Modifier.height(14.dp))

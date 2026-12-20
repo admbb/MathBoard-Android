@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** Local relay. Room metadata is ephemeral; blobs live only in its private cache directory. */
-internal class EmbeddedCollabServer(private val blobs: File, private val asset: (String) -> ByteArray?) {
+class EmbeddedCollabServer(private val blobs: File, private val asset: (String) -> ByteArray?) {
     private data class Member(val id: String, val name: String, val host: Boolean, val ticket: String,
         val resume: String, val socket: DefaultWebSocketServerSession) {
         val queue = Channel<String>(Channel.UNLIMITED)
@@ -40,7 +40,7 @@ internal class EmbeddedCollabServer(private val blobs: File, private val asset: 
     private val rooms = ConcurrentHashMap<String, Room>()
     // Includes in-flight uploads. Unique commits retain their reservation.
     private val allocated = AtomicLong()
-    internal val allocatedBytes get() = allocated.get()
+    val allocatedBytes get() = allocated.get()
     private val blobLock = Any()
     private var server: ApplicationEngine? = null
     private var cleanup: java.util.concurrent.ScheduledExecutorService? = null

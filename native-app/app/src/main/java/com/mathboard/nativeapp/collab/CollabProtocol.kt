@@ -9,11 +9,11 @@ internal val wire = Json { encodeDefaults=true; ignoreUnknownKeys=true }
 internal val safeId = Regex("[A-Za-z0-9_-]{1,128}")
 
 @Serializable
-internal data class Stamp(val version:Long=0,val nonce:Int=0) : Comparable<Stamp> {
+data class Stamp(val version:Long=0,val nonce:Int=0) : Comparable<Stamp> {
     override fun compareTo(other:Stamp) = compareValuesBy(this,other,Stamp::version,Stamp::nonce)
 }
 
-internal data class Change(val page:String,val kind:String,val value:BoardElement) {
+data class Change(val page:String,val kind:String,val value:BoardElement) {
     val key get() = "$page:$kind:${value.id}"
     val stamp get() = Stamp(value.version,value.versionNonce)
     fun encode():JsonObject {
@@ -73,7 +73,7 @@ internal fun NotePage.eachElement(action:(Change)->Unit) {
 }
 
 /** Detached values, including tombstones, live for the lifetime of one room only. */
-internal class CollabReconciler {
+class CollabReconciler {
     private val latest=linkedMapOf<String,Change>()
     fun vector()=latest.mapValues { it.value.stamp }
     fun missing(peer:Map<String,Stamp>)=latest.values.filter { it.stamp > (peer[it.key] ?: Stamp(-1)) }

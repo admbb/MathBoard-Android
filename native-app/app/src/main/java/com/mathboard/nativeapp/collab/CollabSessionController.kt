@@ -3,7 +3,9 @@ package com.mathboard.nativeapp.collab
 import android.graphics.*
 import android.os.SystemClock
 import androidx.compose.runtime.*
-import com.mathboard.nativeapp.*
+import com.mathboard.nativeapp.storage.NativePdfEngine
+import com.mathboard.nativeapp.storage.NotebookRepository
+import com.mathboard.nativeapp.storage.NotebookWrites
 import com.mathboard.nativeapp.canvas.MathBoardCanvasView
 import com.mathboard.nativeapp.model.*
 import kotlinx.coroutines.*
@@ -14,7 +16,19 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import com.mathboard.nativeapp.collab.host.CollabHostService
 
-internal class CollabSessionController(private val a:MainActivity) {
+interface CollabWorkspace {
+    val context: android.content.Context
+    val comparing: Boolean
+    val canvasView: MathBoardCanvasView
+    val pdfEngine: NativePdfEngine
+    val repository: NotebookRepository
+    val writes: NotebookWrites
+    var currentDoc: NotebookDoc
+    fun loadActivePageIntoCanvas(resetView: Boolean)
+    fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean)
+}
+
+class CollabSessionController(private val a: CollabWorkspace) {
     var status by mutableStateOf("")
     var code by mutableStateOf("")
     var link by mutableStateOf("")
@@ -26,7 +40,7 @@ internal class CollabSessionController(private val a:MainActivity) {
     var hosting by mutableStateOf(false)
     private var session:Session?=null
     fun startLocal(ip: String, name: String, key: String) {
-        if (a.uiState.compare != null) { status = "请先退出左右对照"; return }
+        if (a.comparing) { status = "请先退出左右对照"; return }
         if (running || hosting) return
         hosting = true
         status = "正在启动本机服务…"
@@ -45,13 +59,13 @@ internal class CollabSessionController(private val a:MainActivity) {
             stop()
             if (error != null) status = error
         }
-        runCatching { CollabHostService.start(a, ip) }.onFailure {
+        runCatching { CollabHostService.start(a.context, ip) }.onFailure {
             hosting = false; CollabHostService.onReady = null; CollabHostService.onStopped = null; CollabHostService.onAddressChanged = null
             status = "本机服务启动失败：${it.message}"
         }
     }
     fun start(url:String,room:String,name:String,key:String,publicAddress:String=url) {
-        if(a.uiState.compare!=null) {status="请先退出左右对照";return}
+        if(a.comparing) {status="请先退出左右对照";return}
         if(running) return
         runCatching {
             val s=Session(url.trimEnd('/'),room,name,key,publicAddress.trimEnd('/'))
@@ -60,7 +74,7 @@ internal class CollabSessionController(private val a:MainActivity) {
     }
     fun stop() {
         session?.close();session=null;running=false;members=emptyList()
-        if (hosting) { hosting = false; CollabHostService.onReady = null; CollabHostService.onStopped = null; CollabHostService.onAddressChanged = null; CollabHostService.stop(a) }
+        if (hosting) { hosting = false; CollabHostService.onReady = null; CollabHostService.onStopped = null; CollabHostService.onAddressChanged = null; CollabHostService.stop(a.context) }
         link="";code="";host=false;edit=false;follow=true;status=""
     }
     fun policy(write:Boolean,lock:Boolean,kick:String="")=session?.client?.policy(write,lock,kick)

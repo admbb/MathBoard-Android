@@ -105,7 +105,7 @@ private fun MainActivity.mountBoard() {
         listener = this@mountBoard
     }
     rootFrame.addView(canvasView)
-    uiState.room = com.mathboard.nativeapp.collab.CollabSessionController(this)
+    uiState.room = com.mathboard.nativeapp.collab.CollabSessionController(RoomWorkspace(this))
     uiState.desk.activity = this
     uiState.desk.resize = { fraction ->
         splitRow?.let { row ->
@@ -229,4 +229,18 @@ private fun MainActivity.mountChrome() {
     workspace.editing.value?.let { card ->
         if (canvasView.referenceTarget().geogebras.any { it === card }) onGeoGebraCardTapped(card) else geoGebraSidebar.exitCard()
     }
+}
+
+private class RoomWorkspace(private val activity: MainActivity) : com.mathboard.nativeapp.collab.CollabWorkspace {
+    override val context get() = activity.applicationContext
+    override val comparing get() = activity.uiState.compare != null
+    override val canvasView get() = activity.canvasView
+    override val pdfEngine get() = activity.pdfEngine
+    override val repository get() = activity.repository
+    override val writes get() = activity.writes
+    override var currentDoc: com.mathboard.nativeapp.model.NotebookDoc
+        get() = activity.currentDoc
+        set(value) { activity.currentDoc = value }
+    override fun loadActivePageIntoCanvas(resetView: Boolean) = activity.loadActivePageIntoCanvas(resetView)
+    override fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean) = activity.onHistoryChanged(canUndo, canRedo)
 }
