@@ -110,7 +110,9 @@ fun VideoPlayerWindowHost(
     val isLocalVideo = remember(video.sourceUrl) {
         video.sourceUrl.startsWith("content://") || video.sourceUrl.startsWith("file://")
     }
-    var useWebFallback by remember(video.id) { mutableStateOf(false) }
+    val playerLabel = if (embedSpec.useIframeWrapper && embedSpec.platformLabel == "抖音")
+        "抖音播放器" else embedSpec.platformLabel
+    var useWebFallback by remember(video.id, embedSpec.embedUrl) { mutableStateOf(false) }
 
     val saved = remember {
         WindowLayoutStore.load(
@@ -177,7 +179,8 @@ fun VideoPlayerWindowHost(
                 iframe{width:100%;height:100%;border:0;display:block;}</style></head>
                 <body><iframe src="$safeUrl" scrolling="no" allowfullscreen="true"
                   allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                  sandbox="allow-top-navigation allow-same-origin allow-forms allow-scripts allow-popups"></iframe></body></html>
+                  sandbox="allow-same-origin allow-scripts allow-forms allow-presentation"></iframe>
+                ${if (embedSpec.referer == "https://open.douyin.com/") DOUYIN_FIT else ""}</body></html>
             """.trimIndent()
             wv.loadDataWithBaseURL(embedSpec.referer ?: "https://www.bilibili.com/", html, "text/html", "utf-8", null)
         } else {
@@ -239,10 +242,12 @@ fun VideoPlayerWindowHost(
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val scheme = request?.url?.scheme?.lowercase().orEmpty()
                     // Block bilibili://, intent://, market:// app-hijack redirects inside embedded player
-                    return scheme != "http" && scheme != "https"
+                    if (scheme != "http" && scheme != "https") return true
+                    // App-initiated loadDataWithBaseURL/loadUrl calls do not enter this callback.
+                    return request?.isForMainFrame == true && embedSpec.useIframeWrapper && !useWebFallback
                 }
             }
-            loadVideoIntoWebView(this, false)
+            loadVideoIntoWebView(this, useWebFallback)
         }
     }
 
@@ -322,7 +327,7 @@ fun VideoPlayerWindowHost(
                     MediaWindowFrame(docked = true) {
                         VideoWindowContent(
                             video = video,
-                            platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
+                            platformLabel = if (useWebFallback) "网页版" else playerLabel,
                             hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
                             useWebFallback = useWebFallback,
                             playerWebView = playerWebView,
@@ -401,7 +406,7 @@ fun VideoPlayerWindowHost(
                     MediaWindowFrame(docked = false) {
                         VideoWindowContent(
                             video = video,
-                            platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
+                            platformLabel = if (useWebFallback) "网页版" else playerLabel,
                             hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
                             useWebFallback = useWebFallback,
                             playerWebView = playerWebView,
@@ -506,7 +511,7 @@ fun VideoPlayerWindowHost(
                 ) {
                     VideoWindowContent(
                         video = video,
-                        platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
+                        platformLabel = if (useWebFallback) "网页版" else playerLabel,
                         hasWebFallback = !embedSpec.webFallbackUrl.isNullOrBlank(),
                         useWebFallback = useWebFallback,
                         playerWebView = playerWebView,
@@ -707,3 +712,37 @@ private fun VideoActionChip(
         }
     }
 }
+
+private const val DOUYIN_FIT = """
+<script>
+(() => {
+  const frame = document.querySelector('iframe');
+  const fit = video => {
+    const box = video.getBoundingClientRect();
+    if (!box.width || !box.height || !innerWidth || !innerHeight) return;
+    const scale = Math.min(innerWidth / box.width, innerHeight / box.height);
+    const x = (innerWidth - box.width * scale) / 2;
+    const y = (innerHeight - box.height * scale) / 2;
+    Object.assign(frame.style, {
+      width: box.width + 'px', height: box.height + 'px',
+      transformOrigin: '0 0', transform: 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'
+    });
+  };
+  frame.addEventListener('load', () => {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const bind = () => {
+      const video = doc.querySelector('video');
+      if (!video) return;
+      observer.disconnect();
+      new ResizeObserver(() => fit(video)).observe(video);
+      window.addEventListener('resize', () => fit(video));
+      fit(video);
+    };
+    const observer = new MutationObserver(bind);
+    observer.observe(doc, {childList:true, subtree:true});
+    bind();
+  });
+})();
+</script>
+"""

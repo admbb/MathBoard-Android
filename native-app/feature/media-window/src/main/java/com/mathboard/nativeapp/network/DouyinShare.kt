@@ -13,13 +13,18 @@ internal object DouyinShare {
     private fun allowed(u:HttpUrl)=u.isHttps && u.port==443 && u.username.isEmpty() &&
         u.password.isEmpty() && u.host in setOf("v.douyin.com","www.douyin.com","douyin.com",
             "m.douyin.com","www.iesdouyin.com","iesdouyin.com")
-    fun canonical(u:HttpUrl):String? {
-        if(!allowed(u)) return null
-        val id=path.matchEntire(u.encodedPath)?.groupValues?.get(1)
-            ?:u.queryParameter("modal_id")?.takeIf { it.matches(Regex("[0-9]{10,22}")) }
-            ?:return null
-        return "https://www.douyin.com/video/$id"
+    private val digits = Regex("[0-9]{10,22}")
+    fun videoId(raw: String): String? = raw.toHttpUrlOrNull()?.let { videoId(it) }
+
+    private fun videoId(u: HttpUrl): String? {
+        if (!allowed(u)) return null
+        return path.matchEntire(u.encodedPath)?.groupValues?.get(1)
+            ?: u.queryParameter("modal_id")?.takeIf(digits::matches)
     }
+
+    fun canonical(u: HttpUrl): String? =
+        videoId(u)?.let { "https://www.douyin.com/video/$it" }
+
     fun extract(raw:String):String? {
         for(match in links.findAll(raw)) {
             val u=match.value.trimEnd('.').replaceFirst(Regex("^http:",RegexOption.IGNORE_CASE),"https:").toHttpUrlOrNull() ?: continue
@@ -31,6 +36,7 @@ internal object DouyinShare {
     }
     fun resolve(url:String,http:OkHttpClient):String {
         var u=url.toHttpUrlOrNull() ?: return url
+        if (!allowed(u)) return url
         canonical(u)?.let {return it}
         val client=http.newBuilder().followRedirects(false).callTimeout(2,TimeUnit.SECONDS).build()
         repeat(3) {

@@ -201,3 +201,9 @@ Card ID | P3-07
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139 JVM + 2 Linux Ink) / gradlew.bat --no-daemon assembleRelease assembleDebugAndroidTest 0 / verify-apk.ps1 Debug + Release 0 (9 ELF, ZIP, 9 Rust JNI exports each) / cargo test --locked 12 passed / npm test 1 passed + 44 assets in LF Git archive
 Risks & Notes | Windows checkout CRLF differs from npm LICENSE bytes. Android test APK compiled after restoring shared RustCalcSheet adapter. Unsigned Release. No device, GitHub run or merge into original dirty worktree.
 Next Card ID | NONE
+
+Date & Commit | 2026-12-20 · feat(i-01): restore official Douyin embeds and sandbox playback
+Card ID | I-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (140+2, 16 KB)
+Risks & Notes | 保留共享窗口，回归旧链接与短链回退，未实测网络播放。
+Next Card ID | I-02

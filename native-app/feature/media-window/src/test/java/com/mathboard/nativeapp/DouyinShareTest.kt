@@ -16,4 +16,15 @@ class DouyinShareTest {
         assertEquals("抖音",VideoCoverResolver.buildEmbedSpec(url).platformLabel)
         assertNull(DouyinShare.extract("https://v.douyin.com.example.org/Abcd/"))
     }
+
+    @Test fun officialPlayerForHistoricalCardsAndShortLinkFallback() {
+        val link = "https://www.douyin.com/video/1234567890123456789"
+        val spec = VideoCoverResolver.buildEmbedSpec(link)
+        assertTrue(spec.useIframeWrapper)
+        assertEquals("https://open.douyin.com/player/video?vid=1234567890123456789&autoplay=0", spec.embedUrl)
+        assertEquals(link, spec.webFallbackUrl)
+        assertFalse(VideoCoverResolver.buildEmbedSpec("https://v.douyin.com/AbCdEf/").useIframeWrapper)
+        assertNull(DouyinShare.videoId(link.replace("https:", "http:")))
+        assertNull(DouyinShare.videoId(link.replace(".com/", ".com:8443/")))
+    }
 }

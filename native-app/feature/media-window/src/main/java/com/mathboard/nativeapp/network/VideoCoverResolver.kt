@@ -36,10 +36,32 @@ class VideoCoverResolver {
         .followSslRedirects(false)
         .build()
 
+    private val titleClient by lazy {
+        httpClient.newBuilder().followRedirects(false).callTimeout(2, TimeUnit.SECONDS).build()
+    }
+
+    private fun douyinTitle(link: String): String? {
+        val id = DouyinShare.videoId(link) ?: return null
+        val request = Request.Builder()
+            .url("https://open.douyin.com/api/douyin/v1/video/get_iframe_by_video?video_id=$id")
+            .build()
+        return try {
+            titleClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val json = JSONObject(response.peekBody(65536L).string())
+                if (json.optInt("err_no", -1) != 0) return null
+                (json.optJSONObject("data")?.opt("video_title") as? String)
+                    ?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
+            }
+        } catch (_: java.io.IOException) { null }
+          catch (_: org.json.JSONException) { null }
+    }
+
     suspend fun resolveToCard(rawInput: String, timestampNote: String): VideoCard = withContext(Dispatchers.IO) {
         DouyinShare.extract(rawInput)?.let { link ->
-            return@withContext VideoCard(x=120f,y=160f,title=DouyinShare.title(rawInput),author="抖音",
-                sourceUrl=DouyinShare.resolve(link,httpClient),timestampNote=timestampNote.ifBlank { "00:00" })
+            val resolved = DouyinShare.resolve(link, httpClient)
+            return@withContext VideoCard(x=120f,y=160f,title=douyinTitle(resolved) ?: DouyinShare.title(rawInput),author="抖音",
+                sourceUrl=resolved,timestampNote=timestampNote.ifBlank { "00:00" })
         }
         val normalized = normalizeUrl(rawInput)
         val parsed = normalized.toHttpUrlOrNull()
@@ -268,7 +290,14 @@ class VideoCoverResolver {
                 return EmbedPlaybackSpec("本地视频", sourceUrl, isDirectVideo = true)
             }
             DouyinShare.extract(sourceUrl)?.let { link ->
-                return EmbedPlaybackSpec("抖音",link)
+                val vid = DouyinShare.videoId(link) ?: return EmbedPlaybackSpec("抖音", link)
+                return EmbedPlaybackSpec(
+                    platformLabel = "抖音",
+                    embedUrl = "https://open.douyin.com/player/video?vid=$vid&autoplay=0",
+                    referer = "https://open.douyin.com/",
+                    webFallbackUrl = link,
+                    useIframeWrapper = true
+                )
             }
             val normalized = normalizeUrl(sourceUrl)
             val urlObj = normalized.toHttpUrlOrNull()

@@ -62,3 +62,5 @@ P3-05 前置 · DONE · Refactor · U 结果页、设置、导航与 S/network/O
 P3-05 前置 · DONE · Refactor · T/MathEngineAndPalmTest.kt 和 T/network/OfflineOcrTest.kt 原样归拢解码用例。仅拆接口与跨模块装配，验证 G。
 
 P3-06 前置 · DONE · Refactor · U 中助手与媒体宿主、工作区装配，S/network 抽取 TutorClient 接口，保留旧宿主的局部类型别名。仅拆接口与跨模块装配，验证 G。
+
+I-01 · DONE · Refactor · feature/media-window 抖音播放器及回归测试。保持 24 张原任务卡与独立分支不变，验证 G。
