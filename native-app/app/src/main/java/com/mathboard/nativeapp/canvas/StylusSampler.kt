@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 /** One filter per pane. Time is the hardware sample timestamp, including batched events.
  * Distances are measured on screen so zooming in never increases the nib's dead zone.
  * No lookahead: submitted points are immutable, including during room broadcasts. */
-internal class StylusSampler {
+class StylusSampler {
     private var lastTime = 0L
     private var pathLength = 0f
 
@@ -64,7 +64,7 @@ internal class StylusSampler {
 }
 
 // The fallback renderer can use a prediction; never persist it or extrapolate into a turn.
-internal fun predictedTip(points: List<StrokePoint>, x: Float, y: Float, zoom: Float): StrokePoint? {
+fun predictedTip(points: List<StrokePoint>, x: Float, y: Float, zoom: Float): StrokePoint? {
     if (points.size < 2) return null
     val end = points.last()
     val prev = points[points.lastIndex - 1]

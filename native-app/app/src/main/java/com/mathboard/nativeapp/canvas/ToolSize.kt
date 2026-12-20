@@ -2,7 +2,7 @@ package com.mathboard.nativeapp.canvas
 
 import com.mathboard.nativeapp.model.*
 
-internal object ToolSize {
+object ToolSize {
     fun base(tool: ToolType, width: Float, nib: PenNibStyle, grade: PencilGrade, highlighter: Float) =
         when (tool) {
             ToolType.PENCIL -> (width * .85f * grade.widthScale).coerceAtLeast(1.4f)

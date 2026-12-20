@@ -42,7 +42,7 @@ class MathSmokeRunner : Instrumentation() {
                 val out = java.io.ByteArrayOutputStream()
                 check(source.compress(Bitmap.CompressFormat.PNG, 100, out))
                 card.previewBase64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
-                com.mathboard.nativeapp.canvas.renderAllContent(Canvas(target), page, theme)
+                com.mathboard.nativeapp.canvas.drawPageContent(Canvas(target), page, theme)
                 check(target.getPixel(220, 140) == color) { "Stale GeoGebra preview" }
             }
         } finally {

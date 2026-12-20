@@ -6,10 +6,10 @@ import com.mathboard.nativeapp.model.NotePage
 import com.mathboard.nativeapp.model.VideoCard
 import kotlin.math.max
 
-internal enum class CardKind { FORMULA, TEXT, VIDEO, GRAPH, GEOGEBRA, IMAGE }
-internal data class CardHit(val kind: CardKind, val id: String, val video: VideoCard? = null)
+enum class CardKind { FORMULA, TEXT, VIDEO, GRAPH, GEOGEBRA, IMAGE }
+data class CardHit(val kind: CardKind, val id: String, val video: VideoCard? = null)
 
-internal object CardHitTester {
+object CardHitTester {
     /** Preserves the canvas hit priority and the topmost item within each category. */
     fun hit(page: NotePage, x: Float, y: Float, paint: Paint): CardHit? {
         page.formulas.lastOrNull { f ->

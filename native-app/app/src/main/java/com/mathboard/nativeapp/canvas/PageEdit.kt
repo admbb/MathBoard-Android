@@ -3,7 +3,7 @@ package com.mathboard.nativeapp.canvas
 import com.mathboard.nativeapp.model.*
 
 /** The inverse edit is created at undo time. Appending ink never copies the page. */
-internal sealed interface PageEdit {
+sealed interface PageEdit {
     fun applyTo(page: NotePage): PageEdit
 
     class Snapshot(val content: NotePage) : PageEdit {

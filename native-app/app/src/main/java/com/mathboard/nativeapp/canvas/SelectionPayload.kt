@@ -4,7 +4,7 @@ import com.mathboard.nativeapp.model.*
 import java.util.UUID
 
 /** An immutable-coordinate copy of selected content, relative to its selection centre. */
-internal data class SelectionPayload(
+data class SelectionPayload(
     val bounds: Bounds,
     val strokes: List<InkStroke>,
     val formulas: List<FormulaCard>,

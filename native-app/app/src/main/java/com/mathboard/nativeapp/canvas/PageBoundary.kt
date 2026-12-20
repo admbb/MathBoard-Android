@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Page coordinates are independent of the viewport, zoom, and PDF bitmap resolution. */
-internal class PageBoundary(val width: Float, val height: Float) {
+class PageBoundary(val width: Float, val height: Float) {
     fun contains(x: Float, y: Float) = x in 0f..width && y in 0f..height
 
     // Intersect the segment with the page. A single parameter preserves the direction of the pen.

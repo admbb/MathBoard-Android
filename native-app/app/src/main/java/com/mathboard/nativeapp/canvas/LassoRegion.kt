@@ -11,7 +11,7 @@ import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.createClosedShape
 
 /** World coordinates. Touching an edge counts, including segments with no samples inside. */
-internal class LassoRegion(points: List<StrokePoint>, private val rectangular: Boolean) {
+class LassoRegion(points: List<StrokePoint>, private val rectangular: Boolean) {
     private val left = points.minOf { it.x }
     private val right = points.maxOf { it.x }
     private val top = points.minOf { it.y }
@@ -103,7 +103,7 @@ internal class LassoRegion(points: List<StrokePoint>, private val rectangular: B
 }
 
 /** Shape tools store two defining points, not a diagonal stroke. */
-internal fun InkStroke.outlines(): List<List<StrokePoint>> {
+fun InkStroke.outlines(): List<List<StrokePoint>> {
     if (points.size < 2 || tool !in shapeTools) return listOf(points)
     val a = points.first()
     val b = points.last()

@@ -10,7 +10,7 @@ import androidx.ink.storage.encode
 import java.util.Base64
 
 /** Clip centerline segments against a circular eraser in document coordinates. */
-internal class InkEraser(val x: Float, val y: Float, val radius: Float, private val page: PageBoundary? = null,
+class InkEraser(val x: Float, val y: Float, val radius: Float, private val page: PageBoundary? = null,
                          val fromX: Float = x, val fromY: Float = y) {
     private val mask by lazy {
         val batch = MutableStrokeInputBatch()
@@ -153,7 +153,7 @@ internal class InkEraser(val x: Float, val y: Float, val radius: Float, private 
 
 /** Outlines and bounds are valid only for this eraser gesture. Identity keys avoid
  * hashing every sample in a data-class stroke on every MOVE. */
-internal class EraserCandidates {
+class EraserCandidates {
     private class Entry(stroke: InkStroke) {
         val paths = stroke.outlines()
         var left = Float.POSITIVE_INFINITY
@@ -184,7 +184,7 @@ internal class EraserCandidates {
 /** A single writer owns the private copy during a precision gesture. MOVE never
  * waits on mesh subtraction or encoding. Publish only if the original page is
  * still current, so a remote edit cannot be overwritten by a stale snapshot. */
-internal class PrecisionPass(private val page: NotePage, private val markersOnly: Boolean) {
+class PrecisionPass(private val page: NotePage, private val markersOnly: Boolean) {
     private val originals = page.strokes.toList()
     private val work = originals.mapTo(mutableListOf()) { it.copy(points = it.points.toMutableList()) }
     private val candidates = EraserCandidates()

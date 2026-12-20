@@ -6,7 +6,7 @@ import android.graphics.RenderNode
 import com.mathboard.nativeapp.model.*
 
 /** One world-space display list per pane. Never record transient ink or audience UI. */
-internal class StaticPageCache {
+class StaticPageCache {
     private val node = RenderNode("page_static_layer").apply {
         setPosition(0, 0, 1260, 1780)
         setClipToBounds(false)
@@ -19,7 +19,7 @@ internal class StaticPageCache {
     private var generation = 0
     private var revision = 0L
     private var recorded = -1L
-    internal var recordings = 0
+    var recordings = 0
         private set
     // Seal small groups instead of periodically re-recording the PDF, cards and entire page.
     // A partial group uses one node per new stroke so a lift never replays the whole tail.
@@ -29,7 +29,7 @@ internal class StaticPageCache {
     private var expected = 0
 
     val needsCompaction get() = expected - baked >= InkBatches.IDLE_LIMIT
-    internal val layerCount get() = 1 + groups.size + recent.size
+    val layerCount get() = 1 + groups.size + recent.size
 
     fun appended(current: NotePage) {
         if (page !== current || recorded != revision || current.strokes.size != expected + 1) dirty()
@@ -116,7 +116,7 @@ internal class StaticPageCache {
     }
 }
 
-internal object InkBatches {
+object InkBatches {
     const val SIZE = 16
     // Prefer a quiet interval in the last four groups. Even without one, never
     // replay 32 sealed groups plus another unbounded tail.

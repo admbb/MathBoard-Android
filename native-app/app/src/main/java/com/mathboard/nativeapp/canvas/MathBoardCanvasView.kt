@@ -141,8 +141,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var hasFittedOnce: Boolean = false
 
     // Active stroke / lasso / drag state
-    internal val infiniteTape get() = doc.mode != CanvasMode.A4_PAGED
-    internal val tape = StudyTape(this, ::viewPage) { change ->
+    val infiniteTape get() = doc.mode != CanvasMode.A4_PAGED
+    val tape = StudyTape(this, ::viewPage) { change ->
         if (!readOnlyReferenceMode) {
             pushUndoSnapshot(viewPage())
             change()
@@ -150,7 +150,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             notifyHistoryAndSave()
         }
     }
-    internal fun maskSelection() {
+    fun maskSelection() {
         selectionBounds?.let { tape.add(RectF(it).apply { inset(-8f,-8f) }) }
     }
 
@@ -160,11 +160,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var outsideDown = false
     private var strokeEndedAtEdge = false
     private val eraserCandidates = EraserCandidates()
-    private val sampler = StylusSampler()
+    private val pipeline = StrokePipeline(::screenToWorld) {
+        predictedPoint = null
+        cancelHoldSnap()
+    }
+    private val inputRouter = InputRouter(palmRejection)
     private var stylusPen = false
     private var precision: PrecisionPass? = null
     private var eraserChanged = false
-    internal var jetpackInk: JetpackInkLayer? = null
+    var jetpackInk: JetpackInkLayer? = null
         set(value) {
             if (field !== value) endPreview()
             field = value
@@ -189,8 +193,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private fun strokeNeedsPrediction(tool: ToolType) = tool.isHandwriting &&
         !(tool == ToolType.HIGHLIGHTER && highlighterStraight)
 
-    internal var roomSample: ((InkStroke,Boolean)->Unit)? = null
-    internal var remoteInk: com.mathboard.nativeapp.collab.RemoteInk? = null
+    var roomSample: ((InkStroke,Boolean)->Unit)? = null
+    var remoteInk: RemoteInkOverlay? = null
     private var activeStroke: InkStroke? = null
     private var activeStrokeSnapped: Boolean = false
     private var preSnapStroke: InkStroke? = null
@@ -243,14 +247,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     // Lasso selection state
     private val lassoPathPoints = mutableListOf<StrokePoint>()
-    private val selectedLassoPoints = mutableListOf<StrokePoint>()
-    private val selectedStrokeIds = mutableSetOf<String>()
-    private val selectedFormulaIds = mutableSetOf<String>()
-    private val selectedTextIds = mutableSetOf<String>()
-    private val selectedGraphIds = mutableSetOf<String>()
-    private val selectedVideoIds = mutableSetOf<String>()
-    private val selectedImageIds = mutableSetOf<String>()
-    private val selectedGgbIds = mutableSetOf<String>()
+    private val selection = SelectionController()
+    private val selectedLassoPoints get() = selection.selectedLassoPoints
+    private val selectedStrokeIds get() = selection.selectedStrokeIds
+    private val selectedFormulaIds get() = selection.selectedFormulaIds
+    private val selectedTextIds get() = selection.selectedTextIds
+    private val selectedGraphIds get() = selection.selectedGraphIds
+    private val selectedVideoIds get() = selection.selectedVideoIds
+    private val selectedImageIds get() = selection.selectedImageIds
+    private val selectedGgbIds get() = selection.selectedGgbIds
     private var selectionBounds: RectF? = null
     private var transformSaved = false
     private var isDraggingSelection: Boolean = false
@@ -352,7 +357,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private var referenceInset = 0f
-    internal fun reserveReference(px:Float) {
+    fun reserveReference(px:Float) {
         if (px == referenceInset) return
         offsetX += (px-referenceInset)/2f
         referenceInset=px
@@ -672,26 +677,26 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    internal var panePage: NotePage? = null
+    var panePage: NotePage? = null
     private fun viewPage() = panePage ?: doc.currentPage()
-    internal fun syncFocus() {
+    fun syncFocus() {
         listener?.onHistoryChanged(undoStack.isNotEmpty(),redoStack.isNotEmpty())
         listener?.onSelectionChanged(hasSelection())
         listener?.onZoomChanged((zoom*100).toInt())
     }
-    internal fun historyGgbKeys() = (undoStack + redoStack).filterIsInstance<PageEdit.Snapshot>().flatMap { it.content.geogebras }.map { it.ggbFileName }.toSet()
+    fun historyGgbKeys() = (undoStack + redoStack).filterIsInstance<PageEdit.Snapshot>().flatMap { it.content.geogebras }.map { it.ggbFileName }.toSet()
 
-    internal fun invalidatePeerHistory() {
+    fun invalidatePeerHistory() {
         staticPage.dirty()
         undoStack.clear()
         redoStack.clear()
         clearSelection()
     }
-    internal var readOnlyReferenceMode = false
-    internal fun exportPagePayload() = SelectionPayload.fromPage(viewPage(),
+    var readOnlyReferenceMode = false
+    fun exportPagePayload() = SelectionPayload.fromPage(viewPage(),
         SelectionPayload.Bounds(0f,0f,A4_WIDTH,A4_HEIGHT))
 
-    internal fun putGgb(card: GeoGebraCard, update: Boolean = false) {
+    fun putGgb(card: GeoGebraCard, update: Boolean = false) {
         if (readOnlyReferenceMode) return
         val page = viewPage()
         val index = page.geogebras.indexOfFirst { it.id == card.id }
@@ -715,7 +720,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    internal fun exportSelectionPayload(): SelectionPayload? {
+    fun exportSelectionPayload(): SelectionPayload? {
         val b = selectionBounds ?: return null
         val page = viewPage()
         val selected = NotePage(
@@ -730,7 +735,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         return SelectionPayload.fromPage(selected, SelectionPayload.Bounds(b.left, b.top, b.right, b.bottom))
     }
 
-    internal fun importSelectionPayload(payload: SelectionPayload, whole: Boolean = false) {
+    fun importSelectionPayload(payload: SelectionPayload, whole: Boolean = false) {
         if (readOnlyReferenceMode) return
         val center = screenToWorld(width / 2f, height / 2f, .5f, 0f)
         val added = payload.place(if (whole) A4_WIDTH/2 else center.x, if (whole) A4_HEIGHT/2 else center.y,
@@ -827,7 +832,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    internal fun insertReference(png:String, aspect:Float, panelLeft:Float, panelRight:Float) {
+    fun insertReference(png:String, aspect:Float, panelLeft:Float, panelRight:Float) {
         if (readOnlyReferenceMode) return
         val rightGap = width-panelRight
         val available = maxOf(panelLeft,rightGap).takeIf { it > width*.2f } ?: width.toFloat()
@@ -847,9 +852,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
         notifyHistoryAndSave()
     }
 
-    internal fun referenceTarget() = viewPage()
-    internal var onAudienceFrame: (() -> Unit)? = null
-    internal fun drawAudience(c:Canvas,w:Float,h:Float,policy:com.mathboard.nativeapp.feature.presentation.ViewportPolicy) {
+    fun referenceTarget() = viewPage()
+    var onAudienceFrame: (() -> Unit)? = null
+    fun drawAudience(c:Canvas,w:Float,h:Float,policy:com.mathboard.nativeapp.feature.presentation.ViewportPolicy) {
         val a4 = pageBoundary != null
         val t = com.mathboard.nativeapp.feature.presentation.projectionTransform(A4_WIDTH,A4_HEIGHT,w,h,
             if(a4) policy else com.mathboard.nativeapp.feature.presentation.ViewportPolicy.FOLLOW_PRESENTER,
@@ -1121,36 +1126,18 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) opening = null
             return true
         }
-        if (readOnlyReferenceMode) {
-            if (activeTool == ToolType.LASSO && (primaryTool != MotionEvent.TOOL_TYPE_FINGER || !palmRejection.stylusOnlyWriting)) {
+        when (inputRouter.route(event, activeTool, readOnlyReferenceMode)) {
+            InputRouter.Target.LASSO -> {
                 if (action == MotionEvent.ACTION_DOWN) clearSelection()
                 handleLassoTouch(event)
-            } else handleSingleFingerPan(event)
-            return true
+                return true
+            }
+            InputRouter.Target.CARD -> { handleHandOrCardTouch(event); return true }
+            InputRouter.Target.PAN -> { handleSingleFingerPan(event); return true }
+            InputRouter.Target.CONSUME -> return true
+            InputRouter.Target.TOOLS -> Unit
         }
-
-        // 2. Pointer (select/move cards) & Hand (pure canvas pan) & Pencil Mode (stylus-only writing, finger pans)
         val isStylus = PalmRejectionController.isStylusTool(primaryTool)
-        if (!isStylus) {
-            if (activeTool == ToolType.POINTER) {
-                handleHandOrCardTouch(event)
-                return true
-            }
-            if (activeTool == ToolType.HAND) {
-                handleSingleFingerPan(event)
-                return true
-            }
-            val rejectPalm = palmRejection.shouldRejectFingerDraw(primaryTool, event.pointerCount, event.eventTime, event.getTouchMajor(0))
-            if (rejectPalm) {
-                if (!palmRejection.isStylusHovering && !palmRejection.isStylusDown && event.getTouchMajor(0) <= 44f) {
-                    handleSingleFingerPan(event)
-                }
-                return true
-            }
-        } else {
-            palmRejection.onStylusTouchState(action, event.eventTime)
-        }
-
         val sideErase = isStylus && PalmRejectionController.isSideButtonErase(event.buttonState, primaryTool)
         val effectiveTool = CanvasGestureRouter.effectiveTool(activeTool, sideErase, isSideButtonErasing, action == MotionEvent.ACTION_DOWN)
 
@@ -1241,7 +1228,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 val strokeWidth = ToolSize.base(effectiveTool, activeWidth, penNibStyle, pencilGrade, highlighterWidth)
                 stylusPen = effectiveTool == ToolType.PEN && primaryTool == MotionEvent.TOOL_TYPE_STYLUS
-                if (stylusPen) sampler.begin(event.eventTime)
+                if (stylusPen) pipeline.sampler.begin(event.eventTime)
                 activeStroke = InkStroke(
                     tool = effectiveTool,
                     color = activeColor,
@@ -1356,7 +1343,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                             nativeWet = false
                         }
                     } else if (!wasSnapped && stylusPen) {
-                        if (autoStraightenLine && !strokeEndedAtEdge) sampler.straighten(stroke.points, zoom)
+                        if (autoStraightenLine && !strokeEndedAtEdge) pipeline.sampler.straighten(stroke.points, zoom)
                     } else if (!wasSnapped && jetpackInk == null && stroke.tool == ToolType.PEN && stroke.points.size >= 3) {
                         val fitted = RustMathCore.smoothStroke(
                             stroke.points,
@@ -1639,23 +1626,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
             pushUndoSnapshot(page)
             transformSaved = true
         }
-        page.strokes.filter { it.id in selectedStrokeIds }.forEach { s ->
-            for (i in s.points.indices) {
-                val p = s.points[i]
-                s.points[i] = p.copy(x = p.x + dx, y = p.y + dy)
-            }
-        }
-        page.formulas.filter { it.id in selectedFormulaIds }.forEach { it.x += dx; it.y += dy }
-        page.texts.filter { it.id in selectedTextIds }.forEach { it.x += dx; it.y += dy }
-        page.graphs.filter { it.id in selectedGraphIds }.forEach { it.x += dx; it.y += dy }
-        page.videos.filter { it.id in selectedVideoIds }.forEach { it.x += dx; it.y += dy }
-        page.images.filter { it.id in selectedImageIds }.forEach { it.x += dx; it.y += dy }
-        page.geogebras.filter { it.id in selectedGgbIds }.forEach { it.x += dx; it.y += dy }
+        selection.translate(page, dx, dy)
         selectionBounds?.offset(dx, dy)
-        for (i in selectedLassoPoints.indices) {
-            val p = selectedLassoPoints[i]
-            selectedLassoPoints[i] = p.copy(x = p.x + dx, y = p.y + dy)
-        }
     }
 
     private fun addLassoPoint(sample: StrokePoint) {
@@ -1832,42 +1804,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
             if (activeTool == ToolType.PENCIL && !pencilTiltShading) 0f else tilt)
     }
 
-    // Process batched samples in order, even on UP. After the first exit the visible
-    // segment stays in preview until UP commits it once. CANCEL can still discard it.
     private fun recordSamples(stroke: InkStroke, event: MotionEvent) {
-        val straight = stroke.tool.isGeometry || (stroke.tool == ToolType.HIGHLIGHTER && highlighterStraight)
-        val boundary = pageBoundary
-        val history = event.historySize
-        for (i in 0..history) {
-            val point = if (i == history)
-                screenToWorld(event.x, event.y, event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT))
-            else screenToWorld(event.getHistoricalX(i), event.getHistoricalY(i),
-                event.getHistoricalPressure(i), event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i))
-            val end = if (boundary != null && !boundary.contains(point.x, point.y)) {
-                strokeEndedAtEdge = true
-                predictedPoint = null
-                cancelHoldSnap()
-                boundary.exit(if (straight) stroke.points.first() else stroke.points.last(), point)
-            } else point
-            val sampleTime = if (i == history) event.eventTime else event.getHistoricalEventTime(i)
-            end.eventTimeMs = sampleTime
-            if (straight) {
-                if (stroke.points.size > 1) stroke.points[1] = end
-                else if (end.x != stroke.points[0].x || end.y != stroke.points[0].y) stroke.points.add(end)
-            } else if (nativeWet) {
-                if (stroke.points.last() != end) stroke.points.add(end)
-            } else if (stylusPen) {
-                sampler.append(stroke.points, end, sampleTime, zoom,
-                    strokeEndedAtEdge || (i == history && event.actionMasked == MotionEvent.ACTION_UP))
-            } else appendIfMoved(stroke, end)
-            if (strokeEndedAtEdge) break
-        }
-    }
-
-    private fun appendIfMoved(stroke: InkStroke, pt: StrokePoint) {
-        val prev = stroke.points.lastOrNull()
-        if (prev == null || (pt.x-prev.x)*(pt.x-prev.x) + (pt.y-prev.y)*(pt.y-prev.y) >= 0.49f) {
-            stroke.points.add(pt)
+        if (pipeline.recordSamples(stroke, event, pageBoundary, zoom, highlighterStraight, nativeWet, stylusPen)) {
+            strokeEndedAtEdge = true
         }
     }
 
@@ -2048,7 +1987,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private val hFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff0b57d0.toInt() }
     private val hStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE }
 
-    internal fun invalidatePageContent() {
+    fun invalidatePageContent() {
         eraserCandidates.clear()
         staticPage.dirty()
         invalidate()
@@ -2278,6 +2217,10 @@ class MathBoardCanvasView @JvmOverloads constructor(
             }
         }
         private val brushes = ThreadLocal.withInitial { StrokeBrush() }
+        fun drawRemoteStroke(canvas: Canvas, stroke: InkStroke) {
+            drawSingleStroke(canvas, stroke, null)
+        }
+
         internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null) {
             if (frontStart == null && predicted == null && JetpackInkMeshCache.draw(canvas, stroke)) return
             val brush = brushes.get()!!
@@ -2423,7 +2366,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 }
 
-internal object Graphite {
+object Graphite {
     private fun slant(tilt: Float) = (tilt - 0.34f).coerceIn(0f, 1.06f)
 
     fun width(base: Float, pressure: Float, tilt: Float) =

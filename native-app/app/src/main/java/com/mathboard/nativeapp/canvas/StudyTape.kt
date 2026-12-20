@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.mathboard.nativeapp.model.*
 import kotlin.math.*
 
-internal class StudyTape(private val view:MathBoardCanvasView,private val page:()->NotePage,
+class StudyTape(private val view:MathBoardCanvasView,private val page:()->NotePage,
     private val mutate:(()->Unit)->Unit) {
     val drawing=mutableStateOf(false)
     val editing=mutableStateOf<TapeMask?>(null)

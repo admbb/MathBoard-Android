@@ -42,6 +42,10 @@ internal fun openRect(g: GeoGebraCard, out: RectF = RectF()): RectF {
     return out
 }
 
+fun drawPageContent(canvas: Canvas, page: NotePage, theme: PaperTheme) {
+    renderAllContent(canvas, page, theme)
+}
+
 internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme) {
     // 1. Imported Images & Dynamic Geometry Snapshots
     val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {

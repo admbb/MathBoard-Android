@@ -5,7 +5,7 @@ import androidx.ink.brush.behavior.SourceNode
 import androidx.ink.brush.behavior.TargetNode
 import com.mathboard.nativeapp.model.*
 
-internal object JetpackInkBrushRegistry {
+object JetpackInkBrushRegistry {
     private fun behavior(source: SourceNode.Source, limit: Float, target: TargetNode.Target,
                          from: Float, to: Float) =
         BrushBehavior(TargetNode(target, from, to, SourceNode(source, 0f, limit)))

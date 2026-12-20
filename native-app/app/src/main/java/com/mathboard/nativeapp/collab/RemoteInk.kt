@@ -33,7 +33,7 @@ internal class RemoteInk(private val view:MathBoardCanvasView) {
             val s=live.stroke
             val tip=s.points.lastOrNull() ?: continue
             val fade=((3000+time-now)/650f).coerceIn(0f,1f)
-            if(s.points.size>1) MathBoardCanvasView.drawSingleStroke(c,s.copy(alpha=(s.alpha*fade).toInt()),null)
+            if(s.points.size>1) MathBoardCanvasView.drawRemoteStroke(c,s.copy(alpha=(s.alpha*fade).toInt()))
             label.color=s.color
             label.alpha=(fade*220).toInt()
             label.textSize=14*view.resources.displayMetrics.density/zoom

@@ -13,7 +13,7 @@ import java.util.zip.GZIPOutputStream
 /** Compact only detached snapshots. UI, OCR, PDF and collaboration always see points.
  * Ink quantizes input coordinates. A compressed float stream also makes migration
  * lossless and lets StartupRecovery open pages even when the native loader fails. */
-internal object JetpackInkBridge : com.mathboard.nativeapp.model.InkPageCodec {
+object JetpackInkBridge : com.mathboard.nativeapp.model.InkPageCodec {
     fun batch(ink: InkStroke): MutableStrokeInputBatch? {
         val batch = MutableStrokeInputBatch()
         val path = if (ink.tool.isGeometry) ink.outlines().first() else ink.points
@@ -40,7 +40,7 @@ internal object JetpackInkBridge : com.mathboard.nativeapp.model.InkPageCodec {
         }
     }
 
-    internal fun backup(points: List<StrokePoint>): String {
+    fun backup(points: List<StrokePoint>): String {
         val out = ByteArrayOutputStream()
         DataOutputStream(GZIPOutputStream(out)).use { stream ->
             stream.writeInt(points.size)

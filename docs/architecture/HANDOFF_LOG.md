@@ -99,3 +99,9 @@ Card ID | P1-09
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (132+2, 16 KB)
 Risks & Notes | 四个静态表单由外层滚动，其他面板保持内容滚动。计算器与资料窗复用壳。
 Next Card ID | P2-01
+
+Date & Commit | 2026-12-20 · refactor(p2-01): split input routing, stroke sampling and selection translation
+Card ID | P2-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (132+2, 16 KB)
+Risks & Notes | 抽出远程墨迹绘制接口。下卡连同无上层依赖的投屏变换与手掌过滤一起原样迁移。
+Next Card ID | P2-02

@@ -207,7 +207,7 @@ internal class CollabSessionController(private val a:MainActivity) {
                     host=f.getBoolean("host")
                     edit=f.getBoolean("edit");follow=f.getBoolean("follow")
                     status=if(hosting && publicAddress.isBlank()) "没有可用的局域网地址，请连接 Wi-Fi 或热点" else "已连接"
-                    board.roomSample=::live;board.remoteInk=ink
+                    board.roomSample=::live;board.remoteInk=com.mathboard.nativeapp.canvas.RemoteInkOverlay(ink::draw)
                     if(host) {
                         page(force=true)
                         for(p in a.currentDoc.pages) publish(merge.local(p))

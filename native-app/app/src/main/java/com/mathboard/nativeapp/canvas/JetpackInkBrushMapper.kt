@@ -3,7 +3,7 @@ package com.mathboard.nativeapp.canvas
 import androidx.ink.brush.Brush
 import com.mathboard.nativeapp.model.*
 
-internal object JetpackInkBrushMapper {
+object JetpackInkBrushMapper {
     @Volatile var enabled = false
     fun supports(tool: ToolType) = tool.isHandwriting
 

@@ -12,7 +12,7 @@ import com.mathboard.nativeapp.model.*
 
 /** Native meshes are disposable. Never serialize a native handle or trust an ID alone
  * after a lasso transform, undo or remote edit. */
-internal fun strokeSignature(ink: InkStroke): Int = with(ink) {
+fun strokeSignature(ink: InkStroke): Int = with(ink) {
     var hash = id.hashCode()
     fun add(value: Int) { hash = 31 * hash + value }
     add(tool.ordinal); add(nibStyle.ordinal); add(color); add(alpha); add(width.toBits())
@@ -26,7 +26,7 @@ internal fun strokeSignature(ink: InkStroke): Int = with(ink) {
     hash
 }
 
-internal object JetpackInkMeshCache {
+object JetpackInkMeshCache {
     var enabled: Boolean
         get() = JetpackInkBrushMapper.enabled
         set(value) { JetpackInkBrushMapper.enabled = value }

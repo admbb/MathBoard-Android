@@ -5,7 +5,7 @@ import org.json.*
 import java.util.UUID
 import kotlin.math.*
 
-internal object ExcalidrawCanvasConverter {
+object ExcalidrawCanvasConverter {
     private fun color(raw:String):Int {
         val hex=raw.removePrefix("#")
         val full=if(hex.length==3) hex.map { "$it$it" }.joinToString("") else hex.take(6)

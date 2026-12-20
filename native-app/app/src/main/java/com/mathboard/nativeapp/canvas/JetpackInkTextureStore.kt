@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import androidx.ink.brush.TextureBitmapStore
 import kotlin.random.Random
 
-internal object JetpackInkTextureStore : TextureBitmapStore {
+object JetpackInkTextureStore : TextureBitmapStore {
     const val GRAIN = "pencil_graphite_grain_v1"
     private val grain by lazy {
         val rng = Random(854)

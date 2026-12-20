@@ -12,7 +12,7 @@ import androidx.ink.strokes.Stroke
 import com.mathboard.nativeapp.model.InkStroke
 
 /** Shared by writable panes. Only the host view receives Android touch events. */
-internal class JetpackInkLayer(private val host: FrameLayout) {
+class JetpackInkLayer(private val host: FrameLayout) {
     private val wet = InProgressStrokesView(host.context)
     private val origin = IntArray(2)
     private val board = IntArray(2)

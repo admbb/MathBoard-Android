@@ -16,7 +16,7 @@ import kotlin.math.ceil
 import kotlin.math.pow
 import kotlin.math.min
 
-internal object FunctionPlot {
+object FunctionPlot {
     private const val SAMPLE_COUNT = 1001
     private const val CACHE_LIMIT = 96
     private val cache = object : LinkedHashMap<String, DoubleArray>(CACHE_LIMIT, .75f, true) {
