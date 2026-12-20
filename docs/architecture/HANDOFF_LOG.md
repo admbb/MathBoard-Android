@@ -153,3 +153,9 @@ Card ID | P3-03 前置
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | 协作宿主改用应用上下文与工作区接口，保留原房间协议。
 Next Card ID | P3-03
+
+Date & Commit | 2026-12-20 · refactor(p3-03): move relay, client and room sheets to :feature:collab
+Card ID | P3-03
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | 14 个文件 R100。中继测试沿用 app 下真实网页资源。
+Next Card ID | P3-04

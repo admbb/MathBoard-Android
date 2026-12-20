@@ -76,6 +76,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":feature:collab"))
     implementation(project(":feature:calculator"))
     implementation(project(":feature:notebook"))
     implementation(project(":engine:ink"))
