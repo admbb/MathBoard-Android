@@ -38,4 +38,4 @@ if($LASTEXITCODE){throw "strip failed"}
 $segments=& "$tools/llvm-readelf.exe" -lW $so | Select-String 'LOAD '
 if (!$segments -or ($segments | Where-Object {$_ -notmatch '0x4000\s*$'})){throw "Expected 16 KB LOAD alignment"}
 $segments
-Copy-Item $so "$PSScriptRoot/../app/src/main/jniLibs/arm64-v8a/libmathboard_vl.so"
+Copy-Item $so "$PSScriptRoot/../feature/ocr/src/main/jniLibs/arm64-v8a/libmathboard_vl.so"
