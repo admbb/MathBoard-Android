@@ -39,3 +39,9 @@ Card ID | P1-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
 Risks & Notes | 装配与 WebDAV、素材下载留在 app。模型、存储和数学的跨模块入口已开放。
 Next Card ID | P1-02
+
+Date & Commit | 2026-12-20 · refactor(p1-02): move unchanged notebook models to :core:model
+Card ID | P1-02
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
+Risks & Notes | 四个文件 R100，保留 Kotlin 包名与序列化插件。
+Next Card ID | P1-03

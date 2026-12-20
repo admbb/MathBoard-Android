@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "MathBoardNative"
 include(":app")
+include(":core:model")

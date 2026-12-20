@@ -27,7 +27,7 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | P0-03 | DONE | Refactor | 启用全模块 detekt，固化基线并对比基准分支，禁止新增豁免 | 批量格式化 | B、detekt-baseline.xml、config/detekt/**、scripts/check-architecture.sh、.github/workflows/ci.yml | G |
 | P0-04 | DONE | Refactor | 补齐工具坞、轮盘、学段、存储、Ink、协作回归与独立测试包基线 | 改变生产行为 | app/src/test/**、app/src/androidTest/** | G |
 | P1-01 | DONE | Refactor | 建立跨模块公开合同、解除模型对上层引用，分离 Ink 编解码端口与 PDF 绘制端口 | 移动目录 | S/model、S/storage、S/canvas、S/math、S/network、S/MainActivity.kt、T | G |
-| P1-02 | TODO | Pure Move | 抽离 :core:model，保持序列化名称 | 修改字段 | S/model、core/model | G |
+| P1-02 | DONE | Pure Move | 抽离 :core:model，保持序列化名称 | 修改字段 | S/model、core/model | G |
 | P1-03 | TODO | Pure Move | 抽离 :core:storage 和存储测试 | 更改文件格式 | S/storage、core/storage | G |
 | P1-04 | TODO | Refactor | 复核并补齐正常加载 committed、last = doc.snapshot() 及恢复副本隔离 | 迁移协议 | core/storage | G |
 | P1-05 | TODO | Pure Move | 抽离 :core:math、NativeMathRenderer、Rust JNI 与计算引擎 | 改动 Rust 符号 | S/math、S/rust、S/canvas/NativeMathRenderer.kt、app/src/main/jniLibs/arm64-v8a/libmathboard_core.so、core/math | G |

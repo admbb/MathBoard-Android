@@ -76,6 +76,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:model"))
     implementation(libs.ktorServerCoreJvm)
     implementation(libs.ktorServerCioJvm)
     implementation(libs.ktorServerWebsocketsJvm)
