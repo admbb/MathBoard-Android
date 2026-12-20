@@ -32,3 +32,9 @@
 -keepclasseswithmembernames class androidx.ink.** {
     native <methods>;
 }
+
+# Room instantiates WorkManager's generated database by name before Application.onCreate.
+# R8 full mode can retain the class while stripping its reflective constructor.
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    public <init>();
+}

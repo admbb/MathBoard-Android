@@ -45,3 +45,16 @@ try {
     }
     if ($bad.Count) { throw "Invalid ELF alignment: $(($bad | Sort-Object -Unique) -join ', ')" }
 } finally { $zip.Dispose() }
+
+# The WorkManager startup provider creates this Room class reflectively before the UI.
+# Check the packaged DEX, since merely keeping the class name is insufficient.
+$analyzer = Join-Path $env:ANDROID_HOME 'cmdline-tools/latest/bin/apkanalyzer'
+if ($IsWindows) { $analyzer += '.bat' }
+if (!(Test-Path -LiteralPath $analyzer)) {
+    $analyzer = (Get-Command apkanalyzer -ErrorAction Stop).Source
+}
+$database = & $analyzer dex code --class androidx.work.impl.WorkDatabase_Impl $path
+if ($LASTEXITCODE -or !($database -match '^\.method public (?:\w+ )*<init>\(\)V\s*$')) {
+    throw 'Missing public WorkDatabase_Impl() constructor. WorkManager cannot start.'
+}
+Write-Output 'WorkManager startup constructor verified'

@@ -15,8 +15,8 @@ android {
         testInstrumentationRunner = "com.mathboard.nativeapp.MathSmokeRunner"
         minSdk = 29
         targetSdk = 36
-        versionCode = 859
-        versionName = "7.22.5-smx620"
+        versionCode = 861
+        versionName = "7.22.7-smx620"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -36,6 +36,8 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
+            if (providers.gradleProperty("startupProbe").isPresent) applicationIdSuffix = ".startupprobe"
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
