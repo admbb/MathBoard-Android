@@ -19,7 +19,7 @@ class JetpackInkLayer(private val host: FrameLayout) {
     private var active: InProgressStrokeId? = null
     private var pointer = -1
     private var closed = false
-    private data class Pending(val view: MathBoardCanvasView, val ink: InkStroke, val signature: Int)
+    private data class Pending(val view: MathBoardCanvasView, val ink: InkStroke, val signature: Int, val owner: InkMeshStore? = view.meshes)
     private val pending = linkedMapOf<InProgressStrokeId, Pending>()
     private val timeout = Runnable {
         if (active == null && pending.isNotEmpty()) fail(IllegalStateException("Ink handoff timed out"))
@@ -38,7 +38,9 @@ class JetpackInkLayer(private val host: FrameLayout) {
                     for ((id, mesh) in strokes) {
                         val p = pending.remove(id) ?: continue
                         if (strokeSignature(p.ink) == p.signature && mesh.inputs.size > 0) {
-                            JetpackInkMeshCache.putFinished(p.ink, mesh)
+                            p.owner?.takeIf { it === p.view.meshes }?.let { owner ->
+                                JetpackInkMeshCache.scoped(owner) { JetpackInkMeshCache.putFinished(p.ink, mesh) }
+                            }
                         }
                         target = p.view
                         p.view.invalidate()

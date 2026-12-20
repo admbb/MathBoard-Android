@@ -14,6 +14,7 @@ android {
 
 dependencies {
     implementation(libs.androidxCollection)
+    implementation(libs.kotlinxCoroutinesAndroid)
     api(project(":core:model"))
     implementation(project(":core:math"))
     implementation(platform(libs.composeBom))

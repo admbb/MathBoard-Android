@@ -12,8 +12,9 @@ internal class SelectionController {
     val selectedImageIds = mutableSetOf<String>()
     val selectedGgbIds = mutableSetOf<String>()
 
-    fun translate(page: NotePage, dx: Float, dy: Float) {
+    fun translate(page: NotePage, dx: Float, dy: Float, meshes: InkMeshStore?) {
         page.strokes.filter { it.id in selectedStrokeIds }.forEach { s ->
+            meshes?.evict(s.id)
             for (i in s.points.indices) {
                 val p = s.points[i]
                 s.points[i] = p.copy(x = p.x + dx, y = p.y + dy)

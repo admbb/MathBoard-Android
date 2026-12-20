@@ -70,7 +70,7 @@ object JetpackInkBridge : com.mathboard.nativeapp.model.InkPageCodec {
         return page.copy(strokes = page.strokes.mapTo(mutableListOf()) { s ->
             if (!s.tool.isHandwriting || s.points.size !in 1..1_000_000) return@mapTo s
             try {
-                val inputs = JetpackInkMeshCache.existing(s)?.inputs ?: batch(s) ?: return@mapTo s
+                val inputs = batch(s) ?: return@mapTo s
                 s.copy(inkFormatVersion = 2, points = mutableListOf(),
                     inkInputsB64 = Base64.getEncoder().encodeToString(inputs.encode()),
                     inkRecoveryB64 = backup(s.points))
@@ -96,12 +96,6 @@ object JetpackInkBridge : com.mathboard.nativeapp.model.InkPageCodec {
         }
         val restored = s.copy(points = recovery ?: extractStrokePoints(requireNotNull(inputs)),
             inkInputsB64 = "", inkRecoveryB64 = "", inkFormatVersion = if (s.hasCustomMesh) 2 else 1)
-        if (inputs != null && !s.hasCustomMesh && JetpackInkBrushMapper.enabled && inputs.size in 1..96000) {
-            try {
-                JetpackInkMeshCache.putFinished(restored, Stroke(JetpackInkBrushMapper.brush(restored), inputs))
-            } catch (_: RuntimeException) { /* rebuild from exact samples when drawn */ }
-            catch (_: LinkageError) { JetpackInkBrushMapper.enabled = false }
-        }
         return restored
     }
 

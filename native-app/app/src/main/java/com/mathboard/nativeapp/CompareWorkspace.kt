@@ -83,6 +83,7 @@ internal fun MainActivity.bindPane(i:Int) {
     board.readOnlyReferenceMode = p.readOnly
     board.bindDocument(p.doc)
     jobs.remove(System.identityHashCode(board))?.cancel()
+    if (board.hasCachedBackground(page)) return
     if (page.pdfFileName != null || page.artwork != null) jobs[System.identityHashCode(board)] = lifecycleScope.launch {
         val bmp = withContext(Dispatchers.IO) { pdfEngine.background(page,1600,2260) }
         if (board.panePage === page) board.updatePdfBackground(bmp)
@@ -170,6 +171,7 @@ internal fun MainActivity.loadActivePageIntoCanvas(resetView: Boolean) {
 internal fun MainActivity.loadBackground() {
     backgroundJob?.cancel()
     val page = currentDoc.currentPage()
+    if (canvasView.hasCachedBackground(page)) return
     canvasView.updatePdfBackground(null)
     if (page.pdfFileName == null && page.artwork == null) return
     backgroundJob = lifecycleScope.launch {

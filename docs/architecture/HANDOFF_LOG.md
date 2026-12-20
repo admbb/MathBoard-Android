@@ -111,3 +111,9 @@ Card ID | P2-02
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (132+2, 16 KB)
 Risks & Notes | 29 文件 R100。显式声明原 classpath 的 androidx.collection 1.6.0。
 Next Card ID | P2-03
+
+Date & Commit | 2026-12-20 · refactor(p2-03): scope meshes by document and warm three-page render windows
+Card ID | P2-03
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | 复用 855 缓存算法，加入文档隔离和窗口释放测试。未测硬件帧率。
+Next Card ID | P2-04

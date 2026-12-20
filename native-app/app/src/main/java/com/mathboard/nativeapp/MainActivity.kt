@@ -503,6 +503,13 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if (::canvasView.isInitialized) canvasView.trimPageCache()
+            splitRow?.let { row ->
+                for (i in 0 until row.childCount) (row.getChildAt(i) as? MathBoardCanvasView)?.trimPageCache()
+            }
+            com.mathboard.nativeapp.canvas.InkMeshStore.trim()
+        }
         if (::localOcrEngine.isInitialized && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             localOcrEngine.trim()
         }
@@ -734,6 +741,7 @@ class MainActivity : AppCompatActivity(), MathBoardCanvasView.Listener, GeminiWo
         uiState.room?.changed(appended)
         uiState.compare?.let {
             val peer = paneBoard(1-it.active.ordinal)
+            if (it.left.doc === it.right.doc) peer.invalidateCachedPage(canvasView.referenceTarget().id)
             if (peer.referenceTarget() === canvasView.referenceTarget()) peer.invalidatePeerHistory()
         }
         writes.requestPage(currentDoc,canvasView.referenceTarget(),appended)

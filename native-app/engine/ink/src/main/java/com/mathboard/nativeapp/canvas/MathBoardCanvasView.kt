@@ -334,11 +334,15 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
         tape.stop()
-        staticPage.dirty()
         resetContact()
-        if (doc !== document) JetpackInkMeshCache.clear()
+        cancelPrefetch()
+        if (doc !== document) {
+            staticPage.clearAll()
+            releaseMeshes()
+        }
         doc = document
-        pdfBgBitmap = pdfBitmap
+        pdfBgBitmap = pdfBitmap ?: staticPage.backgroundFor(viewPage())
+        if (isAttachedToWindow) prefetchVisiblePages()
         clearSelection()
         undoStack.clear()
         redoStack.clear()
@@ -351,7 +355,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun updatePdfBackground(pdfBitmap: Bitmap?) {
-        staticPage.dirty()
+        staticPage.dirty(viewPage().id)
         pdfBgBitmap = pdfBitmap
         invalidate()
     }
@@ -403,7 +407,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun scaleSelection(factor: Float) {
-        staticPage.dirty()
+        staticPage.dirty(viewPage().id)
         if (readOnlyReferenceMode) return
         if (!hasSelection() || !factor.isFinite() || factor <= 0f) return
         val page = viewPage()
@@ -438,6 +442,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (selectedStrokeIds.isNotEmpty()) {
             page.strokes.forEachIndexed { i, stroke ->
                 if (stroke.id in selectedStrokeIds) {
+                    ownedMeshes?.evict(stroke.id)
                     val points = stroke.points.mapTo(mutableListOf()) { p ->
                         p.copy(x = sx(p.x), y = sy(p.y))
                     }
@@ -687,7 +692,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun historyGgbKeys() = (undoStack + redoStack).filterIsInstance<PageEdit.Snapshot>().flatMap { it.content.geogebras }.map { it.ggbFileName }.toSet()
 
     fun invalidatePeerHistory() {
-        staticPage.dirty()
+        staticPage.dirty(viewPage().id)
         undoStack.clear()
         redoStack.clear()
         clearSelection()
@@ -1042,6 +1047,11 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private var opening: GeoGebraCard? = null
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val owner = meshes ?: return super.dispatchTouchEvent(event)
+        return JetpackInkMeshCache.scoped(owner) { super.dispatchTouchEvent(event) }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.pointerCount <= 0) return false
         val action = event.actionMasked
@@ -1618,7 +1628,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     private fun moveSelectionBy(requestX: Float, requestY: Float) {
-        staticPage.dirty()
+        staticPage.dirty(viewPage().id)
         val (dx, dy) = selectionDelta(requestX, requestY)
         if (dx == 0f && dy == 0f) return
         val page = viewPage()
@@ -1626,7 +1636,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
             pushUndoSnapshot(page)
             transformSaved = true
         }
-        selection.translate(page, dx, dy)
+        selection.translate(page, dx, dy, ownedMeshes)
         selectionBounds?.offset(dx, dy)
     }
 
@@ -1897,7 +1907,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
         precision?.publish(page, finish) {
             if (!eraserChanged) pushUndoSnapshot(page)
             eraserChanged = true
-            staticPage.dirty()
+            staticPage.dirty(viewPage().id)
         }
         if (finish) precision = null
     }
@@ -1938,7 +1948,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                     pushUndoSnapshot(page)
                     eraserChanged = true
                 }
-                staticPage.dirty()
+                staticPage.dirty(viewPage().id)
                 JetpackInkMeshCache.evict(stroke.id)
                 iterator.remove()
                 pieces.forEach(iterator::add)
@@ -1965,17 +1975,81 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 removeCallbacks(compactInk)
                 postDelayed(compactInk, 500L)
             }
-        } else staticPage.dirty()
+        } else staticPage.dirty(viewPage().id)
         listener?.onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
         if (appended) listener?.onStrokeAppended() else listener?.onDocumentMutated()
         invalidate()
+    }
+
+    private var ownedMeshes: InkMeshStore? = null
+    internal val meshes: InkMeshStore?
+        get() = ownedMeshes ?: if (isAttachedToWindow) {
+            InkMeshStore.acquire(doc).also { ownedMeshes = it }
+        } else null
+
+    private fun releaseMeshes() {
+        ownedMeshes?.let { InkMeshStore.release(doc, it) }
+        ownedMeshes = null
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        prefetchVisiblePages()
+    }
+
+    fun hasCachedBackground(page: NotePage) =
+        pdfBgBitmap != null && pdfBgBitmap === staticPage.backgroundFor(page)
+
+    private var prefetchJob: kotlinx.coroutines.Job? = null
+    private val warmMissing = Runnable {
+        if (isAttachedToWindow) prefetchVisiblePages(refreshProvisional = false)
+    }
+
+    private fun cancelPrefetch() {
+        removeCallbacks(warmMissing)
+        prefetchJob?.cancel()
+        prefetchJob = null
+    }
+
+    fun trimPageCache() {
+        cancelPrefetch()
+        staticPage.clearAll()
+    }
+
+    fun invalidateCachedPage(id: String) {
+        staticPage.dirty(id)
+    }
+
+    fun prefetchVisiblePages(refreshProvisional: Boolean = true) {
+        cancelPrefetch()
+        if (!JetpackInkMeshCache.enabled) return
+        val current = viewPage()
+        val index = if (panePage == null) doc.activePageIndex else doc.pages.indexOfFirst { it === current }
+        if (index !in doc.pages.indices) return
+        val pages = listOfNotNull(current, doc.pages.getOrNull(index + 1), doc.pages.getOrNull(index - 1))
+        // A previous job may have filled the cache just before it was cancelled.
+        if (refreshProvisional && staticPage.invalidateProvisional(current.id)) invalidate()
+        val task = JetpackInkMeshCache.scoped(meshes ?: return) { JetpackInkMeshCache.prefetchPages(pages) { id ->
+            if (staticPage.invalidateProvisional(id) && viewPage().id == id) invalidate()
+        }
+        }
+        prefetchJob = task
+        if (task == null && !refreshProvisional && staticPage.invalidateProvisional(current.id)) invalidate()
+        // An edit may have missed the cache while a neighbour was warming.
+        task?.invokeOnCompletion { cause ->
+            if (cause == null) post {
+                if (prefetchJob === task && isAttachedToWindow && staticPage.takeMiss()) {
+                    post(warmMissing)
+                }
+            }
+        }
     }
 
     private val staticPage = StaticPageCache()
     private val compactInk = Runnable {
         if (staticPage.needsCompaction && activeStroke == null && !erasingNow &&
             !isPinching && !isPanning && !isDraggingSelection && !isResizingSelection) {
-            staticPage.dirty()
+            staticPage.dirty(viewPage().id)
             invalidate()
         }
     }
@@ -1989,7 +2063,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
     fun invalidatePageContent() {
         eraserCandidates.clear()
-        staticPage.dirty()
+        staticPage.dirty(viewPage().id)
         invalidate()
     }
 
@@ -1997,6 +2071,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
         cancelHoldSnap()
         endPreview()
         removeCallbacks(compactInk)
+        cancelPrefetch()
+        releaseMeshes()
         staticPage.release()
         super.onDetachedFromWindow()
     }
@@ -2049,7 +2125,16 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (layer != null && canvas.isHardwareAccelerated) {
             while (deferred < page.strokes.size && layer.awaiting(this, page.strokes[page.strokes.lastIndex - deferred])) deferred++
         }
-        staticPage.draw(canvas, page, doc, pdfBgBitmap, renderStatic, deferred)
+        val owner = meshes
+        if (owner == null) staticPage.draw(canvas, page, doc, pdfBgBitmap, renderStatic, deferred)
+        else JetpackInkMeshCache.scoped(owner) {
+            staticPage.draw(canvas, page, doc, pdfBgBitmap, renderStatic, deferred)
+        }
+        if (prefetchJob?.isActive != true && !isDraggingSelection && !isResizingSelection &&
+            !erasingNow && staticPage.takeMiss()) {
+            removeCallbacks(warmMissing)
+            post(warmMissing)
+        }
         drawOpenBadges(canvas, viewPage())
         if (!nativeWet || !canvas.isHardwareAccelerated) activeStroke?.let {
             val saved = canvas.save()
