@@ -8,6 +8,10 @@ else echo "Python 3 required" >&2; exit 1; fi
 from pathlib import Path
 import re
 import sys
+import os
+import subprocess
+from collections import Counter
+from xml.etree import ElementTree as xml
 
 root = Path("native-app")
 docs = Path("docs/architecture")
@@ -66,6 +70,21 @@ for name in declared:
         for path in (module/"src").rglob(pattern):
             if re.search(r'\b(?:JetpackInkMeshCache|InkMeshStore)\s*\.\s*(?:clear|evictAll)\s*\(',read(path)):
                 errors.append(f"Pane releases shared cache in {path}")
+baseline = root / "detekt-baseline.xml"
+if baseline.exists():
+    def identifiers(blob):
+        return Counter((section.tag, item.text) for section in xml.fromstring(blob)
+                       for item in section.findall("ID"))
+    base = os.getenv("ARCH_BASE") or "HEAD"
+    if set(base) != {"0"}:
+        files = subprocess.check_output(["git", "ls-tree", "--name-only", base, "--", str(baseline)])
+        if files.strip():
+            old = subprocess.check_output(["git", "show", base + ":" + baseline.as_posix()])
+            added = identifiers(baseline.read_bytes()) - identifiers(old)
+            if added:
+                errors.append(f"New Detekt baseline exemptions: {list(added)[:5]}")
+        elif subprocess.check_output(["git", "ls-tree", "--name-only", base, "--", "native-app/config/detekt/rules.yml"]).strip():
+            errors.append("Detekt baseline missing from base revision")
 if errors:
     sys.exit("\n".join(errors))
 print(f"Architecture OK: {len(cards)} cards, {len(declared)} modules")
@@ -73,5 +92,9 @@ PY
 if grep -Eq '^\| P0-03 \| (DOING|DONE)' docs/architecture/REFACTOR_ROADMAP.md || [ -f native-app/detekt-baseline.xml ] || grep -Eq '":(core|engine|feature):' native-app/settings.gradle.kts; then
     cd native-app
     test -s detekt-baseline.xml
-    ./gradlew --no-daemon detekt
+    if [ "${OS:-}" = Windows_NT ]; then
+        ./gradlew.bat --no-daemon detekt
+    else
+        ./gradlew --no-daemon detekt
+    fi
 fi

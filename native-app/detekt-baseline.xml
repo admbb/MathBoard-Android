@@ -1,0 +1,234 @@
+<?xml version='1.0' encoding='utf-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues />
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:BrushWheel.kt$@Composable internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>CyclomaticComplexMethod:CalculatorSheet.kt$@Composable private fun Arithmetic(s: CalculatorInputs, add: (String) -&gt; Unit, extraHeight: Float)</ID>
+    <ID>CyclomaticComplexMethod:CalculatorWindowHost.kt$@Composable internal fun CalculatorWindowHost(state: GeminiWorkspaceState, insert: (String) -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:CanvasToolDock.kt$@Composable private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, edge: DockEdge, onDock: (DockEdge) -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:CollabRoomSheet.kt$@Composable internal fun CollabRoomSheet(room:CollabSessionController)</ID>
+    <ID>CyclomaticComplexMethod:CollabSessionController.kt$CollabSessionController.Session$private fun receive(f:JSONObject)</ID>
+    <ID>CyclomaticComplexMethod:DeskOverlay.kt$@Composable internal fun BoxScope.DeskOverlay(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions? = null)</ID>
+    <ID>CyclomaticComplexMethod:DeskOverlay.kt$@Composable private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?, comparing:Boolean)</ID>
+    <ID>CyclomaticComplexMethod:EmbeddedCollabServer.kt$EmbeddedCollabServer$fun start(port: Int)</ID>
+    <ID>CyclomaticComplexMethod:EmbeddedCollabServer.kt$EmbeddedCollabServer$private suspend fun handleSocket(socket: DefaultWebSocketServerSession)</ID>
+    <ID>CyclomaticComplexMethod:ExcalidrawCanvasConverter.kt$ExcalidrawCanvasConverter$fun convert(elements:JSONArray):SelectionPayload</ID>
+    <ID>CyclomaticComplexMethod:ExcalidrawLibrarySheet.kt$@Composable internal fun LibraryEntry(state:GeminiWorkspaceState,actions:GeminiWorkspaceActions,selection:Boolean, button:@Composable (()-&gt;Unit)-&gt;Unit)</ID>
+    <ID>CyclomaticComplexMethod:FunctionPlot.kt$FunctionPlot$fun draw(canvas: Canvas, g: GraphCard, dark: Boolean)</ID>
+    <ID>CyclomaticComplexMethod:GeminiAssistantSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun GeminiAssistantScreen( chat: AssistantConversation, darkTheme: Boolean, orcaClient: OrcaAiClient, initialIncludeCanvas: Boolean, windowMode: AiWindowMode = AiWindowMode.DOCKED_RIGHT, onChangeWindowMode: (AiWindowMode) -&gt; Unit = {}, dragHandleModifier: Modifier = Modifier, onCaptureCanvasSnapshot: () -&gt; Bitmap?, onCaptureSelectionSnapshot: () -&gt; Bitmap?, onInsertFormulaToCanvas: (String) -&gt; Unit, onInsertTextToCanvas: (String) -&gt; Unit, onSendFormulaToGeoGebra: (String) -&gt; Unit, onOpenSettings: () -&gt; Unit, onRequestMicPermission: () -&gt; Unit, onClose: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GeminiWorkspaceChrome.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GeminiWorkspaceOverlay( state: GeminiWorkspaceState, orcaClient: OrcaAiClient, orcaLanClient: OrcaLanRpcClient, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, lanSyncClient: LanSyncClient, geoGebraController: GeoGebraSidebarController, actions: GeminiWorkspaceActions )</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun openWorkspace(savedInstanceState: Bundle?)</ID>
+    <ID>CyclomaticComplexMethod:MarkdownBlockRenderer.kt$MarkdownBlockParser$fun parse(raw: String): List&lt;MarkdownBlock&gt;</ID>
+    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$fun scaleSelection(factor: Float)</ID>
+    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$override fun onTouchEvent(event: MotionEvent): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$private fun selectionDelta(dx: Float, dy: Float): Pair&lt;Float, Float&gt;</ID>
+    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView.Companion$internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null)</ID>
+    <ID>CyclomaticComplexMethod:MathExpressionEngine.kt$MathExpressionEngine$fun evaluate(expr: Expr, x: Double = 0.0): Double</ID>
+    <ID>CyclomaticComplexMethod:MathExpressionEngine.kt$MathExpressionEngine$fun simplify(e: Expr): Expr</ID>
+    <ID>CyclomaticComplexMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkCanvas()</ID>
+    <ID>CyclomaticComplexMethod:NativeMathRenderer.kt$NativeMathRenderer$private fun layoutSequence(src: String, size: Float, paint: Paint): Box</ID>
+    <ID>CyclomaticComplexMethod:NotebookRepository.kt$NotebookJson$fun fromJson(obj: JSONObject): NotebookDoc</ID>
+    <ID>CyclomaticComplexMethod:OrcaAndSyncClients.kt$OrcaAiClient$fun streamMathTutor( question: String, attachments: List&lt;Bitmap&gt; = emptyList(), providerOverride: String? = null, history: List&lt;Pair&lt;String, String&gt;&gt; = emptyList(), stage: TeachingStage = TeachingStage.MIDDLE ): Flow&lt;TutorUpdate&gt;</ID>
+    <ID>CyclomaticComplexMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient$private suspend fun streamViaStructuredSession( conn: AuthenticatedConnection, cfg: LanConfig, worktreeId: String, question: String, attachments: List&lt;Bitmap&gt;, beforeSend: () -&gt; Unit, onPartial: suspend (TutorUpdate) -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient.Companion$fun parsePairingOffer(rawInput: String): ParsedPairingOffer?</ID>
+    <ID>CyclomaticComplexMethod:PageContentRenderer.kt$internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)</ID>
+    <ID>CyclomaticComplexMethod:PagedStore.kt$PagedStore$fun save(doc:NotebookDoc, frozen:Boolean=false)</ID>
+    <ID>CyclomaticComplexMethod:QuickActionWheel.kt$@Composable internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>CyclomaticComplexMethod:RustCalcSheet.kt$@Composable internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false)</ID>
+    <ID>CyclomaticComplexMethod:ScientificCalcEngine.kt$ScientificCalcEngine.Parser$private fun atom(): V</ID>
+    <ID>CyclomaticComplexMethod:ScientificCalcEngine.kt$ScientificCalcEngine.Parser$private fun function(name: String, a: V): V</ID>
+    <ID>CyclomaticComplexMethod:SheetRenderCheck.kt$SheetRenderCheck$fun run()</ID>
+    <ID>CyclomaticComplexMethod:SmartShapeRecognizer.kt$SmartShapeRecognizer$fun recognize(raw: List&lt;StrokePoint&gt;): RecognizedShape?</ID>
+    <ID>CyclomaticComplexMethod:StudyTape.kt$StudyTape$fun touch(e:MotionEvent,x:Float,y:Float,zoom:Float):Boolean</ID>
+    <ID>CyclomaticComplexMethod:TeachingWelcome.kt$@Composable internal fun TeachingWelcome( stage: TeachingStage, onStage: (TeachingStage) -&gt; Unit, onCard: (LessonCard) -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:VideoPlayerWindowHost.kt$@SuppressLint("SetJavaScriptEnabled") @Composable fun VideoPlayerWindowHost( state: GeminiWorkspaceState, video: VideoCard, onInsertNoteCard: (String) -&gt; Unit, onCaptureSnapshotToCanvas: (Bitmap) -&gt; Unit, onOpenExternal: (String) -&gt; Unit, onClose: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:WorkspaceOcrResultSheet.kt$@Composable internal fun OcrResultSheet( state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, router: OfflineOcrRouter, )</ID>
+    <ID>CyclomaticComplexMethod:WorkspacePills.kt$@Composable internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>CyclomaticComplexMethod:WorkspaceSettings.kt$@Composable internal fun SettingsSheet( state: GeminiWorkspaceState, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, orcaLanClient: OrcaLanRpcClient, actions: GeminiWorkspaceActions )</ID>
+    <ID>LargeClass:MainActivity.kt$MainActivity : AppCompatActivityListenerGeminiWorkspaceActions</ID>
+    <ID>LargeClass:MathBoardCanvasView.kt$MathBoardCanvasView : View</ID>
+    <ID>LargeClass:MathSmokeRunner.kt$MathSmokeRunner : Instrumentation</ID>
+    <ID>LongMethod:BrushWheel.kt$@Composable internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>LongMethod:CalculatorSheet.kt$@Composable private fun Analysis(s: CalculatorInputs, add: (String) -&gt; Unit)</ID>
+    <ID>LongMethod:CalculatorSheet.kt$@Composable private fun Arithmetic(s: CalculatorInputs, add: (String) -&gt; Unit, extraHeight: Float)</ID>
+    <ID>LongMethod:CalculatorWindowHost.kt$@Composable internal fun CalculatorWindowHost(state: GeminiWorkspaceState, insert: (String) -&gt; Unit)</ID>
+    <ID>LongMethod:CanvasToolDock.kt$@Composable private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, edge: DockEdge, onDock: (DockEdge) -&gt; Unit)</ID>
+    <ID>LongMethod:CollabRoomSheet.kt$@Composable internal fun CollabRoomSheet(room:CollabSessionController)</ID>
+    <ID>LongMethod:DeskOverlay.kt$@Composable private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?, comparing:Boolean)</ID>
+    <ID>LongMethod:EmbeddedCollabServer.kt$EmbeddedCollabServer$fun start(port: Int)</ID>
+    <ID>LongMethod:ExcalidrawLibrarySheet.kt$@Composable internal fun LibraryEntry(state:GeminiWorkspaceState,actions:GeminiWorkspaceActions,selection:Boolean, button:@Composable (()-&gt;Unit)-&gt;Unit)</ID>
+    <ID>LongMethod:GeminiAssistantSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun GeminiAssistantScreen( chat: AssistantConversation, darkTheme: Boolean, orcaClient: OrcaAiClient, initialIncludeCanvas: Boolean, windowMode: AiWindowMode = AiWindowMode.DOCKED_RIGHT, onChangeWindowMode: (AiWindowMode) -&gt; Unit = {}, dragHandleModifier: Modifier = Modifier, onCaptureCanvasSnapshot: () -&gt; Bitmap?, onCaptureSelectionSnapshot: () -&gt; Bitmap?, onInsertFormulaToCanvas: (String) -&gt; Unit, onInsertTextToCanvas: (String) -&gt; Unit, onSendFormulaToGeoGebra: (String) -&gt; Unit, onOpenSettings: () -&gt; Unit, onRequestMicPermission: () -&gt; Unit, onClose: () -&gt; Unit )</ID>
+    <ID>LongMethod:GeminiWorkspaceChrome.kt$@Composable private fun GeminiWindowHost( ocr: OfflineOcrRouter, state: GeminiWorkspaceState, orcaClient: OrcaAiClient, actions: GeminiWorkspaceActions )</ID>
+    <ID>LongMethod:GeminiWorkspaceChrome.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun GeminiWorkspaceOverlay( state: GeminiWorkspaceState, orcaClient: OrcaAiClient, orcaLanClient: OrcaLanRpcClient, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, lanSyncClient: LanSyncClient, geoGebraController: GeoGebraSidebarController, actions: GeminiWorkspaceActions )</ID>
+    <ID>LongMethod:GeoGebraWindowHost.kt$@Composable fun GeoGebraWindowHost( state: GeminiWorkspaceState, controller: GeoGebraSidebarController )</ID>
+    <ID>LongMethod:GeoGebraWindowHost.kt$@Composable private fun GeoGebraWindowContent( state: GeminiWorkspaceState, controller: GeoGebraSidebarController, windowMode: AiWindowMode, onChangeWindowMode: (AiWindowMode) -&gt; Unit, dragHandleModifier: Modifier = Modifier, onShowTemplates: () -&gt; Unit, onShowModes: () -&gt; Unit, onShowSaveTemplate: () -&gt; Unit, onClose: () -&gt; Unit )</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun openWorkspace(savedInstanceState: Bundle?)</ID>
+    <ID>LongMethod:MarkdownBlockRenderer.kt$MarkdownBlockParser$fun parse(raw: String): List&lt;MarkdownBlock&gt;</ID>
+    <ID>LongMethod:MathBoardCanvasView.kt$MathBoardCanvasView$override fun onTouchEvent(event: MotionEvent): Boolean</ID>
+    <ID>LongMethod:MathBoardCanvasView.kt$MathBoardCanvasView.Companion$internal fun drawSingleStroke(canvas: Canvas, stroke: InkStroke, predicted: StrokePoint?, frontStart: Int? = null)</ID>
+    <ID>LongMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkCanvas()</ID>
+    <ID>LongMethod:MathSmokeRunner.kt$MathSmokeRunner$private fun checkWorkspace()</ID>
+    <ID>LongMethod:NativeMathRenderer.kt$NativeMathRenderer$private fun layoutSequence(src: String, size: Float, paint: Paint): Box</ID>
+    <ID>LongMethod:NotebookRepository.kt$NotebookJson$fun fromJson(obj: JSONObject): NotebookDoc</ID>
+    <ID>LongMethod:NotebookRepository.kt$NotebookJson$fun toJson(doc: NotebookDoc): JSONObject</ID>
+    <ID>LongMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient$private suspend fun streamViaStructuredSession( conn: AuthenticatedConnection, cfg: LanConfig, worktreeId: String, question: String, attachments: List&lt;Bitmap&gt;, beforeSend: () -&gt; Unit, onPartial: suspend (TutorUpdate) -&gt; Unit )</ID>
+    <ID>LongMethod:QuickActionWheel.kt$@Composable internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>LongMethod:RustCalcSheet.kt$@Composable internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false)</ID>
+    <ID>LongMethod:SheetRenderCheck.kt$SheetRenderCheck$fun run()</ID>
+    <ID>LongMethod:SmartShapeRecognizer.kt$SmartShapeRecognizer$fun recognize(raw: List&lt;StrokePoint&gt;): RecognizedShape?</ID>
+    <ID>LongMethod:VideoPlayerWindowHost.kt$@Composable private fun VideoWindowContent( video: VideoCard, platformLabel: String, hasWebFallback: Boolean, useWebFallback: Boolean, playerWebView: WebView?, localVideoContainer: FrameLayout?, windowMode: AiWindowMode, onChangeWindowMode: (AiWindowMode) -&gt; Unit, dragHandleModifier: Modifier = Modifier, onToggleWebFallback: () -&gt; Unit, onInsertNote: () -&gt; Unit, onCaptureFrame: () -&gt; Unit, onOpenExternal: () -&gt; Unit, onClose: () -&gt; Unit )</ID>
+    <ID>LongMethod:VideoPlayerWindowHost.kt$@SuppressLint("SetJavaScriptEnabled") @Composable fun VideoPlayerWindowHost( state: GeminiWorkspaceState, video: VideoCard, onInsertNoteCard: (String) -&gt; Unit, onCaptureSnapshotToCanvas: (Bitmap) -&gt; Unit, onOpenExternal: (String) -&gt; Unit, onClose: () -&gt; Unit )</ID>
+    <ID>LongMethod:WorkspaceBrushPaperSheet.kt$@Composable internal fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>LongMethod:WorkspaceFormulaEditorSheet.kt$@Composable internal fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>LongMethod:WorkspaceMoreHubSheet.kt$@Composable internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>LongMethod:WorkspaceOcrResultSheet.kt$@Composable internal fun OcrResultSheet( state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, router: OfflineOcrRouter, )</ID>
+    <ID>LongMethod:WorkspacePills.kt$@Composable internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
+    <ID>LongMethod:WorkspaceSettings.kt$@Composable internal fun SettingsSheet( state: GeminiWorkspaceState, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, orcaLanClient: OrcaLanRpcClient, actions: GeminiWorkspaceActions )</ID>
+    <ID>NestedBlockDepth:AppUpdateCard.kt$AppUpdates$fun download(context: android.content.Context, release: AppRelease, register: (Call) -&gt; Unit, progress: (Int) -&gt; Unit): File</ID>
+    <ID>NestedBlockDepth:MarkdownBlockRenderer.kt$MarkdownBlockParser$fun parse(raw: String): List&lt;MarkdownBlock&gt;</ID>
+    <ID>NestedBlockDepth:OrcaLanRpcClient.kt$OrcaLanRpcClient$private suspend fun streamViaStructuredSession( conn: AuthenticatedConnection, cfg: LanConfig, worktreeId: String, question: String, attachments: List&lt;Bitmap&gt;, beforeSend: () -&gt; Unit, onPartial: suspend (TutorUpdate) -&gt; Unit )</ID>
+    <ID>NestedBlockDepth:SheetRenderCheck.kt$SheetRenderCheck$fun run()</ID>
+    <ID>UnusedImports:BrushWheel.kt$import androidx.compose.ui.draw.shadow</ID>
+    <ID>UnusedImports:CompareHeader.kt$import androidx.compose.animation.core.spring</ID>
+    <ID>UnusedImports:CompareHeader.kt$import androidx.compose.ui.graphics.Color</ID>
+    <ID>UnusedImports:CompareWorkspace.kt$import com.mathboard.nativeapp.ui.gemini.GeminiWorkspaceActions</ID>
+    <ID>UnusedImports:DynamicGeometryDialog.kt$import android.graphics.Typeface</ID>
+    <ID>UnusedImports:DynamicGeometryDialog.kt$import androidx.compose.ui.platform.LocalContext</ID>
+    <ID>UnusedImports:ExcalidrawLibrarySheet.kt$import org.json.JSONArray</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import android.graphics.Color as AndroidColor</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.foundation.layout.widthIn</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.foundation.lazy.LazyRow</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.foundation.lazy.itemsIndexed</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.automirrored.rounded.ArrowForward</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.automirrored.rounded.Redo</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.automirrored.rounded.Undo</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Add</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.AutoFixHigh</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.AutoStories</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.BorderColor</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Brush</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Calculate</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Category</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.ChangeHistory</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Check</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Circle</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.CloudSync</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Create</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.CropSquare</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Description</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Draw</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Edit</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Fullscreen</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Functions</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Gesture</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.GridOn</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Image</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.NearMe</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.PanTool</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.PictureAsPdf</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.PushPin</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Remove</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Save</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Settings</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.ShowChart</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.TextFields</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.Tune</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material.icons.rounded.UploadFile</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.FilledTonalButton</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.FilterChip</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.HorizontalDivider</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.IconToggleButton</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.LinearProgressIndicator</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.OutlinedButton</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.OutlinedTextField</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.Slider</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.material3.Switch</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.runtime.collectAsState</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.graphics.Path</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.graphics.StrokeJoin</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.graphics.drawscope.Stroke</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.graphics.toArgb</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.text.input.PasswordVisualTransformation</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.text.style.TextOverflow</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import androidx.compose.ui.viewinterop.AndroidView</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.canvas.MathBoardCanvasView</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.math.LiveLatexPreviewView</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.math.NativeMathRenderer</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.model.isHandwriting</ID>
+    <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.ui.TeachingPalette</ID>
+    <ID>UnusedImports:GeoGebraWindowHost.kt$import androidx.compose.foundation.border</ID>
+    <ID>UnusedImports:GeoGebraWindowHost.kt$import androidx.compose.foundation.layout.PaddingValues</ID>
+    <ID>UnusedImports:GeoGebraWindowHost.kt$import androidx.compose.material.icons.rounded.OpenInNew</ID>
+    <ID>UnusedImports:GraphViewport.kt$import androidx.compose.foundation.verticalScroll</ID>
+    <ID>UnusedImports:MathBoardCanvasView.kt$import android.graphics.BitmapFactory</ID>
+    <ID>UnusedImports:MathBoardCanvasView.kt$import android.util.Base64</ID>
+    <ID>UnusedImports:MathBoardCanvasView.kt$import android.util.LruCache</ID>
+    <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.material.icons.rounded.Create</ID>
+    <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.material.icons.rounded.Description</ID>
+    <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.material.icons.rounded.Draw</ID>
+    <ID>UnusedImports:OrcaAndSyncClients.kt$import okhttp3.OkHttpClient</ID>
+    <ID>UnusedImports:OrcaLanRpcClient.kt$import okhttp3.OkHttpClient</ID>
+    <ID>UnusedImports:ReferenceWindow.kt$import androidx.compose.foundation.shape.CircleShape</ID>
+    <ID>UnusedImports:SheetRenderCheck.kt$import androidx.compose.material3.Surface</ID>
+    <ID>UnusedImports:SmartShapeRecognizer.kt$import kotlin.math.min</ID>
+    <ID>UnusedImports:Studio.kt$import androidx.compose.ui.unit.dp</ID>
+    <ID>UnusedImports:VideoCoverResolver.kt$import okhttp3.OkHttpClient</ID>
+    <ID>UnusedImports:WebDavBackupManager.kt$import java.text.SimpleDateFormat</ID>
+    <ID>UnusedImports:WorkspaceFormulaEditorSheet.kt$import androidx.compose.foundation.background</ID>
+    <ID>UnusedImports:WorkspaceLanSyncSheet.kt$import androidx.compose.ui.graphics.Color</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.ui.graphics.Color</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.foundation.layout.size</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.material.icons.rounded.Check</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.material.icons.rounded.Circle</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.material.icons.rounded.Settings</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.material3.Switch</ID>
+    <ID>UnusedImports:WorkspaceSettings.kt$import androidx.compose.runtime.LaunchedEffect</ID>
+    <ID>UnusedImports:WorkspaceVideoInsertSheet.kt$import androidx.compose.ui.graphics.Color</ID>
+    <ID>UnusedPrivateMember:AgslGeminiShaders.kt$@RequiresApi(Build.VERSION_CODES.TIRAMISU) @Composable private fun rememberAgslAuroraBrush(timeSec: Float, intensity: Float): ShaderBrush</ID>
+    <ID>UnusedPrivateMember:RustMathCore.kt$RustMathCore$@JvmStatic private external fun nativeDefiniteIntegral(expr: String, a: Double, b: Double): Double</ID>
+    <ID>UnusedPrivateMember:RustMathCore.kt$RustMathCore$@JvmStatic private external fun nativeDerivative(expr: String): String</ID>
+    <ID>CyclomaticComplexMethod:CalcEquationSolverPanel.kt$@Composable internal fun CalcEquationSolverPanel(s: CalculatorInputs, add: (String) -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:CalculatorSheet.kt$@Composable private fun ColumnScope.MainKeys(s: CalculatorInputs, add: (String) -&gt; Unit, extra: Float)</ID>
+    <ID>CyclomaticComplexMethod:EquationSolverEngine.kt$EquationSolverEngine$fun solve(kind: Int, values: List&lt;String&gt;, complex: Boolean = true): Lesson</ID>
+    <ID>CyclomaticComplexMethod:ExactMatrixEngine.kt$ExactMatrixEngine$fun solve(a: Matrix, op: String, b: Matrix = a, k: Rational = one): Lesson</ID>
+    <ID>CyclomaticComplexMethod:HighSchoolCalcModule.kt$HighSchoolCalcModule$fun run(op: String, input: String): Lesson</ID>
+    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$override fun onDraw(canvas: Canvas)</ID>
+    <ID>CyclomaticComplexMethod:MathBoardCanvasView.kt$MathBoardCanvasView$private fun handleHandOrCardTouch(event: MotionEvent)</ID>
+    <ID>CyclomaticComplexMethod:PagedStore.kt$PagedStore$@Synchronized fun save(doc:NotebookDoc, frozen:Boolean=false)</ID>
+    <ID>CyclomaticComplexMethod:RichNoteCardRenderer.kt$RichNoteCardRenderer$private fun layout(t:TextCard,dark:Boolean,fit:Boolean=true):MeasuredRichCard</ID>
+    <ID>CyclomaticComplexMethod:TeachingCalcEngine.kt$TeachingCalcEngine$fun calculate( raw: String, stage: Int = 1, history: Map&lt;Int, String&gt; = emptyMap(), args: Map&lt;String, String&gt; = emptyMap(), unit: AngleUnit = if (stage &lt; 2) AngleUnit.DEG else AngleUnit.RAD, ): Lesson</ID>
+    <ID>LongMethod:CalcEquationSolverPanel.kt$@Composable internal fun CalcEquationSolverPanel(s: CalculatorInputs, add: (String) -&gt; Unit)</ID>
+    <ID>LongMethod:CalculatorSheet.kt$@Composable private fun ColumnScope.MainKeys(s: CalculatorInputs, add: (String) -&gt; Unit, extra: Float)</ID>
+    <ID>LongMethod:EquationSolverEngine.kt$EquationSolverEngine$fun solve(kind: Int, values: List&lt;String&gt;, complex: Boolean = true): Lesson</ID>
+    <ID>LongMethod:HighSchoolCalcModule.kt$HighSchoolCalcModule$fun run(op: String, input: String): Lesson</ID>
+    <ID>LongMethod:MathBoardCanvasView.kt$MathBoardCanvasView$private fun handleHandOrCardTouch(event: MotionEvent)</ID>
+    <ID>LongMethod:StaticPageCheck.kt$internal fun checkStaticPage()</ID>
+    <ID>LongMethod:TeachingCalcEngine.kt$TeachingCalcEngine$fun calculate( raw: String, stage: Int = 1, history: Map&lt;Int, String&gt; = emptyMap(), args: Map&lt;String, String&gt; = emptyMap(), unit: AngleUnit = if (stage &lt; 2) AngleUnit.DEG else AngleUnit.RAD, ): Lesson</ID>
+    <ID>UnusedImports:CardHitTester.kt$import kotlin.math.max</ID>
+    <ID>UnusedImports:CollabRoomSheet.kt$import androidx.compose.ui.text.font.FontWeight</ID>
+    <ID>UnusedImports:InsertHubSheet.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:NotebookSheets.kt$import androidx.compose.ui.graphics.Color</ID>
+    <ID>UnusedImports:TapeControls.kt$import androidx.compose.foundation.shape.CircleShape</ID>
+    <ID>UnusedImports:ToolSettingsSheet.kt$import androidx.compose.material.icons.Icons</ID>
+    <ID>UnusedImports:ToolSettingsSheet.kt$import androidx.compose.ui.graphics.luminance</ID>
+    <ID>UnusedImports:VideoPlayerWindowHost.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.foundation.background</ID>
+    <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.foundation.layout.fillMaxSize</ID>
+    <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.material.icons.Icons</ID>
+    <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.material.icons.rounded.Check</ID>
+    <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.material3.Icon</ID>
+    <ID>UnusedImports:WorkspaceFormulaEditorSheet.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.foundation.layout.size</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.foundation.layout.width</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.material3.Icon</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.material3.Surface</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.material3.Switch</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.ui.Alignment</ID>
+    <ID>UnusedImports:WorkspaceMoreHubSheet.kt$import androidx.compose.ui.unit.sp</ID>
+    <ID>UnusedImports:WorkspaceRenameDocSheet.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:WorkspaceTextInsertSheet.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+    <ID>UnusedImports:WorkspaceVideoInsertSheet.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
+  </CurrentIssues>
+</SmellBaseline>

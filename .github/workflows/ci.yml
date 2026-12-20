@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,6 +40,8 @@ jobs:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
       - name: Check architecture and static analysis
+        env:
+          ARCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/check-architecture.sh
       - working-directory: native-app
         run: ./gradlew --no-daemon -PnativeInkJvm testDebugUnitTest nativeInkCheck assembleDebug assembleDebugAndroidTest

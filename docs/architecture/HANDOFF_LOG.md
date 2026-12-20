@@ -21,3 +21,9 @@ Card ID | P0-02
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (119+2) / 855 testDebugUnitTest assembleDebug assembleDebugAndroidTest 0 / verify-apk.ps1 0
 Risks & Notes | 保持已提交 854 和工作区 855 版本号差异。
 Next Card ID | P0-03
+
+Date & Commit | 2026-12-20 · chore(p0-03): enforce detekt across modules with a non-growing baseline
+Card ID | P0-03
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (119+2, 16 KB) / working tree detekt 0
+Risks & Notes | 初始基线 228 条，含 854 的 186 条及工作区 855 的 42 条额外存量。
+Next Card ID | P0-04

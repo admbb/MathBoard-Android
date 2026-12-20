@@ -1,4 +1,5 @@
 [versions]
+detekt = "1.23.8"
 agp = "9.5.3"
 kotlin = "2.5.0"
 ink = "1.1.0-alpha14"
@@ -31,6 +32,7 @@ kotlinCompose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kot
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 
 [libraries]
+detektCli = { module = "io.gitlab.arturbosch.detekt:detekt-cli", version.ref = "detekt" }
 ktorServerCoreJvm = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
 ktorServerCioJvm = { module = "io.ktor:ktor-server-cio-jvm", version.ref = "ktor" }
 ktorServerWebsocketsJvm = { module = "io.ktor:ktor-server-websockets-jvm", version.ref = "ktor" }
