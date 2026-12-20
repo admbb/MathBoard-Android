@@ -51,3 +51,9 @@ Card ID | P1-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
 Risks & Notes | 补充合同，保持前序卡状态和原搬迁顺序。
 Next Card ID | P1-03
+
+Date & Commit | 2026-12-20 · refactor(p1-03): move persistence and storage tests into :core:storage
+Card ID | P1-03
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
+Risks & Notes | 11 份实现和 3 份单测 R100，跨模块集成测试留在 app。
+Next Card ID | P1-04

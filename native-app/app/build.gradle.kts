@@ -76,6 +76,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:storage"))
     implementation(project(":core:model"))
     implementation(libs.ktorServerCoreJvm)
     implementation(libs.ktorServerCioJvm)
