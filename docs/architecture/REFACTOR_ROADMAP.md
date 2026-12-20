@@ -45,7 +45,7 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | P3-04 | DONE | Refactor | 回归本机房主 6 小时 PARTIAL_WAKE_LOCK、通知时序和省电提示 | 新增权限 | feature/collab、T | G |
 | P3-05 | DONE | Pure Move | 抽离 :feature:ocr、识别路由与结果面板 | 改模型目录 | S/ink、S/network、S/RecognitionActions.kt、U/WorkspaceOcrResultSheet.kt、feature/ocr | G |
 | P3-06 | DONE | Pure Move | 抽离 :feature:ai 和 :feature:media-window 中已解耦的面板 | 改变浮窗行为 | U/GeminiAssistantSheet.kt、U/GeoGebraWindowHost.kt、U/VideoPlayerWindowHost.kt、S/geo、S/network/{TutorClient,VideoCoverResolver,DouyinShare}、U/{MediaWindowState,TeachingWelcome,MarkdownBlockRenderer,GeminiVoiceWaveform}.kt、feature/ai、feature/media-window | G |
-| P3-07 | TODO | Refactor | GeoGebra 与视频共用浮窗壳，清理失效装配，Release 对齐与最终依赖验收 | 改资源、符号或发布 | feature/media-window、core/ui-kit、S、B、scripts/check-architecture.sh、.github/workflows/ci.yml | G + R |
+| P3-07 | DONE | Refactor | GeoGebra 与视频共用浮窗壳，清理失效装配，Release 对齐与最终依赖验收 | 改资源、符号或发布 | feature/media-window、core/ui-kit、S、B、scripts/check-architecture.sh、.github/workflows/ci.yml | G + R |
 
 P1-01 补充 · DONE · Refactor · S/storage/VersionHistoryStore.kt 仅公开历史记录合同，保持 P1-03 纯搬迁。验证 G。
 

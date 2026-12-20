@@ -88,9 +88,6 @@ dependencies {
     implementation(project(":core:math"))
     implementation(project(":core:storage"))
     implementation(project(":core:model"))
-    implementation(libs.ktorServerCoreJvm)
-    implementation(libs.ktorServerCioJvm)
-    implementation(libs.ktorServerWebsocketsJvm)
     implementation(libs.slf4jNop)
     implementation(libs.kotlinxSerializationJson)
     implementation(libs.coreKtx)
@@ -117,9 +114,6 @@ dependencies {
 
     implementation(libs.bundles.ink)
 
-    // WebViewAssetLoader for 100% offline bundled GeoGebra 2D/3D/Graphing/Classic engine
-    implementation(libs.webkit)
-
     implementation(libs.datastorePreferences)
     implementation(libs.datastoreTink)
     implementation(libs.tinkAndroid)
@@ -127,13 +121,11 @@ dependencies {
     implementation(libs.securityCrypto)
 
     // Native OkHttp + Coroutines/Flow for SSE Streaming, Online OCR & Video Card Resolver
-    implementation(libs.zxing)
     implementation(libs.okhttp)
     implementation(libs.kotlinxCoroutinesAndroid)
 
-    // On-device Small Models: ONNX Runtime Mobile (Formula OCR) + ML Kit Digital Ink (Handwriting -> Text)
-    implementation(libs.onnxruntimeAndroid)
-    implementation(libs.digitalInkRecognition)
+    // MathSmokeRunner exercises the ONNX Java binding in the instrumentation APK.
+    androidTestImplementation(libs.onnxruntimeAndroid)
 
     testImplementation(libs.junit)
     testImplementation(libs.orgJson)

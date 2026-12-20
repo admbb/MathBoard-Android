@@ -195,3 +195,9 @@ Card ID | P3-06
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
 Risks & Notes | 12 个文件 R100。应用仍持有网络凭证与具体客户端，媒体模块持有播放器及 GeoGebra 控制器。
 Next Card ID | P3-07
+
+Date & Commit | 2026-12-20 · refactor(p3-07): share media frames and enforce complete module and release checks
+Card ID | P3-07
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139 JVM + 2 Linux Ink) / gradlew.bat --no-daemon assembleRelease assembleDebugAndroidTest 0 / verify-apk.ps1 Debug + Release 0 (9 ELF, ZIP, 9 Rust JNI exports each) / cargo test --locked 12 passed / npm test 1 passed + 44 assets in LF Git archive
+Risks & Notes | Windows checkout CRLF differs from npm LICENSE bytes. Android test APK compiled after restoring shared RustCalcSheet adapter. Unsigned Release. No device, GitHub run or merge into original dirty worktree.
+Next Card ID | NONE

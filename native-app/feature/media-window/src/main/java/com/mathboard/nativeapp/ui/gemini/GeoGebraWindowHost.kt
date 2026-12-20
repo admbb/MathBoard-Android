@@ -4,7 +4,6 @@ import com.mathboard.nativeapp.ui.gemini.MediaWindowState as GeminiWorkspaceStat
 import android.view.ViewGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,7 +39,6 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Minimize
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
@@ -179,17 +176,7 @@ fun GeoGebraWindowHost(
                         .width(panelWidth)
                         .fillMaxHeight()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 6.dp,
-                        shadowElevation = 16.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onGloballyPositioned { state.geoBounds = it.boundsInRoot() }
-                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                    ) {
+                    MediaWindowFrame(docked = true, modifier = Modifier.onGloballyPositioned { state.geoBounds = it.boundsInRoot() }) {
                         GeoGebraWindowContent(
                             state = state,
                             controller = controller,
@@ -260,17 +247,7 @@ fun GeoGebraWindowHost(
                         .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
                         .size(width = curW.dp, height = curH.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 8.dp,
-                        shadowElevation = 22.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onGloballyPositioned { state.geoBounds = it.boundsInRoot() }
-                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                    ) {
+                    MediaWindowFrame(docked = false, modifier = Modifier.onGloballyPositioned { state.geoBounds = it.boundsInRoot() }) {
                         GeoGebraWindowContent(
                             state = state,
                             controller = controller,

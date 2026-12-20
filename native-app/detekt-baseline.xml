@@ -149,9 +149,6 @@
     <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.math.NativeMathRenderer</ID>
     <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.model.isHandwriting</ID>
     <ID>UnusedImports:GeminiWorkspaceChrome.kt$import com.mathboard.nativeapp.ui.TeachingPalette</ID>
-    <ID>UnusedImports:GeoGebraWindowHost.kt$import androidx.compose.foundation.border</ID>
-    <ID>UnusedImports:GeoGebraWindowHost.kt$import androidx.compose.foundation.layout.PaddingValues</ID>
-    <ID>UnusedImports:GeoGebraWindowHost.kt$import androidx.compose.material.icons.rounded.OpenInNew</ID>
     <ID>UnusedImports:GraphViewport.kt$import androidx.compose.foundation.verticalScroll</ID>
     <ID>UnusedImports:MathBoardCanvasView.kt$import android.graphics.BitmapFactory</ID>
     <ID>UnusedImports:MathBoardCanvasView.kt$import android.util.Base64</ID>
@@ -206,7 +203,6 @@
     <ID>UnusedImports:TapeControls.kt$import androidx.compose.foundation.shape.CircleShape</ID>
     <ID>UnusedImports:ToolSettingsSheet.kt$import androidx.compose.material.icons.Icons</ID>
     <ID>UnusedImports:ToolSettingsSheet.kt$import androidx.compose.ui.graphics.luminance</ID>
-    <ID>UnusedImports:VideoPlayerWindowHost.kt$import androidx.compose.foundation.shape.RoundedCornerShape</ID>
     <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.foundation.background</ID>
     <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.foundation.layout.fillMaxSize</ID>
     <ID>UnusedImports:WorkspaceBrushPaperSheet.kt$import androidx.compose.material.icons.Icons</ID>

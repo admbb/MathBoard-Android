@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
@@ -320,16 +319,7 @@ fun VideoPlayerWindowHost(
                         .width(panelWidth)
                         .fillMaxHeight()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 6.dp,
-                        shadowElevation = 16.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.4.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                    ) {
+                    MediaWindowFrame(docked = true) {
                         VideoWindowContent(
                             video = video,
                             platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,
@@ -408,16 +398,7 @@ fun VideoPlayerWindowHost(
                         .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
                         .size(width = curW.dp, height = curH.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 8.dp,
-                        shadowElevation = 22.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .geminiAuroraBorder(active = true, cornerRadius = 24.dp, strokeWidth = 1.6.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                    ) {
+                    MediaWindowFrame(docked = false) {
                         VideoWindowContent(
                             video = video,
                             platformLabel = if (useWebFallback) "网页版" else embedSpec.platformLabel,

@@ -44,8 +44,10 @@ jobs:
           ARCH_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/check-architecture.sh
       - working-directory: native-app
-        run: ./gradlew --no-daemon -PnativeInkJvm testDebugUnitTest nativeInkCheck assembleDebug assembleDebugAndroidTest
+        run: ./gradlew --no-daemon -PnativeInkJvm testDebugUnitTest nativeInkCheck assembleDebug assembleDebugAndroidTest assembleRelease
       - name: Check 16 KB ZIP and ELF alignment
         working-directory: native-app
         shell: pwsh
-        run: ./verify-apk.ps1 app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          ./verify-apk.ps1 app/build/outputs/apk/debug/app-debug.apk
+          ./verify-apk.ps1 app/build/outputs/apk/release/app-release-unsigned.apk

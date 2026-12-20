@@ -48,8 +48,20 @@ allowed.update({f:core|{ink} for f in features})
 settings = read(root/"settings.gradle.kts")
 declared = {name for block in re.findall(r'\binclude\s*\((.*?)\)',settings,re.S)
             for name in re.findall(r'"(:[^"]+)"',block)}
-if ":app" not in declared:
-    errors.append("Missing :app")
+for missing in sorted(set(allowed) - declared):
+    errors.append(f"Required module removed: {missing}")
+main_sources = [root.joinpath(*name.split(":")[1:], "src/main/java") for name in declared]
+for module, files in {
+    "core/storage": ("PagedStore",), "engine/ink": ("MathBoardCanvasView", "InkMeshStore"),
+    "feature/notebook": ("NotebookSheets",), "feature/calculator": ("CalculatorSheet",),
+    "feature/collab": ("CollabHostService",), "feature/ocr": ("OfflineOcrRouter",),
+    "feature/ai": ("GeminiAssistantSheet",),
+    "feature/media-window": ("GeoGebraWindowHost", "VideoPlayerWindowHost"),
+}.items():
+    for stem in files:
+        paths = [file for src in main_sources for file in src.rglob(f"{stem}.kt")]
+        if len(paths) != 1 or not paths[0].is_relative_to(root/module):
+            errors.append(f"Expected one {stem}.kt under {module}: {paths}")
 for name in declared:
     module = root.joinpath(*name.split(":")[1:])
     build = module/"build.gradle.kts"
