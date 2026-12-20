@@ -34,6 +34,7 @@ kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", versio
 [libraries]
 androidxCollection = { module = "androidx.collection:collection", version = "1.6.0" }
 detektCli = { module = "io.gitlab.arturbosch.detekt:detekt-cli", version.ref = "detekt" }
+ktorClientCio = { module = "io.ktor:ktor-client-cio-jvm", version.ref = "ktor" }
 ktorServerCoreJvm = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
 ktorServerCioJvm = { module = "io.ktor:ktor-server-cio-jvm", version.ref = "ktor" }
 ktorServerWebsocketsJvm = { module = "io.ktor:ktor-server-websockets-jvm", version.ref = "ktor" }

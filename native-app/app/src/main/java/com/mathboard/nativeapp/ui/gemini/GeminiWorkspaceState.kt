@@ -143,6 +143,8 @@ class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState, MediaWindowSt
 
     // In-app Gemini-style floating video player window
     var activeVideoCard by mutableStateOf<VideoCard?>(null)
+    var courseOpen by mutableStateOf(false)
+    var courseFullscreen by mutableStateOf(false)
     override var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
 
     override var calculatorSeed by mutableStateOf<String?>(null)

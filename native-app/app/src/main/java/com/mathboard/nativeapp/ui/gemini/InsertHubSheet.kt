@@ -84,6 +84,11 @@ internal fun InsertHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspac
             entry(Icons.Rounded.UploadFile, "导入 .ggb 卡片") { closeIfNeeded(); actions.onImportGgbCard() }
             entry(Icons.Rounded.Brush, "原生动态几何") { closeIfNeeded(); actions.onOpenDynamicGeo() }
             section("多媒体与文档")
+            entry(Icons.Rounded.Slideshow, "教学课件 · Slidev") {
+                state.insertOpen = false
+                state.activeSheet = null
+                state.courseOpen = true
+            }
             entry(Icons.Rounded.PictureAsPdf, "导入 PDF 讲义") { closeIfNeeded(); actions.onImportPdf() }
             entry(Icons.Rounded.PlayCircleOutline, "视频笔记卡片") { route(WorkspaceSheet.VIDEO_INSERT) }
             section("AI 智能转换")

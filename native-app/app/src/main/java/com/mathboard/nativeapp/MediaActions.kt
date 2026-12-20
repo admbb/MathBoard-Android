@@ -76,7 +76,7 @@ internal fun MainActivity.insertVideoSnapshot(bmp: Bitmap) {
             withContext(Dispatchers.Main) {
                 canvasView.addImageCard(b64, 480f, (480f / aspect).coerceIn(180f, 600f))
                 writes.request(currentDoc)
-                Toast.makeText(this@insertVideoSnapshot, "已将视频画面截屏插入画布", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@insertVideoSnapshot, "已将截图插入画布", Toast.LENGTH_SHORT).show()
             }
         } finally {
             bmp.recycle()

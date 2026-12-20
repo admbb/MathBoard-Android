@@ -115,7 +115,7 @@ fun GeminiWorkspaceOverlay(
         }
     }
     GeminiComposeTheme(darkTheme = state.isDarkUi) {
-        val isAiFullscreen = (state.showGeminiAi && state.aiWindowMode == AiWindowMode.FULLSCREEN) ||
+        val isAiFullscreen = state.courseFullscreen || (state.showGeminiAi && state.aiWindowMode == AiWindowMode.FULLSCREEN) ||
             (state.geoGebraOpen && state.geoGebraWindowMode == AiWindowMode.FULLSCREEN) ||
             (state.activeVideoCard != null && state.videoWindowMode == AiWindowMode.FULLSCREEN)
         val config = androidx.compose.ui.platform.LocalConfiguration.current
@@ -426,6 +426,18 @@ fun GeminiWorkspaceOverlay(
             }
 
             // 8. In-App Floating Video Player Window Host (Bilibili / YouTube / Direct MP4)
+            if (state.courseOpen) {
+                WebBrowserWindowHost(
+                    onFullscreen = { state.courseFullscreen = it },
+                    onInsert = { bitmap ->
+                        if (locked) {
+                            bitmap.recycle()
+                            android.widget.Toast.makeText(updateContext, "请先解锁当前参考栏", android.widget.Toast.LENGTH_SHORT).show()
+                        } else actions.onInsertVideoSnapshot(bitmap)
+                    },
+                    onClose = { state.courseOpen = false }
+                )
+            }
             val playingVideo = state.activeVideoCard
             if (playingVideo != null) {
                 VideoPlayerWindowHost(

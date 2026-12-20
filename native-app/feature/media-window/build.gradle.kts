@@ -28,6 +28,8 @@ dependencies {
 
     implementation(project(":core:network"))
     implementation(libs.webkit)
+    implementation(libs.activityCompose)
+    implementation(libs.ktorClientCio)
     implementation(libs.coreKtx)
     implementation(libs.okhttp)
 }
