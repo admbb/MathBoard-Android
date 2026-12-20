@@ -2,6 +2,13 @@ package com.mathboard.nativeapp.ui.gemini
 
 import android.content.Context
 
+enum class AiWindowMode {
+    DOCKED_RIGHT,
+    FLOATING,
+    FULLSCREEN,
+    MINIMIZED
+}
+
 /**
  * Persists last window mode, docked width, floating position/size, and minimized bubble position
  * for Orca AI, GeoGebra, and the Video Player windows so they reopen exactly where left off.

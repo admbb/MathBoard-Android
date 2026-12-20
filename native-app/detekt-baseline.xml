@@ -4,7 +4,6 @@
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:BrushWheel.kt$@Composable internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
     <ID>CyclomaticComplexMethod:CalculatorSheet.kt$@Composable private fun Arithmetic(s: CalculatorInputs, add: (String) -&gt; Unit, extraHeight: Float)</ID>
-    <ID>CyclomaticComplexMethod:CalculatorWindowHost.kt$@Composable internal fun CalculatorWindowHost(state: GeminiWorkspaceState, insert: (String) -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:CanvasToolDock.kt$@Composable private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, edge: DockEdge, onDock: (DockEdge) -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:CollabRoomSheet.kt$@Composable internal fun CollabRoomSheet(room:CollabSessionController)</ID>
     <ID>CyclomaticComplexMethod:CollabSessionController.kt$CollabSessionController.Session$private fun receive(f:JSONObject)</ID>
@@ -34,7 +33,6 @@
     <ID>CyclomaticComplexMethod:PageContentRenderer.kt$internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)</ID>
     <ID>CyclomaticComplexMethod:PagedStore.kt$PagedStore$fun save(doc:NotebookDoc, frozen:Boolean=false)</ID>
     <ID>CyclomaticComplexMethod:QuickActionWheel.kt$@Composable internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
-    <ID>CyclomaticComplexMethod:RustCalcSheet.kt$@Composable internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false)</ID>
     <ID>CyclomaticComplexMethod:ScientificCalcEngine.kt$ScientificCalcEngine.Parser$private fun atom(): V</ID>
     <ID>CyclomaticComplexMethod:ScientificCalcEngine.kt$ScientificCalcEngine.Parser$private fun function(name: String, a: V): V</ID>
     <ID>CyclomaticComplexMethod:SheetRenderCheck.kt$SheetRenderCheck$fun run()</ID>
@@ -51,7 +49,6 @@
     <ID>LongMethod:BrushWheel.kt$@Composable internal fun BoxScope.BrushWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
     <ID>LongMethod:CalculatorSheet.kt$@Composable private fun Analysis(s: CalculatorInputs, add: (String) -&gt; Unit)</ID>
     <ID>LongMethod:CalculatorSheet.kt$@Composable private fun Arithmetic(s: CalculatorInputs, add: (String) -&gt; Unit, extraHeight: Float)</ID>
-    <ID>LongMethod:CalculatorWindowHost.kt$@Composable internal fun CalculatorWindowHost(state: GeminiWorkspaceState, insert: (String) -&gt; Unit)</ID>
     <ID>LongMethod:CanvasToolDock.kt$@Composable private fun DockLayout(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, edge: DockEdge, onDock: (DockEdge) -&gt; Unit)</ID>
     <ID>LongMethod:CollabRoomSheet.kt$@Composable internal fun CollabRoomSheet(room:CollabSessionController)</ID>
     <ID>LongMethod:DeskOverlay.kt$@Composable private fun ReferencePane(d:Studio,signal:Color, actions:GeminiWorkspaceActions?, comparing:Boolean)</ID>
@@ -73,7 +70,6 @@
     <ID>LongMethod:NotebookRepository.kt$NotebookJson$fun toJson(doc: NotebookDoc): JSONObject</ID>
     <ID>LongMethod:OrcaLanRpcClient.kt$OrcaLanRpcClient$private suspend fun streamViaStructuredSession( conn: AuthenticatedConnection, cfg: LanConfig, worktreeId: String, question: String, attachments: List&lt;Bitmap&gt;, beforeSend: () -&gt; Unit, onPartial: suspend (TutorUpdate) -&gt; Unit )</ID>
     <ID>LongMethod:QuickActionWheel.kt$@Composable internal fun BoxScope.QuickActionWheel(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
-    <ID>LongMethod:RustCalcSheet.kt$@Composable internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false)</ID>
     <ID>LongMethod:SheetRenderCheck.kt$SheetRenderCheck$fun run()</ID>
     <ID>LongMethod:SmartShapeRecognizer.kt$SmartShapeRecognizer$fun recognize(raw: List&lt;StrokePoint&gt;): RecognizedShape?</ID>
     <ID>LongMethod:VideoPlayerWindowHost.kt$@Composable private fun VideoWindowContent( video: VideoCard, platformLabel: String, hasWebFallback: Boolean, useWebFallback: Boolean, playerWebView: WebView?, localVideoContainer: FrameLayout?, windowMode: AiWindowMode, onChangeWindowMode: (AiWindowMode) -&gt; Unit, dragHandleModifier: Modifier = Modifier, onToggleWebFallback: () -&gt; Unit, onInsertNote: () -&gt; Unit, onCaptureFrame: () -&gt; Unit, onOpenExternal: () -&gt; Unit, onClose: () -&gt; Unit )</ID>

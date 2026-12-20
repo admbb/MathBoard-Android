@@ -18,13 +18,6 @@ import com.mathboard.nativeapp.model.PencilGrade
 import com.mathboard.nativeapp.model.ToolType
 import com.mathboard.nativeapp.model.VideoCard
 
-enum class AiWindowMode {
-    DOCKED_RIGHT,
-    FLOATING,
-    FULLSCREEN,
-    MINIMIZED
-}
-
 enum class WorkspaceSheet {
     INSERT_HUB,
     BRUSH_PAPER,
@@ -43,7 +36,7 @@ enum class WorkspaceSheet {
     OCR_RESULT
 }
 
-class GeminiWorkspaceState : NotebookPanel {
+class GeminiWorkspaceState : NotebookPanel, CalculatorWindowState {
     override fun closeNotebookPanel() { activeSheet = null }
 
     @androidx.compose.runtime.Composable
@@ -151,8 +144,8 @@ class GeminiWorkspaceState : NotebookPanel {
     var activeVideoCard by mutableStateOf<VideoCard?>(null)
     var videoWindowMode by mutableStateOf(AiWindowMode.FLOATING)
 
-    var calculatorVisible by mutableStateOf(false)
-    var calculatorWindowMode by mutableStateOf(AiWindowMode.FLOATING)
+    override var calculatorVisible by mutableStateOf(false)
+    override var calculatorWindowMode by mutableStateOf(AiWindowMode.FLOATING)
     private var sheet by mutableStateOf<WorkspaceSheet?>(null)
     var activeSheet: WorkspaceSheet?
         get() = sheet

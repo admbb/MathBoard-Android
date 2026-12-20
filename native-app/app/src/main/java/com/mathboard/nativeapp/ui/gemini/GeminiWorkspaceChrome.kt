@@ -327,7 +327,11 @@ fun GeminiWorkspaceOverlay(
                     WorkspaceSheet.INSERT_HUB -> InsertHubSheet(state, actions, false)
                     WorkspaceSheet.BRUSH_PAPER -> BrushPaperSheet(state, actions)
                     WorkspaceSheet.FORMULA_EDITOR -> FormulaEditorSheet(state, actions)
-                    WorkspaceSheet.RUST_CALC -> RustCalcSheet(state, actions, embedded = sideSheet)
+                    WorkspaceSheet.RUST_CALC -> RustCalcSheet(
+                        state.graphToEdit, state.isDarkUi, actions::onSendLatexToGeoGebra,
+                        actions::onSaveGraph, { actions.onInsertFormulaBlocks(it) },
+                        { state.activeSheet = null }, embedded = sideSheet
+                    )
                     WorkspaceSheet.CALCULATOR -> Unit // Routed to the non-modal window in the state setter.
                     WorkspaceSheet.VIDEO_INSERT -> VideoInsertSheet(state, actions)
                     WorkspaceSheet.BOOKSHELF -> BookshelfSheet(state, actions)

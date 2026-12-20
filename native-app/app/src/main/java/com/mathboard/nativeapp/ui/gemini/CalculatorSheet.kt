@@ -19,7 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-internal fun calculateArithmetic(expression: String): String =
+fun calculateArithmetic(expression: String): String =
     java.math.BigDecimal.valueOf(ScientificCalcEngine.evaluate(expression).value)
         .stripTrailingZeros()
         .toPlainString()

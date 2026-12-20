@@ -135,3 +135,9 @@ Card ID | P3-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | 五个文件 R100，应用层保留 Android 绑定和预览实现。
 Next Card ID | P3-02
+
+Date & Commit | 2026-12-20 · refactor(p3-02): decouple calculator state and split graph controls
+Card ID | P3-02
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | 分离绘图编辑与窗口控制，移除 4 项 Detekt 豁免。
+Next Card ID | P3-02

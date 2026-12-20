@@ -52,3 +52,5 @@ P1-01 补充 · DONE · Refactor · S/storage/VersionHistoryStore.kt 仅公开�
 P1-08 前置 · DONE · Refactor · U/GeminiDesignTokens.kt 仅公开跨模块控件，不调整 UI。验证 G。
 
 P3-01 前置 · DONE · Refactor · U 中书架与对照的状态、操作、预览和公共胶囊。仅拆接口与跨模块装配，验证 G。
+
+P3-02 前置 · DONE · Refactor · U 计算器状态与绘图回调、窗口模式归入 WindowLayoutStore，后续原样移到 core/storage。仅拆接口与跨模块装配，验证 G。

@@ -131,51 +131,19 @@ private fun Option(text: String, active: Boolean=false, enabled: Boolean=true, c
     }
 }
 
-@Composable
-internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, embedded: Boolean = false) {
-    val editing = state.graphToEdit
-    val base = remember(editing) { editing ?: GraphCard(x=110f,y=140f,expressions=listOf("x^2 - 2x - 3"),
-        width=760f,height=460f,yMin=-5.0,yMax=7.0) }
-    val rows = remember(base) { base.expressions.mapIndexed { i,s ->
+
+private class GraphEditor(val base: GraphCard, val focus: androidx.compose.ui.focus.FocusManager) {
+    val rows = base.expressions.mapIndexed { i,s ->
         CurveRow(input(base.inputs.getOrNull(i) ?: s),base.colors.getOrElse(i) { FunctionPlot.colors[i%6] },i in base.hidden)
-    }.toMutableStateList() }
-    var view by remember { mutableStateOf(base) }
-    var selected by remember { mutableIntStateOf(0) }
-    var typing by remember { mutableStateOf(false) }
-    var analysis by remember { mutableStateOf(false) }
-    var a by remember { mutableStateOf("0") }
-    var b by remember { mutableStateOf("3") }
-    val focus = LocalFocusManager.current
+    }.toMutableStateList()
+    var view by mutableStateOf(base)
+    var selected by mutableIntStateOf(0)
+    var typing by mutableStateOf(false)
+    var analysis by mutableStateOf(false)
+    var a by mutableStateOf("0")
+    var b by mutableStateOf("3")
     fun done() { focus.clearFocus(); typing=false }
-    val texts = rows.map { it.value.text }
-    val hidden = rows.indices.filter { rows[it].hidden }.toSet()
-    val visible = rows.indices.filterNot { it in hidden }
-    val available = visible - selected
-    var other by remember(available) { mutableStateOf(available.firstOrNull()) }
-    var op by remember(texts,selected,hidden,view.degrees) { mutableStateOf<GraphAction?>(null) }
-    var checked by remember(texts,view.degrees) { mutableStateOf<Result<List<String>>?>(null) }
-    var previous by remember { mutableStateOf(base) }
-    val expressions = checked?.getOrNull()
-    val valid = expressions != null && visible.isNotEmpty()
-    val graph = if (expressions == null) previous else view.copy(expressions=expressions,inputs=texts,
-        hidden=hidden,colors=rows.map { it.color })
-    if (expressions != null) SideEffect { previous = graph }
-    LaunchedEffect(texts,view.degrees) {
-        delay(90)
-        checked = withContext(Dispatchers.Default) {
-            runCatching {
-                texts.mapIndexed { i,text ->
-                    try {
-                        val expr = GraphCalculation.expressions(text).singleOrNull()
-                            ?: error("请用添加按钮逐条输入")
-                        RustMathCore.calculate(expr,RustMathCore.Operation.VALIDATE)
-                        check(FunctionPlot.sample(expr,view)!=null) { "无法绘制曲线" }
-                        expr
-                    } catch (e: Exception) { error("第 ${i+1} 条 · ${e.message}") }
-                }
-            }
-        }
-    }
+    var previous by mutableStateOf(base)
     fun modify(i: Int, row: CurveRow) {
         if (rows[i].value.text != row.value.text || rows[i].hidden != row.hidden) view=view.copy(markers=emptyList())
         rows[i]=row
@@ -202,21 +170,190 @@ internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
         modify(selected,row.copy(value=TextFieldValue(text,TextRange(caret)),hidden=false))
         typing=true
     }
-    val command=op
-    val rangeKey = if (command in listOf(GraphAction.ROOTS,GraphAction.CROSS,GraphAction.EXTREMA)) view.xMin to view.xMax else null
-    var result by remember(command,expressions,selected,other,a,b,rangeKey,view.degrees) { mutableStateOf<GraphResult?>(null) }
-    LaunchedEffect(command,expressions,selected,other,a,b,rangeKey,view.degrees) {
-        if (!valid || command==null) return@LaunchedEffect
-        delay(100)
-        val output=withContext(Dispatchers.Default) {
-            runCatching { GraphCalculation.evaluate(graph,selected,command,a,b,other) }
-                .getOrElse { GraphResult(it.message ?: "请检查输入") }
+}
+
+@Composable
+fun RustCalcSheet(
+    editing: GraphCard?,
+    dark: Boolean,
+    sendToGeoGebra: (String) -> Unit,
+    saveGraph: (GraphCard) -> Unit,
+    insertFormula: (String) -> Unit,
+    dismiss: () -> Unit,
+    embedded: Boolean = false
+) {
+    val base = remember(editing) { editing ?: GraphCard(x=110f,y=140f,expressions=listOf("x^2 - 2x - 3"),
+        width=760f,height=460f,yMin=-5.0,yMax=7.0) }
+    val focus = LocalFocusManager.current
+    val editor = remember(base, focus) { GraphEditor(base, focus) }
+    with(editor) {
+        val texts = rows.map { it.value.text }
+        val hidden = rows.indices.filter { rows[it].hidden }.toSet()
+        val visible = rows.indices.filterNot { it in hidden }
+        val available = visible - selected
+        var other by remember(available) { mutableStateOf(available.firstOrNull()) }
+        var op by remember(texts,selected,hidden,view.degrees) { mutableStateOf<GraphAction?>(null) }
+        var checked by remember(texts,view.degrees) { mutableStateOf<Result<List<String>>?>(null) }
+        val expressions = checked?.getOrNull()
+        val valid = expressions != null && visible.isNotEmpty()
+        val graph = if (expressions == null) previous else view.copy(expressions=expressions,inputs=texts,
+            hidden=hidden,colors=rows.map { it.color })
+        if (expressions != null) SideEffect { previous = graph }
+        LaunchedEffect(texts,view.degrees) {
+            delay(90)
+            checked = withContext(Dispatchers.Default) {
+                runCatching {
+                    texts.mapIndexed { i,text ->
+                        try {
+                            val expr = GraphCalculation.expressions(text).singleOrNull()
+                                ?: error("请用添加按钮逐条输入")
+                            RustMathCore.calculate(expr,RustMathCore.Operation.VALIDATE)
+                            check(FunctionPlot.sample(expr,view)!=null) { "无法绘制曲线" }
+                            expr
+                        } catch (e: Exception) { error("第 ${i+1} 条 · ${e.message}") }
+                    }
+                }
+            }
         }
-        result=output
+        val command=op
+        val rangeKey = if (command in listOf(GraphAction.ROOTS,GraphAction.CROSS,GraphAction.EXTREMA)) view.xMin to view.xMax else null
+        var result by remember(command,expressions,selected,other,a,b,rangeKey,view.degrees) { mutableStateOf<GraphResult?>(null) }
+        LaunchedEffect(command,expressions,selected,other,a,b,rangeKey,view.degrees) {
+            if (!valid || command==null) return@LaunchedEffect
+            delay(100)
+            val output=withContext(Dispatchers.Default) {
+                runCatching { GraphCalculation.evaluate(graph,selected,command,a,b,other) }
+                    .getOrElse { GraphResult(it.message ?: "请检查输入") }
+            }
+            result=output
+        }
+        val scheme=MaterialTheme.colorScheme
+        val scroll=rememberScrollState()
+        LaunchedEffect(analysis) { scroll.scrollTo(0) }
+        val controls: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier.background(scheme.surfaceContainerLow).verticalScroll(scroll).padding(14.dp),
+                verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                if (!analysis) CurveEditor(expressions)
+                if (visible.isEmpty()) Text("请至少显示一条曲线", color = scheme.error)
+                checked?.exceptionOrNull()?.message?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall) }
+                GraphOptions(visible, available, command, valid, other, { other = it }, { op = it })
+                result?.let { Output(it, graph, command) { latex -> insertFormula(latex); dismiss() } }
+            }
+        }
+        GraphLayout(embedded, editing, valid, graph, dark, expressions, texts, controls, sendToGeoGebra, saveGraph, dismiss)
     }
-    val scheme=MaterialTheme.colorScheme
-    val scroll=rememberScrollState()
-    LaunchedEffect(analysis) { scroll.scrollTo(0) }
+}
+
+@Composable
+private fun GraphEditor.CurveEditor(expressions: List<String>?) {
+    val scheme = MaterialTheme.colorScheme
+    rows.forEachIndexed { i,row ->
+        CurveCard(i,row,i==selected,typing && i==selected,
+            expressions?.getOrNull(i)?.let { FunctionPlot.formula(it,i) },
+            edit={selected=i;typing=true}, done=this::done,change={modify(i,it)},remove={
+                done()
+                if(rows.size==1) {
+                    modify(0,CurveRow(input(""),row.color))
+                    typing=true
+                } else {
+                    rows.removeAt(i)
+                    selected=rows.indexOfFirst { !it.hidden }.coerceAtLeast(0)
+                    view=view.copy(markers=emptyList())
+                }
+            })
+    }
+    if(rows.size<6) OutlinedButton(onClick={add("")},modifier=Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.Add,null,Modifier.size(19.dp))
+        Text("添加函数 / 方程")
+    }
+    Strip { symbols.forEach { token -> Option(token) { insert(token) } } }
+    Strip { templates.forEach { (label,s) -> Option(label) {
+        done()
+        modify(selected,rows[selected].copy(value=input(s),hidden=false))
+    } } }
+    HorizontalDivider(color=scheme.outlineVariant)
+}
+
+@Composable
+private fun GraphEditor.GraphOptions(
+    visible: List<Int>, available: List<Int>, command: GraphAction?, valid: Boolean,
+    other: Int?, choose: (Int) -> Unit, select: (GraphAction?) -> Unit
+) {
+    Strip {
+        Text(if(analysis) "分析曲线" else "快捷分析",style=MaterialTheme.typography.titleSmall)
+        visible.forEach { i -> Option("${'f'+i}(x)",selected==i) { done();selected=i } }
+        if(!analysis) TextButton(onClick={done();analysis=true}) { Text("更多 ›") }
+    }
+    val groups = if(analysis) listOf(frequent,GraphAction.entries.filterNot { it in frequent }) else listOf(frequent)
+    groups.forEach { group ->
+        Strip { group.forEach { action ->
+            Option(action.label,command==action,valid && (action!=GraphAction.CROSS || available.isNotEmpty())) {
+                done(); select(if(command==action) null else action)
+            }
+        } }
+    }
+    if(command==GraphAction.CROSS && available.size>1) Strip {
+        Text("与",style=MaterialTheme.typography.labelMedium)
+        available.forEach { i -> Option("${'f'+i}(x)",other==i) { choose(i) } }
+        Text("求交点",style=MaterialTheme.typography.labelMedium)
+    }
+    if(command==GraphAction.VALUE || command==GraphAction.TANGENT || command==GraphAction.INTEGRAL) {
+        val integral=command==GraphAction.INTEGRAL
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=gap) {
+            OutlinedTextField(a,{a=it},Modifier.weight(1f),singleLine=true,
+                label={Text(if(integral) "积分下限 a" else if(command==GraphAction.TANGENT) "切点 x" else "求值点 x")})
+            if(integral) OutlinedTextField(b,{b=it},Modifier.weight(1f),singleLine=true,label={Text("积分上限 b")})
+        }
+    }
+}
+
+@Composable
+private fun GraphEditor.Output(output: GraphResult, graph: GraphCard, command: GraphAction?, insertFormula: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(shape=RoundedCornerShape(14.dp),color=scheme.surface,modifier=Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp),verticalArrangement=gap) {
+            val tex=output.latex
+            if(tex==null) Text(output.text,style=MaterialTheme.typography.bodyMedium)
+            else {
+                val lines = if(output.markers.size>2) output.markers.chunked(2).map { points ->
+                    points.joinToString(", ") { (x,y) ->
+                        if(command==GraphAction.ROOTS) "x \\approx ${GraphCalculation.number(x)}"
+                        else "(${GraphCalculation.number(x)}, ${GraphCalculation.number(y)})"
+                    }
+                } else listOf(tex)
+                lines.forEach { GraphMath(it,Modifier.fillMaxWidth().height(if(lines.size==1) 72.dp else 34.dp)) }
+                Strip {
+                    if(output.markers.isNotEmpty()) {
+                        val marked=graph.markers.containsAll(output.markers)
+                        Option(if(marked) "取消标注" else "标到图上",marked) {
+                            view=view.copy(markers=if(marked) view.markers-output.markers.toSet()
+                                else (view.markers+output.markers).distinct().takeLast(128))
+                        }
+                    }
+                    Option("插入公式") {
+                        insertFormula(tex)
+
+                    }
+                    output.curve?.let { curve ->
+                        if(!view.degrees || !curve.contains(Regex("""(?i)(sin|cos|tan)\("""))) {
+                            Option("叠加到图像",enabled=rows.size<6 && curve !in graph.expressions) {
+                                add(curve);analysis=false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GraphEditor.GraphLayout(
+    embedded: Boolean, editing: GraphCard?, valid: Boolean, graph: GraphCard, dark: Boolean,
+    expressions: List<String>?, texts: List<String>, controls: @Composable (Modifier) -> Unit,
+    sendToGeoGebra: (String) -> Unit, saveGraph: (GraphCard) -> Unit, dismiss: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
         val wide=maxWidth>=830.dp
         val split=maxWidth>=680.dp
@@ -224,131 +361,10 @@ internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
         Surface(Modifier.fillMaxWidth(if(embedded) 1f else if(wide) .85f else .98f).fillMaxHeight(if(embedded) 1f else if(compact) .99f else .91f),
             shape=RoundedCornerShape(if(embedded) 0.dp else 24.dp),shadowElevation=if(embedded) 0.dp else 10.dp,color=scheme.surface) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=if(compact) 3.dp else 11.dp),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=gap) {
-                    if(wide) Text("编辑函数图像",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                    Row(Modifier.background(scheme.surfaceContainerHigh,CircleShape).padding(3.dp)) {
-                        listOf("函数编辑","图像分析").forEachIndexed { i,label ->
-                            val active=analysis==(i==1)
-                            Surface(onClick={done();analysis=i==1},shape=CircleShape,
-                                color=if(active) scheme.surface else Color.Transparent,shadowElevation=if(active) 1.dp else 0.dp) {
-                                Text(label,Modifier.padding(horizontal=12.dp,vertical=8.dp),style=MaterialTheme.typography.labelLarge,
-                                    color=if(active) scheme.primary else scheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    OutlinedButton(enabled=valid,onClick={
-                        actions.onSendLatexToGeoGebra(GraphCalculation.effective(graph.expressions[selected],graph.degrees))
-                        state.activeSheet=null
-                    },contentPadding=PaddingValues(horizontal=12.dp)) { Text(if(split) "发到 GeoGebra" else "GeoGebra") }
-                    Button(enabled=valid,onClick={actions.onSaveGraph(graph);state.activeSheet=null},
-                        contentPadding=PaddingValues(horizontal=14.dp)) {
-                        if(editing==null && split) Icon(Icons.Rounded.Add,null,Modifier.size(18.dp))
-                        Text(if(editing!=null || !split) "保存" else "保存并插入板书")
-                    }
-                    if(!embedded) IconButton(onClick={state.activeSheet=null},Modifier.size(36.dp)) { Icon(Icons.Rounded.Close,"关闭") }
-                }
+                GraphHeader(compact, wide, split, embedded, editing, valid, graph, sendToGeoGebra, saveGraph, dismiss)
                 HorizontalDivider(color=scheme.outlineVariant)
-                val controls: @Composable (Modifier) -> Unit = { modifier ->
-                    Column(modifier.background(scheme.surfaceContainerLow).verticalScroll(scroll).padding(14.dp),
-                        verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                        if(!analysis) {
-                            rows.forEachIndexed { i,row ->
-                                CurveCard(i,row,i==selected,typing && i==selected,
-                                    expressions?.getOrNull(i)?.let { FunctionPlot.formula(it,i) },
-                                    edit={selected=i;typing=true}, done=::done,change={modify(i,it)},remove={
-                                        done()
-                                        if(rows.size==1) {
-                                            modify(0,CurveRow(input(""),row.color))
-                                            typing=true
-                                        } else {
-                                            rows.removeAt(i)
-                                            selected=rows.indexOfFirst { !it.hidden }.coerceAtLeast(0)
-                                            view=view.copy(markers=emptyList())
-                                        }
-                                    })
-                            }
-                            if(rows.size<6) OutlinedButton(onClick={add("")},modifier=Modifier.fillMaxWidth()) {
-                                Icon(Icons.Rounded.Add,null,Modifier.size(19.dp))
-                                Text("添加函数 / 方程")
-                            }
-                            Strip { symbols.forEach { token -> Option(token) { insert(token) } } }
-                            Strip { templates.forEach { (label,s) -> Option(label) {
-                                done()
-                                modify(selected,rows[selected].copy(value=input(s),hidden=false))
-                            } } }
-                            HorizontalDivider(color=scheme.outlineVariant)
-                        }
-                        if(visible.isEmpty()) Text("请至少显示一条曲线",color=scheme.error)
-                        checked?.exceptionOrNull()?.message?.let { Text(it,color=scheme.error,style=MaterialTheme.typography.bodySmall) }
-                        Strip {
-                            Text(if(analysis) "分析曲线" else "快捷分析",style=MaterialTheme.typography.titleSmall)
-                            visible.forEach { i -> Option("${'f'+i}(x)",selected==i) { done();selected=i } }
-                            if(!analysis) TextButton(onClick={done();analysis=true}) { Text("更多 ›") }
-                        }
-                        val groups = if(analysis) listOf(frequent,GraphAction.entries.filterNot { it in frequent }) else listOf(frequent)
-                        groups.forEach { group ->
-                            Strip { group.forEach { action ->
-                                Option(action.label,command==action,valid && (action!=GraphAction.CROSS || available.isNotEmpty())) {
-                                    done(); op=if(command==action) null else action
-                                }
-                            } }
-                        }
-                        if(command==GraphAction.CROSS && available.size>1) Strip {
-                            Text("与",style=MaterialTheme.typography.labelMedium)
-                            available.forEach { i -> Option("${'f'+i}(x)",other==i) { other=i } }
-                            Text("求交点",style=MaterialTheme.typography.labelMedium)
-                        }
-                        if(command==GraphAction.VALUE || command==GraphAction.TANGENT || command==GraphAction.INTEGRAL) {
-                            val integral=command==GraphAction.INTEGRAL
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=gap) {
-                                OutlinedTextField(a,{a=it},Modifier.weight(1f),singleLine=true,
-                                    label={Text(if(integral) "积分下限 a" else if(command==GraphAction.TANGENT) "切点 x" else "求值点 x")})
-                                if(integral) OutlinedTextField(b,{b=it},Modifier.weight(1f),singleLine=true,label={Text("积分上限 b")})
-                            }
-                        }
-                        result?.let { output ->
-                            Surface(shape=RoundedCornerShape(14.dp),color=scheme.surface,modifier=Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp),verticalArrangement=gap) {
-                                    val tex=output.latex
-                                    if(tex==null) Text(output.text,style=MaterialTheme.typography.bodyMedium)
-                                    else {
-                                        val lines = if(output.markers.size>2) output.markers.chunked(2).map { points ->
-                                            points.joinToString(", ") { (x,y) ->
-                                                if(command==GraphAction.ROOTS) "x \\approx ${GraphCalculation.number(x)}"
-                                                else "(${GraphCalculation.number(x)}, ${GraphCalculation.number(y)})"
-                                            }
-                                        } else listOf(tex)
-                                        lines.forEach { GraphMath(it,Modifier.fillMaxWidth().height(if(lines.size==1) 72.dp else 34.dp)) }
-                                        Strip {
-                                            if(output.markers.isNotEmpty()) {
-                                                val marked=graph.markers.containsAll(output.markers)
-                                                Option(if(marked) "取消标注" else "标到图上",marked) {
-                                                    view=view.copy(markers=if(marked) view.markers-output.markers.toSet()
-                                                        else (view.markers+output.markers).distinct().takeLast(128))
-                                                }
-                                            }
-                                            Option("插入公式") {
-                                                actions.onInsertFormulaBlocks(tex)
-                                                state.activeSheet=null
-                                            }
-                                            output.curve?.let { curve ->
-                                                if(!view.degrees || !curve.contains(Regex("""(?i)(sin|cos|tan)\("""))) {
-                                                    Option("叠加到图像",enabled=rows.size<6 && curve !in graph.expressions) {
-                                                        add(curve);analysis=false
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
                 val plot: @Composable (Modifier) -> Unit = { modifier ->
-                    GraphViewport(graph,state.isDarkUi,modifier.padding(horizontal=12.dp,vertical=6.dp),
+                    GraphViewport(graph,dark,modifier.padding(horizontal=12.dp,vertical=6.dp),
                         update={ if(expressions!=null) view=it },toggleAngle={
                             done()
                             val trig=texts.any { it.contains(Regex("""(?i)\b(sin|cos|tan)\s*\(""")) }
@@ -367,5 +383,39 @@ internal fun RustCalcSheet(state: GeminiWorkspaceState, actions: GeminiWorkspace
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GraphEditor.GraphHeader(
+    compact: Boolean, wide: Boolean, split: Boolean, embedded: Boolean, editing: GraphCard?,
+    valid: Boolean, graph: GraphCard, sendToGeoGebra: (String) -> Unit,
+    saveGraph: (GraphCard) -> Unit, dismiss: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=if(compact) 3.dp else 11.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=gap) {
+        if(wide) Text("编辑函数图像",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+        Row(Modifier.background(scheme.surfaceContainerHigh,CircleShape).padding(3.dp)) {
+            listOf("函数编辑","图像分析").forEachIndexed { i,label ->
+                val active=analysis==(i==1)
+                Surface(onClick={done();analysis=i==1},shape=CircleShape,
+                    color=if(active) scheme.surface else Color.Transparent,shadowElevation=if(active) 1.dp else 0.dp) {
+                    Text(label,Modifier.padding(horizontal=12.dp,vertical=8.dp),style=MaterialTheme.typography.labelLarge,
+                        color=if(active) scheme.primary else scheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        OutlinedButton(enabled=valid,onClick={
+            sendToGeoGebra(GraphCalculation.effective(graph.expressions[selected],graph.degrees))
+            dismiss()
+        },contentPadding=PaddingValues(horizontal=12.dp)) { Text(if(split) "发到 GeoGebra" else "GeoGebra") }
+        Button(enabled=valid,onClick={saveGraph(graph);dismiss()},
+            contentPadding=PaddingValues(horizontal=14.dp)) {
+            if(editing==null && split) Icon(Icons.Rounded.Add,null,Modifier.size(18.dp))
+            Text(if(editing!=null || !split) "保存" else "保存并插入板书")
+        }
+        if(!embedded) IconButton(onClick={dismiss()},Modifier.size(36.dp)) { Icon(Icons.Rounded.Close,"关闭") }
     }
 }
