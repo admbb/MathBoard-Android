@@ -159,3 +159,9 @@ Card ID | P3-03
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | 14 个文件 R100。中继测试沿用 app 下真实网页资源。
 Next Card ID | P3-04
+
+Date & Commit | 2026-12-20 · refactor(p3-04): bound host CPU lease and guard notification refresh
+Card ID | P3-04
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
+Risks & Notes | 仅本机房主监听成功后获取 6 小时限时锁，停止释放。新增 3 项生命周期测试，未真机测耗电。
+Next Card ID | P3-05

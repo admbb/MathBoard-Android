@@ -1,6 +1,7 @@
 package com.mathboard.nativeapp.collab.host
 
 import android.app.*
+import android.os.PowerManager
 import android.content.Context
 import android.content.Intent
 import android.net.nsd.NsdManager
@@ -37,6 +38,13 @@ internal class CollabHostService : Service() {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var relay: EmbeddedCollabServer? = null
+    private val cpuLease = HostCpuLease { limit ->
+        val lock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MathBoard:collabHost")
+        lock.setReferenceCounted(false)
+        lock.acquire(limit)
+        AutoCloseable { if (lock.isHeld) lock.release() }
+    }
     private val relayLock = Any()
     private var stopping = false
     private var wifiLock: WifiManager.WifiLock? = null
@@ -55,7 +63,7 @@ internal class CollabHostService : Service() {
         ServiceCompat.startForeground(this, 718, notification("", 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
     private fun notification(code: String, members: Int): android.app.Notification {
-        val open = PendingIntent.getActivity(this, 0, requireNotNull(packageManager.getLaunchIntentForPackage(packageName)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_MAIN).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 1, Intent(this, CollabHostService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(applicationInfo.icon)
             .setContentTitle("MathBoard 本机协作服务运行中")
@@ -63,7 +71,9 @@ internal class CollabHostService : Service() {
             .setContentIntent(open).setOngoing(true).addAction(0, "停止房间", stop).build()
     }
     private fun showNotification(code: String, members: Int) {
-        getSystemService(NotificationManager::class.java).notify(718, notification(code, members))
+        if (getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            getSystemService(NotificationManager::class.java).notify(718, notification(code, members))
+        }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
@@ -134,6 +144,7 @@ internal class CollabHostService : Service() {
                         refreshNetwork()
                     }
                 }
+                runCatching { cpuLease.start() }.onFailure { Log.w("CollabHost", "CPU lock unavailable", it) }
                 onReady?.invoke(port)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -148,7 +159,9 @@ internal class CollabHostService : Service() {
         val active = synchronized(relayLock) { stopping = true; relay.also { relay = null } }
         registration?.let { runCatching { getSystemService(NsdManager::class.java).unregisterService(it) } }
         networkCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
-        wifiLock?.let { if (it.isHeld) it.release() }
+        runCatching { cpuLease.close() }.onFailure { Log.w("CollabHost", "CPU lock release failed", it) }
+        runCatching { wifiLock?.let { if (it.isHeld) it.release() } }
+            .onFailure { Log.w("CollabHost", "Wi-Fi lock release failed", it) }
         if (active != null) teardown.launch {
             runCatching { active.stop() }.onFailure { Log.w("CollabHost", "Relay cleanup failed", it) }
         }

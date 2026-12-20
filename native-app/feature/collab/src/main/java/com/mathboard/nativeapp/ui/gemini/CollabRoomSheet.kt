@@ -111,6 +111,7 @@ private fun readCode(ctx:Context,uri:Uri):String {
             onSelect = { localHost = it == 0 })
         if (localHost) {
             Text("本机地址")
+            Text("本机建房会增加耗电，处理器最多保活 6 小时。长时间授课建议接入电源，结束后请退出房间。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (addresses.isEmpty()) Text("未发现局域网地址，请连接 Wi-Fi 或热点")
             addresses.forEach { address ->
                 val selected = selectedAddress == address.address
