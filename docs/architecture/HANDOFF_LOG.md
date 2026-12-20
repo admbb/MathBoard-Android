@@ -75,3 +75,9 @@ Card ID | P1-06
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (124+2, 16 KB)
 Risks & Notes | 共享客户端 R100，镜像策略与分词同文件，分离逻辑归 P1-07。
 Next Card ID | P1-07
+
+Date & Commit | 2026-12-20 · refactor(p1-07): validate OCR mirrors, byte ranges and hashes in core network
+Card ID | P1-07
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (131+2, 16 KB)
+Risks & Notes | 复用 855 镜像策略与测试。设置页编辑器仍在原工作区，独立分支读取已保存的镜像配置。
+Next Card ID | P1-08

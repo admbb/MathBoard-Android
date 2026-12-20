@@ -8,6 +8,9 @@ import com.mathboard.nativeapp.ink.InkRasterizer
 import com.mathboard.nativeapp.storage.SettingsRepository
 import java.io.*
 import java.security.MessageDigest
+import java.net.UnknownHostException
+import com.mathboard.nativeapp.network.ModelMirrors.valid
+import com.mathboard.nativeapp.network.ModelMirrors.retainVerified
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -50,7 +53,6 @@ interface OfflineOcrEngine {
     fun releaseSession()
 }
 
-internal data class Artifact(val name: String, val uri: String, val length: Long, val sha: String)
 
 internal abstract class ManagedOcr(
     context: Context,
@@ -69,12 +71,19 @@ internal abstract class ManagedOcr(
     override val status = state.asStateFlow()
     @Volatile private var call: Call? = null
     @Volatile private var cancelled = false
+    private val mirrors = FormulaMirrorSettings(context)
     private val client =
         SharedHttpClient.base
             .newBuilder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .followRedirects(false)
+            .followSslRedirects(false)
+            .dns(object : Dns {
+                override fun lookup(hostname: String) =
+                    Dns.SYSTEM.lookup(hostname).filter(ModelMirrors::safeAddress)
+                        .ifEmpty { throw UnknownHostException("镜像指向受限地址") }
+            })
             .build()
 
     protected fun refresh(error: String = "") {
@@ -94,20 +103,6 @@ internal abstract class ManagedOcr(
         } finally {
             gate.unlock()
         }
-    }
-
-    private fun valid(f: File, a: Artifact): Boolean {
-        if (f.length() != a.length) return false
-        val digest = MessageDigest.getInstance("SHA-256")
-        f.inputStream().buffered().use { input ->
-            val buf = ByteArray(128 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) } == a.sha
     }
 
     private var verified = false
@@ -156,30 +151,14 @@ internal abstract class ManagedOcr(
                     ensureActive()
                     if (cancelled) break
                     val f = File(dir, a.name)
-                    if (!valid(f, a)) {
+                    if (!retainVerified(f, a)) {
                         val tmp = File(dir, a.name + ".part")
-                        var failure: Exception? = null
-                        for (host in listOf("hf-mirror.com", "huggingface.co")) {
-                            if (cancelled) break
-                            try {
-                                if (tmp.length() >= a.length && !valid(tmp, a)) check(tmp.delete())
-                                if (tmp.length() < a.length) fetch(host, a, tmp, done, total)
-                                if (cancelled) break
-                                check(tmp.length() == a.length) { "下载中断，可续传" }
-                                if (!valid(tmp, a)) {
-                                    tmp.delete()
-                                    error("SHA-256 不匹配")
-                                }
-                                android.system.Os.rename(tmp.path, f.path)
-                                failure = null
-                                break
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                failure = e
-                            }
+                        val custom = if (kind == OfflineOcrKind.PIX2TEXT_15) mirrors.getCustomMirrorUrl() else ""
+                        val complete = ModelMirrors.fetchVerified(custom, a, tmp) { source ->
+                            if (cancelled) null else fetch(source, a, tmp, done, total)
                         }
-                        if (!cancelled && failure != null) throw failure
+                        if (!complete || cancelled) break
+                        android.system.Os.rename(tmp.path, f.path)
                     }
                     done += a.length
                 }
@@ -189,36 +168,44 @@ internal abstract class ManagedOcr(
                 refresh()
                 throw e
             } catch (e: Exception) {
-                refresh(if (cancelled) "已暂停，可继续下载" else "下载失败，可重试 · " + e.javaClass.simpleName)
+                refresh(if (cancelled) "已暂停，可继续下载" else "下载失败，可重试 · " + (e.message ?: e.javaClass.simpleName))
             } finally {
                 call = null
                 gate.unlock()
             }
         }
 
-    private suspend fun fetch(host: String, a: Artifact, tmp: File, done: Long, total: Long) {
-        var url = Request.Builder().url("https://" + host + "/" + a.uri).build().url
+    private suspend fun fetch(source: MirrorCandidate, a: Artifact, tmp: File, done: Long, total: Long): MessageDigest? {
+        var url = source.url
         val start = tmp.length()
         repeat(8) {
             currentCoroutineContext().ensureActive()
-            if (cancelled) return
-            require(url.isHttps && url.port == 443 && LocalFormulaOcrEngine.isAllowedHost(url.host))
+            if (cancelled) return null
+            ModelMirrors.checkTarget(url, source.isCustom)
             val req = Request.Builder().url(url).header("Accept-Encoding", "identity")
             if (start > 0) req.header("Range", "bytes=$start-")
             val active = client.newCall(req.build())
             call = active
-            if (cancelled) return
+            if (cancelled) return null
             active.execute().use { res ->
+                ModelMirrors.checkTarget(res.request.url, source.isCustom)
                 if (res.isRedirect) {
                     url = requireNotNull(url.resolve(res.header("Location").orEmpty()))
                     return@repeat
                 }
-                check(res.code == 200 || res.code == 206)
+                if (res.code == 416 && start > 0L) tmp.delete()
+                check(res.code == 200 || res.code == 206) { "HTTP " + res.code }
                 val append = res.code == 206
                 if (append)
-                    require(res.header("Content-Range")?.startsWith("bytes $start-") == true)
+                    ModelMirrors.checkRange(res.header("Content-Range"), start, a.length)
                 var count = if (append) start else 0L
-                val input = requireNotNull(res.body).byteStream()
+                val body = requireNotNull(res.body)
+                val expected = a.length - count
+                check(body.contentLength() < 0 || body.contentLength() == expected) { "文件长度不符" }
+                check(body.contentType()?.subtype != "html") { "镜像返回了网页" }
+                val digest = if (append && start > 0L) ModelMirrors.digestOf(tmp)
+                    else MessageDigest.getInstance("SHA-256")
+                val input = body.byteStream()
                 FileOutputStream(tmp, append).use { out ->
                     val buf = ByteArray(128 * 1024)
                     while (!cancelled) {
@@ -226,7 +213,11 @@ internal abstract class ManagedOcr(
                         val n = input.read(buf)
                         if (n < 0) break
                         count += n
-                        require(count <= a.length)
+                        if (count > a.length) {
+                            tmp.delete()
+                            error("文件超过预期大小")
+                        }
+                        digest.update(buf, 0, n)
                         out.write(buf, 0, n)
                         val pct = ((done + count) * 100 / total).toInt()
                         if (pct != state.value.percent)
@@ -234,7 +225,7 @@ internal abstract class ManagedOcr(
                     }
                     out.fd.sync()
                 }
-                return
+                return if (cancelled) null else digest
             }
         }
         error("下载重定向次数超限")

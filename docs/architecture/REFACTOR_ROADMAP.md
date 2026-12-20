@@ -32,7 +32,7 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | P1-04 | DONE | Refactor | 复核并补齐正常加载 committed、last = doc.snapshot() 及恢复副本隔离 | 迁移协议 | core/storage | G |
 | P1-05 | DONE | Pure Move | 抽离 :core:math、NativeMathRenderer、Rust JNI 与计算引擎 | 改动 Rust 符号 | S/math、S/rust、S/canvas/NativeMathRenderer.kt、app/src/main/jniLibs/arm64-v8a/libmathboard_core.so、rust-core/build-android.{sh,ps1} 仅接线、core/math | G |
 | P1-06 | DONE | Pure Move | 抽离 :core:network 的共享网络与镜像策略 | 迁移上层状态 | S/network、core/network | G |
-| P1-07 | TODO | Refactor | 校验 HTTPS 来源、逐跳限制、SHA-256 与续传回退 | 更换模型 | core/network、S/network | G |
+| P1-07 | DONE | Refactor | 校验 HTTPS 来源、逐跳限制、SHA-256 与续传回退 | 更换模型 | core/network、S/network | G |
 | P1-08 | TODO | Pure Move | 抽离 :core:ui-kit 主题与无业务依赖的控件 | 视觉调整 | U/GeminiTheme.kt、U/GeminiDesignTokens.kt、core/ui-kit | G |
 | P1-09 | TODO | Refactor | 实现 FloatingWindowScaffold、WorkspaceSheetContainer 并验证滚动唯一性 | 改变动效和功能 | core/ui-kit、U、T | G |
 | P2-01 | TODO | Refactor | 向下抽接口，切出 InputRouter、StrokePipeline、SelectionController | 换笔刷 | S/canvas、S/MainActivity.kt、T | G |

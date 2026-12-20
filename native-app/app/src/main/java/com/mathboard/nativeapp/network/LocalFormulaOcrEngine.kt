@@ -2,12 +2,7 @@ package com.mathboard.nativeapp.network
 
 /** Tokenizer and download validation shared with legacy model tests. */
 object LocalFormulaOcrEngine {
-    private val ALLOWED_HOSTS = listOf("hf-mirror.com", "huggingface.co", "hf.co", "modelscope.cn", "aliyuncs.com")
-
-    fun isAllowedHost(host: String): Boolean {
-        val h = host.lowercase()
-        return ALLOWED_HOSTS.any { h == it || h.endsWith(".$it") }
-    }
+    fun isAllowedHost(host: String) = ModelMirrors.isAllowedHost(host)
 
     /** Standard GPT-2 / RoBERTa / TrOCR ByteLevel BPE reverse character-to-byte table. */
     private val BYTE_DECODER: Map<Char, Byte> by lazy {
