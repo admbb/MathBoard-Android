@@ -15,6 +15,7 @@ android {
 
 dependencies {
     api(project(":core:model"))
+    api(libs.okhttp)
     api(libs.datastorePreferences)
     implementation(libs.kotlinxSerializationJson)
     implementation(libs.kotlinxCoroutinesAndroid)

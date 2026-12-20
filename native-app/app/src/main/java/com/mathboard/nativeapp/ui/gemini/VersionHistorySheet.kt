@@ -52,7 +52,7 @@ private fun Throwable.hint() = if(this is IllegalStateException || this is Illeg
         GeminiSwitchRow("自动备份",s.auto,{s=s.copy(auto=it)})
         GeminiSwitchRow("仅 Wi-Fi 自动备份",s.wifi,{s=s.copy(wifi=it)})
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled=ready&&!busy,onClick={runTask { withContext(Dispatchers.IO){s.client().list("");"连接成功"} }}) {Text("测试连接")}
+            TextButton(enabled=ready&&!busy,onClick={runTask { withContext(Dispatchers.IO){manager.testConnection(s);"连接成功"} }}) {Text("测试连接")}
             FilledTonalButton(enabled=ready&&!busy,onClick={runTask { manager.configure(s);"配置已保存" }}) { Text("保存") }
         }
         Button(enabled=ready&&!busy,onClick={runTask {

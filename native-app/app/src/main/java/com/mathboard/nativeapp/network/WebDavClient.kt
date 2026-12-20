@@ -8,7 +8,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 
-internal class WebDavClient(address:String,user:String,password:String,base:OkHttpClient=SharedHttpClient.base) {
+class WebDavClient(address:String,user:String,password:String,base:OkHttpClient) {
     private val root = (address.trim().trimEnd('/')+"/").toHttpUrl().also {
         require(it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query==null && it.fragment==null) {
             "请输入 HTTPS WebDAV 目录，账号和密码请分开填写"

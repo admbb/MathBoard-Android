@@ -11,7 +11,13 @@ import java.io.File
 
 // Compose platform adapters here so the persistence library never loads a View.
 internal fun NotebookRepository(context: Context) =
-    NotebookRepository(context, JetpackInkBridge) { WebDavBackupManager(context.applicationContext, it) }
+    context.applicationContext.let { app ->
+        NotebookRepository(app, JetpackInkBridge) { repository ->
+            WebDavBackupManager(app, repository, com.mathboard.nativeapp.network.SharedHttpClient.base) {
+                com.mathboard.nativeapp.network.SecureCredentialStore.open(app).section("webdav")
+            }
+        }
+    }
 
 internal val NotebookRepository.backups: WebDavBackupManager
     get() = changeSink as WebDavBackupManager

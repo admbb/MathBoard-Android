@@ -17,16 +17,21 @@ import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.*
 
-internal data class DavSettings(val url:String="", val user:String="",val password:String="",
-    val auto:Boolean=false,val wifi:Boolean=true) {
-    fun client() = WebDavClient(url,user,password)
-}
+data class DavSettings(val url:String="", val user:String="",val password:String="",
+    val auto:Boolean=false,val wifi:Boolean=true)
 
-internal class WebDavBackupManager(private val app:Context,private val repo:NotebookRepository) : NotebookChangeSink {
+class WebDavBackupManager(
+    private val app: Context,
+    private val repo: NotebookRepository,
+    private val http: okhttp3.OkHttpClient,
+    credentials: () -> PreferenceBank.Section
+) : NotebookChangeSink {
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private companion object { val lock = Mutex() }
     private val pending = mutableMapOf<String,Job>()
-    private val prefs by lazy { SecureCredentialStore.open(app).section("webdav") }
+    private val prefs by lazy(credentials)
+    private fun DavSettings.client() = WebDavClient(url, user, password, http)
+    fun testConnection(settings: DavSettings) { settings.client().list("") }
     fun settings() = DavSettings(prefs.getString("url","").orEmpty(),prefs.getString("user","").orEmpty(),
         prefs.getString("password","").orEmpty(),prefs.getBoolean("auto",false),prefs.getBoolean("wifi",true))
     fun configure(s:DavSettings) {
@@ -77,7 +82,7 @@ internal class WebDavBackupManager(private val app:Context,private val repo:Note
     fun beforeRollback(id:String) = synchronized(repo) { archive.beforeRollback(id) }
 }
 
-internal class DavArchive(private val filesDir:File,private val version:(String,ByteArray)->NotebookDoc) {
+class DavArchive(private val filesDir:File,private val version:(String,ByteArray)->NotebookDoc) {
     private fun root(id:String):File {
         require(id.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         return File(filesDir,"mathboard_notebooks/$id")
