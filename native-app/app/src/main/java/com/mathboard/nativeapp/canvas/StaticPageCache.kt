@@ -49,7 +49,6 @@ internal class StaticPageCache {
 
     fun dirty() { revision++ }
     fun release() {
-        JetpackInkMeshCache.clear()
         releaseInk()
         node.discardDisplayList()
         page = null
