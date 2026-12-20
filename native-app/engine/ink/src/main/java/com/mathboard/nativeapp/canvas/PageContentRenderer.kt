@@ -7,6 +7,7 @@ import com.mathboard.nativeapp.math.NativeMathRenderer
 import com.mathboard.nativeapp.model.*
 import kotlin.math.*
 
+private val bitmapFilterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 private val bitmapCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
@@ -88,7 +89,7 @@ internal fun renderAllContent(canvas: Canvas, page: NotePage, theme: PaperTheme)
             val m = android.graphics.Matrix()
             m.setRectToRect(RectF(0f,0f,bmp.width.toFloat(),bmp.height.toFloat()),
                 RectF(r.left+8*scale,r.top+36*scale,r.right-8*scale,r.bottom-58*scale),android.graphics.Matrix.ScaleToFit.CENTER)
-            canvas.drawBitmap(bmp,m,p)
+            canvas.drawBitmap(bmp, m, bitmapFilterPaint)
         }
         canvas.restore()
     }

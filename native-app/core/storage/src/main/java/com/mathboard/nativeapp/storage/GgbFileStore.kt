@@ -64,15 +64,33 @@ class GgbFileStore(private val directory: File) {
         BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024 && sample < (1 shl 29)) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply {
-            inSampleSize = sample
-        }) ?: return ""
-        val scale = minOf(1f, 512f / maxOf(decoded.width, decoded.height))
-        val preview = if (scale < 1f) Bitmap.createScaledBitmap(decoded,
-            (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2400 && sample < (1 shl 29)) sample *= 2
         return try {
+            encodePreview(png, sample, 1600f)
+        } catch (_: OutOfMemoryError) {
+            try {
+                encodePreview(png, sample * 2, 1024f)
+            } catch (_: OutOfMemoryError) {
+                // The construction remains usable even when no preview fits in memory.
+                ""
+            }
+        }
+    }
+
+    private fun encodePreview(png: ByteArray, sample: Int, maxEdge: Float): String {
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeByteArray(png, 0, png.size, options) ?: return ""
+        var preview = decoded
+        return try {
+            val scale = minOf(1f, maxEdge / maxOf(decoded.width, decoded.height))
+            if (scale < 1f) {
+                preview = Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            }
             val out = ByteArrayOutputStream()
             check(preview.compress(Bitmap.CompressFormat.PNG, 100, out)) { "缩略图编码失败" }
             Base64.getEncoder().encodeToString(out.toByteArray())

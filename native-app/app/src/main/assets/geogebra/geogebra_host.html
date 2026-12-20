@@ -161,12 +161,20 @@
       }
     }
 
+    function exportCardPng(targetApi) {
+      try {
+        const hi = targetApi.getPNGBase64(2.5, false, 300);
+        if (hi && hi.length > 0) return hi;
+      } catch (_) {}
+      return targetApi.getPNGBase64(1.5, false, 200);
+    }
+
     window.MathBoardGeo = {
       loadGgbWithMode: function (mode, b64, previewToken) {
         pendingActions.length = 0;
         function loaded() {
           if (previewToken) {
-            try { notify("card_preview_" + previewToken, api.getPNGBase64(1, false, 150)); }
+            try { notify("card_preview_" + previewToken, exportCardPng(api)); }
             catch (e) { notify("error", String(e)); }
           }
         }
@@ -197,7 +205,7 @@
           source.getBase64(function (b64) {
             try {
               if (source !== api || epoch !== generation) return;
-              const png = source.getPNGBase64(1.0, false, 150);
+              const png = exportCardPng(source);
               notify(tag, JSON.stringify({ mode: mode, b64: b64 || "", png: png || "" }));
             } catch (e) { notify("error", "导出预览失败：" + (e.message || e)); }
           });
