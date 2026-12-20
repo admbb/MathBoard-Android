@@ -23,7 +23,7 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | ID | 状态 | 类型 | 目标 | 非目标 | 允许路径 | 验收 |
 |---|---|---|---|---|---|---|
 | P0-01 | DONE | Refactor | 架构控制面、依赖检查与 CI | 业务逻辑 | AGENTS.md、docs/architecture/**、scripts/check-architecture.sh、.github/workflows/ci.yml | G |
-| P0-02 | TODO | Refactor | 集中版本目录并迁移插件和依赖坐标 | 升级版本 | gradle/libs.versions.toml、B | G |
+| P0-02 | DONE | Refactor | 集中版本目录并迁移插件和依赖坐标 | 升级版本 | gradle/libs.versions.toml、B | G |
 | P0-03 | TODO | Refactor | 启用全模块 detekt，固化基线并对比基准分支，禁止新增豁免 | 批量格式化 | B、detekt-baseline.xml、config/detekt/**、scripts/check-architecture.sh、.github/workflows/ci.yml | G |
 | P0-04 | TODO | Refactor | 补齐工具坞、轮盘、学段、存储、Ink、协作回归与独立测试包基线 | 改变生产行为 | app/src/test/**、app/src/androidTest/** | G |
 | P1-01 | TODO | Refactor | 建立跨模块公开合同、解除模型对上层引用，分离 Ink 编解码端口与 PDF 绘制端口 | 移动目录 | S/model、S/storage、S/canvas、S/math、S/network、S/MainActivity.kt、T | G |

@@ -15,3 +15,9 @@ Card ID | P0-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (119 JVM + 2 Linux Ink, 16 KB) / assembleDebugAndroidTest 0
 Risks & Notes | 基线前置修复 f6009df。用户免真机，不推送。隔离基线不含 855 未提交业务。
 Next Card ID | P0-02
+
+Date & Commit | 2026-12-20 · refactor(p0-02): centralize plugin and dependency versions
+Card ID | P0-02
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (119+2) / 855 testDebugUnitTest assembleDebug assembleDebugAndroidTest 0 / verify-apk.ps1 0
+Risks & Notes | 保持已提交 854 和工作区 855 版本号差异。
+Next Card ID | P0-03
