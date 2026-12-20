@@ -345,7 +345,11 @@ fun GeminiWorkspaceOverlay(
                     )
                     WorkspaceSheet.SETTINGS -> SettingsSheet(state, ocrClient, localOcrEngine, orcaLanClient, actions)
                     WorkspaceSheet.TEXT_INSERT -> TextInsertSheet(state, actions)
-                    WorkspaceSheet.OCR_RESULT -> OcrResultSheet(state, actions, localOcrEngine)
+                    WorkspaceSheet.OCR_RESULT -> OcrResultSheet(
+                        state.ocrResultLatex, state.ocrResultIsText, { state.ocrResultLatex = it },
+                        { target, text, formula -> routeOcr(state, actions, localOcrEngine, target, text, formula) },
+                        localOcrEngine
+                    )
                 }
             }
             if (sideSheet && !isAiFullscreen && !state.focusMode && currentSheet != null) {
@@ -800,6 +804,30 @@ private fun GeminiWindowHost(
                     )
                 }
             }
+        }
+    }
+}
+
+private fun routeOcr(
+    state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, router: OfflineOcrRouter,
+    target: OcrDestination, text: String, formula: Boolean
+) {
+    if (target != OcrDestination.EDIT) state.activeSheet = null
+    when (target) {
+        OcrDestination.REPLACE -> if (formula) actions.onReplaceStrokesWithFormula(text.trim(), state.formulaBgColor)
+            else actions.onReplaceStrokesWithText(text.trim())
+        OcrDestination.INSERT -> if (formula) actions.onInsertFormulaBlocks(text.trim(), state.formulaBgColor)
+            else actions.onInsertTextNearStrokes(text.trim())
+        OcrDestination.EDIT -> {
+            state.formulaInitialLatex = text
+            state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
+        }
+        OcrDestination.GEOMETRY -> actions.onSendLatexToGeoGebra(text)
+        OcrDestination.ASSISTANT -> {
+            router.assistantDraft = text
+            state.aiInitialIncludeCanvas = false
+            state.aiWindowMode = AiWindowMode.DOCKED_RIGHT
+            state.showGeminiAi = true
         }
     }
 }

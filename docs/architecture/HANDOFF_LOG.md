@@ -165,3 +165,9 @@ Card ID | P3-04
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
 Risks & Notes | 仅本机房主监听成功后获取 6 小时限时锁，停止释放。新增 3 项生命周期测试，未真机测耗电。
 Next Card ID | P3-05
+
+Date & Commit | 2026-12-20 · refactor(p3-05): route OCR destinations through app callbacks
+Card ID | P3-05 前置
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (139+2, 16 KB)
+Risks & Notes | 保留识别结果操作和视图，移除两项复杂度豁免。
+Next Card ID | P3-05

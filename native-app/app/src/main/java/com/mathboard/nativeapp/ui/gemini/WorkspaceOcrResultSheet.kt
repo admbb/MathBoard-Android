@@ -14,14 +14,16 @@ import com.mathboard.nativeapp.network.*
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun OcrResultSheet(
-    state: GeminiWorkspaceState,
-    actions: GeminiWorkspaceActions,
+fun OcrResultSheet(
+    initialText: String,
+    handwriting: Boolean,
+    update: (String) -> Unit,
+    submit: (OcrDestination, String, Boolean) -> Unit,
     router: OfflineOcrRouter,
 ) {
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val source = router.last
-    var text by remember(state.ocrResultLatex) { mutableStateOf(state.ocrResultLatex) }
+    var text by remember(initialText) { mutableStateOf(initialText) }
     var kind by
         remember(source) { mutableStateOf(router.lastKind ?: router.target(router.lastMode)) }
     var task by remember(source) { mutableStateOf(router.lastMode) }
@@ -29,13 +31,13 @@ internal fun OcrResultSheet(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val formula = !state.ocrResultIsText && outputMode == OcrTaskMode.FORMULA
+    val formula = !handwriting && outputMode == OcrTaskMode.FORMULA
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        GeminiSectionTitle(if (state.ocrResultIsText) "手写转文字" else "识别结果")
-        if (source != null && !state.ocrResultIsText) {
+        GeminiSectionTitle(if (handwriting) "手写转文字" else "识别结果")
+        if (source != null && !handwriting) {
             DisposableEffect(source) {
                 onDispose { if (router.last === source) router.clearInput() }
             }
@@ -52,7 +54,7 @@ internal fun OcrResultSheet(
                     try {
                         val answer = router.retry(mode, next)
                         text = answer
-                        state.ocrResultLatex = answer
+                        update(answer)
                         outputMode = mode
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -98,26 +100,12 @@ internal fun OcrResultSheet(
                     style = MaterialTheme.typography.bodySmall,
                 )
         }
-        if (formula && text.isNotBlank())
-            Surface(
-                shape = GeminiTokens.CardShape,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth().height(92.dp),
-            ) {
-                AndroidView(
-                    factory = { LiveLatexPreviewView(it) },
-                    update = {
-                        it.textColor = color
-                        it.latex = text
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        FormulaPreview(formula, text, color)
         OutlinedTextField(
             value = text,
             onValueChange = {
                 text = it
-                state.ocrResultLatex = it
+                update(it)
             },
             enabled = !busy,
             label = { Text(if (formula) "LaTeX 公式" else "识别内容（可编辑）") },
@@ -126,64 +114,82 @@ internal fun OcrResultSheet(
             shape = GeminiTokens.FieldShape,
             modifier = Modifier.fillMaxWidth(),
         )
-        val enabled = text.isNotBlank() && !busy
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                {
-                    state.activeSheet = null
-                    if (formula)
-                        actions.onReplaceStrokesWithFormula(text.trim(), state.formulaBgColor)
-                    else actions.onReplaceStrokesWithText(text.trim())
-                },
-                Modifier.weight(1f),
-                enabled = enabled,
-            ) {
-                Text("替换原手写")
-            }
-            FilledTonalButton(
-                {
-                    state.activeSheet = null
-                    if (formula) actions.onInsertFormulaBlocks(text.trim(), state.formulaBgColor)
-                    else actions.onInsertTextNearStrokes(text.trim())
-                },
-                Modifier.weight(1f),
-                enabled = enabled,
-            ) {
-                Text(if (formula) "插入公式卡片" else "插入文本")
-            }
-        }
-        if (formula)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    {
-                        state.formulaInitialLatex = text
-                        state.activeSheet = WorkspaceSheet.FORMULA_EDITOR
-                    },
-                    enabled = enabled,
-                ) {
-                    Text("进一步编辑")
-                }
-                OutlinedButton(
-                    {
-                        state.activeSheet = null
-                        actions.onSendLatexToGeoGebra(text)
-                    },
-                    enabled = enabled,
-                ) {
-                    Text("发到 GeoGebra")
-                }
-            }
-        OutlinedButton(
+        ResultActions(text, formula, busy, submit)
+    }
+}
+
+enum class OcrDestination { REPLACE, INSERT, EDIT, GEOMETRY, ASSISTANT }
+
+@Composable
+private fun ResultActions(
+    text: String, formula: Boolean, busy: Boolean,
+    submit: (OcrDestination, String, Boolean) -> Unit
+) {
+    val enabled = text.isNotBlank() && !busy
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
             {
-                router.assistantDraft = text
-                state.aiInitialIncludeCanvas = false
-                state.activeSheet = null
-                state.aiWindowMode = AiWindowMode.DOCKED_RIGHT
-                state.showGeminiAi = true
+                submit(OcrDestination.REPLACE, text, formula)
             },
+            Modifier.weight(1f),
             enabled = enabled,
         ) {
-            Text("送到 AI 助手输入框")
+            Text("替换原手写")
+        }
+        FilledTonalButton(
+            {
+                submit(OcrDestination.INSERT, text, formula)
+            },
+            Modifier.weight(1f),
+            enabled = enabled,
+        ) {
+            Text(if (formula) "插入公式卡片" else "插入文本")
         }
     }
+    if (formula)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                {
+                    submit(OcrDestination.EDIT, text, formula)
+                },
+                enabled = enabled,
+            ) {
+                Text("进一步编辑")
+            }
+            OutlinedButton(
+                {
+                    submit(OcrDestination.GEOMETRY, text, formula)
+                },
+                enabled = enabled,
+            ) {
+                Text("发到 GeoGebra")
+            }
+        }
+    OutlinedButton(
+        {
+            submit(OcrDestination.ASSISTANT, text, formula)
+        },
+        enabled = enabled,
+    ) {
+        Text("送到 AI 助手输入框")
+    }
+}
+
+@Composable
+private fun FormulaPreview(formula: Boolean, text: String, color: Int) {
+    if (formula && text.isNotBlank())
+        Surface(
+            shape = GeminiTokens.CardShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth().height(92.dp),
+        ) {
+            AndroidView(
+                factory = { LiveLatexPreviewView(it) },
+                update = {
+                    it.textColor = color
+                    it.latex = text
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 }

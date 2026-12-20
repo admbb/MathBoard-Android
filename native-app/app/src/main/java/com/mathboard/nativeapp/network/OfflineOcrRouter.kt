@@ -238,7 +238,8 @@ class OfflineOcrRouter(context: Context) {
     private val legacy = File(app.filesDir, "models/pix2text-mfr-onnx")
     val legacyExists = MutableStateFlow(legacy.exists())
     private val pix = Pix2Text15OcrEngine(app)
-    internal val vl = PaddleVlOcrEngine(app)
+    private val vl = PaddleVlOcrEngine(app)
+    val highQuality: StateFlow<Boolean> = vl.q8.asStateFlow()
     val engines: List<OfflineOcrEngine> = listOf(pix, vl)
 
     private companion object {

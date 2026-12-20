@@ -40,7 +40,6 @@
     <ID>CyclomaticComplexMethod:StudyTape.kt$StudyTape$fun touch(e:MotionEvent,x:Float,y:Float,zoom:Float):Boolean</ID>
     <ID>CyclomaticComplexMethod:TeachingWelcome.kt$@Composable internal fun TeachingWelcome( stage: TeachingStage, onStage: (TeachingStage) -&gt; Unit, onCard: (LessonCard) -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:VideoPlayerWindowHost.kt$@SuppressLint("SetJavaScriptEnabled") @Composable fun VideoPlayerWindowHost( state: GeminiWorkspaceState, video: VideoCard, onInsertNoteCard: (String) -&gt; Unit, onCaptureSnapshotToCanvas: (Bitmap) -&gt; Unit, onOpenExternal: (String) -&gt; Unit, onClose: () -&gt; Unit )</ID>
-    <ID>CyclomaticComplexMethod:WorkspaceOcrResultSheet.kt$@Composable internal fun OcrResultSheet( state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, router: OfflineOcrRouter, )</ID>
     <ID>CyclomaticComplexMethod:WorkspacePills.kt$@Composable internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
     <ID>CyclomaticComplexMethod:WorkspaceSettings.kt$@Composable internal fun SettingsSheet( state: GeminiWorkspaceState, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, orcaLanClient: OrcaLanRpcClient, actions: GeminiWorkspaceActions )</ID>
     <ID>LargeClass:MainActivity.kt$MainActivity : AppCompatActivityListenerGeminiWorkspaceActions</ID>
@@ -77,7 +76,6 @@
     <ID>LongMethod:WorkspaceBrushPaperSheet.kt$@Composable internal fun BrushPaperSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
     <ID>LongMethod:WorkspaceFormulaEditorSheet.kt$@Composable internal fun FormulaEditorSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
     <ID>LongMethod:WorkspaceMoreHubSheet.kt$@Composable internal fun MoreHubSheet(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
-    <ID>LongMethod:WorkspaceOcrResultSheet.kt$@Composable internal fun OcrResultSheet( state: GeminiWorkspaceState, actions: GeminiWorkspaceActions, router: OfflineOcrRouter, )</ID>
     <ID>LongMethod:WorkspacePills.kt$@Composable internal fun GeminiTopBar(state: GeminiWorkspaceState, actions: GeminiWorkspaceActions)</ID>
     <ID>LongMethod:WorkspaceSettings.kt$@Composable internal fun SettingsSheet( state: GeminiWorkspaceState, ocrClient: OnlineOcrClient, localOcrEngine: OfflineOcrRouter, orcaLanClient: OrcaLanRpcClient, actions: GeminiWorkspaceActions )</ID>
     <ID>NestedBlockDepth:AppUpdateCard.kt$AppUpdates$fun download(context: android.content.Context, release: AppRelease, register: (Call) -&gt; Unit, progress: (Int) -&gt; Unit): File</ID>

@@ -325,7 +325,7 @@ internal fun SettingsSheet(
 private fun OfflineModels(router:OfflineOcrRouter) {
     val preferred by router.preferred.collectAsState()
     val mode by router.task.collectAsState()
-    val q8 by router.vl.q8.collectAsState()
+    val q8 by router.highQuality.collectAsState()
     val old by router.legacyExists.collectAsState()
     GeminiSegmentedTabs(OcrTaskMode.entries.map { it.label },mode.ordinal,{router.selectTask(OcrTaskMode.entries[it])})
     if(mode!=OcrTaskMode.FORMULA) Text("整题和表格自动使用 PaddleOCR-VL",style=MaterialTheme.typography.bodySmall)
