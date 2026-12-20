@@ -3,7 +3,7 @@ package com.mathboard.nativeapp.storage
 import java.io.File
 import kotlinx.serialization.json.Json
 
-internal class VersionHistoryStore(private val root:File) {
+class VersionHistoryStore(private val root:File) {
     private val dir = File(root,"history")
     fun list() = dir.listFiles().orEmpty().filter { it.name.matches(Regex("[0-9]{13}_(before_)?[a-f0-9]{12}[.]json")) }.sortedByDescending { it.name }
     private fun hashes(file:File):Collection<String> = synchronized(cache) {

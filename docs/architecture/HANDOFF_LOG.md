@@ -45,3 +45,9 @@ Card ID | P1-02
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
 Risks & Notes | 四个文件 R100，保留 Kotlin 包名与序列化插件。
 Next Card ID | P1-03
+
+Date & Commit | 2026-12-20 · refactor(p1-01): expose version history to backup adapters
+Card ID | P1-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (122+2, 16 KB)
+Risks & Notes | 补充合同，保持前序卡状态和原搬迁顺序。
+Next Card ID | P1-03

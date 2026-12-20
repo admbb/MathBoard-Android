@@ -46,3 +46,5 @@ Windows 本地替代环境（2026-12-20 验证）：在已配好便携虚拟机�
 | P3-05 | TODO | Pure Move | 抽离 :feature:ocr、识别路由与结果面板 | 改模型目录 | S/ink、S/network、S/RecognitionActions.kt、U/WorkspaceOcrResultSheet.kt、feature/ocr | G |
 | P3-06 | TODO | Pure Move | 抽离 :feature:ai 和 :feature:media-window 中已解耦的面板 | 改变浮窗行为 | U/GeminiAssistantSheet.kt、U/GeoGebraWindowHost.kt、U/VideoPlayerWindowHost.kt、S/geo、feature/ai、feature/media-window | G |
 | P3-07 | TODO | Refactor | GeoGebra 与视频共用浮窗壳，清理失效装配，Release 对齐与最终依赖验收 | 改资源、符号或发布 | feature/media-window、core/ui-kit、S、B、scripts/check-architecture.sh、.github/workflows/ci.yml | G + R |
+
+P1-01 补充 · DONE · Refactor · S/storage/VersionHistoryStore.kt 仅公开历史记录合同，保持 P1-03 纯搬迁。验证 G。
