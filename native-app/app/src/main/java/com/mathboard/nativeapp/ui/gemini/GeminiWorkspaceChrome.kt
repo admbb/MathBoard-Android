@@ -438,6 +438,17 @@ fun GeminiWorkspaceOverlay(
                 )
             }
 
+            val room = state.room
+            if (room != null && room.guest && room.followViewport && !room.localViewportFollowing) {
+                Button(
+                    onClick = room::resumeViewportFollow,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 80.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) { Text("回到讲师视角") }
+            }
             if (state.calculatorVisible && !isAiFullscreen) {
                 val calculatorContext = androidx.compose.ui.platform.LocalContext.current
                 CalculatorWindowHost(state) { latex ->

@@ -34,6 +34,7 @@ class EmbeddedCollabServer(private val blobs: File, private val asset: (String) 
         val banned = ConcurrentHashMap.newKeySet<String>()
         @Volatile var edit = false
         @Volatile var follow = true
+        @Volatile var followViewport = true
         @Volatile var lastEmpty = System.currentTimeMillis()
     }
     private val random = SecureRandom()
@@ -60,7 +61,7 @@ class EmbeddedCollabServer(private val blobs: File, private val asset: (String) 
         val list = JSONArray()
         room.members.values.forEach { list.put(JSONObject().put("id", it.id).put("name", it.name)
             .put("role", if (it.host) "HOST" else if (room.edit) "EDITOR" else "VIEWER")) }
-        val message = JSONObject().put("type", "members").put("list", list).put("edit", room.edit).put("follow", room.follow)
+        val message = JSONObject().put("type", "members").put("list", list).put("edit", room.edit).put("follow", room.follow).put("followViewport", room.followViewport)
         room.members.values.forEach { send(it, message) }
     }
     fun start(port: Int) {
@@ -228,7 +229,7 @@ class EmbeddedCollabServer(private val blobs: File, private val asset: (String) 
                 }
             }
             val joined = JSONObject().put("type", "joined").put("room", code).put("resume", m.resume).put("ticket", m.ticket)
-                .put("host", isHost).put("edit", r.edit).put("follow", r.follow)
+                .put("host", isHost).put("edit", r.edit).put("follow", r.follow).put("followViewport", r.followViewport)
             if (isHost) joined.put("secret", r.secret)
             send(m, joined); members(r)
             for (frame in socket.incoming) {
@@ -237,7 +238,8 @@ class EmbeddedCollabServer(private val blobs: File, private val asset: (String) 
                 val msg = try { JSONObject(raw) } catch (_: org.json.JSONException) { continue }
                 val type = msg.optString("type")
                 if (type == "policy" && m.host) {
-                    r.edit = msg.optBoolean("edit"); r.follow = msg.optBoolean("follow")
+                    r.edit = msg.optBoolean("edit"); r.follow = msg.optBoolean("follow", r.follow)
+                    r.followViewport = msg.optBoolean("followViewport", r.follow)
                     val victim = synchronized(rooms) {
                         r.members[msg.optString("kick")]?.takeIf { !it.host }?.also {
                             r.banned.add(it.id); r.members.remove(it.id, it)
@@ -246,9 +248,9 @@ class EmbeddedCollabServer(private val blobs: File, private val asset: (String) 
                     victim?.socket?.close(CloseReason(4004, "removed"))
                     members(r); continue
                 }
-                val volatile = type in setOf("presence", "live_stroke")
+                val volatile = type in setOf("presence", "live_stroke", "viewport_sync")
                 val allowed = when (type) {
-                    "room_meta", "page_sync", "preview" -> m.host
+                    "room_meta", "page_sync", "preview", "viewport_sync" -> m.host
                     "sync_vector" -> true
                     "delta_batch", "presence", "live_stroke" -> m.host || r.edit
                     else -> false

@@ -102,15 +102,15 @@ internal class LanCollabClient(
         calls.forEach { it.cancel() }
         http.connectionPool.evictAll()
     }
-    fun policy(edit:Boolean,follow:Boolean,kick:String="") {
-        socket?.send(JSONObject().put("type","policy").put("edit",edit).put("follow",follow).put("kick",kick).toString())
+    fun policy(edit:Boolean,follow:Boolean,followViewport:Boolean=follow,kick:String="") {
+        socket?.send(JSONObject().put("type","policy").put("edit",edit).put("follow",follow).put("followViewport",followViewport).put("kick",kick).toString())
     }
     fun send(type:String,data:String,to:String="") {
         val body=if(key.isEmpty()) data else Base64.getEncoder().encodeToString(
             crypto.transform(data.toByteArray(),true,"$room:$type"))
         val msg=JSONObject().put("type",type).put("body",body).put("to",to).toString()
         require(msg.toByteArray().size<2097152) { "单个元素过大" }
-        if((type=="presence"||type=="live_stroke") && (socket?.queueSize() ?: 0)>131072) return
+        if((type=="presence"||type=="live_stroke"||type=="viewport_sync") && (socket?.queueSize() ?: 0)>131072) return
         socket?.send(msg)
     }
     fun body(f:JSONObject):String {

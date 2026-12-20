@@ -197,10 +197,11 @@ private fun readCode(ctx:Context,uri:Uri):String {
         }
         GeminiSwitchRow("允许编辑",room.edit,{room.policy(it,room.follow)},enabled=room.host)
         GeminiSwitchRow("跟随翻页",room.follow,{room.policy(room.edit,it)},enabled=room.host)
+        GeminiSwitchRow("跟随缩放视角",room.followViewport,{room.policy(room.edit,room.follow,it)},enabled=room.host)
         room.members.forEach { (id,label)->
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(label,Modifier.weight(1f))
-                if(room.host&&!label.endsWith("HOST")) TextButton({room.policy(room.edit,room.follow,id)}) {Text("移出",color=MaterialTheme.colorScheme.error)}
+                if(room.host&&!label.endsWith("HOST")) TextButton({room.policy(room.edit,room.follow,kick=id)}) {Text("移出",color=MaterialTheme.colorScheme.error)}
             }
         }
         }

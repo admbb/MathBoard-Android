@@ -261,3 +261,9 @@ Card ID | I-010
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (162+2, 16 KB)
 Risks & Notes | 数学专项 21 项、Debug 和 Release 构建、Release 16 KB 通过。临时模拟 Canvas 验证绘制指令，未做设备验收。
 Next Card ID | 无待执行集成卡
+
+Date & Commit | 2026-12-20 · feat(i-11): follow the host viewport across Android and web classrooms
+Card ID | I-011
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (164+2, 16 KB)
+Risks & Notes | 协作专项、npm test、Chrome 本地中继滚轮暂停与恢复、设备测试包编译、Release 16 KB 通过。未真机联测。
+Next Card ID | 无待执行集成卡

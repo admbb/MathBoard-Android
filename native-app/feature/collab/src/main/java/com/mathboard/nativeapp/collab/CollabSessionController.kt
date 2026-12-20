@@ -35,6 +35,11 @@ class CollabSessionController(private val a: CollabWorkspace) {
     var host by mutableStateOf(false)
     var edit by mutableStateOf(false)
     var follow by mutableStateOf(true)
+    var followViewport by mutableStateOf(true)
+        private set
+    var localViewportFollowing by mutableStateOf(true)
+        internal set
+    fun resumeViewportFollow() { session?.resumeView() }
     var members by mutableStateOf(emptyList<Pair<String,String>>())
     var running by mutableStateOf(false)
     var hosting by mutableStateOf(false)
@@ -75,9 +80,10 @@ class CollabSessionController(private val a: CollabWorkspace) {
     fun stop() {
         session?.close();session=null;running=false;members=emptyList()
         if (hosting) { hosting = false; CollabHostService.onReady = null; CollabHostService.onStopped = null; CollabHostService.onAddressChanged = null; CollabHostService.stop(a.context) }
-        link="";code="";host=false;edit=false;follow=true;status=""
+        link="";code="";host=false;edit=false;follow=true;followViewport=true;localViewportFollowing=true;status=""
     }
-    fun policy(write:Boolean,lock:Boolean,kick:String="")=session?.client?.policy(write,lock,kick)
+    fun policy(write:Boolean,lock:Boolean,view:Boolean=followViewport,kick:String="") =
+        session?.client?.policy(write,lock,view,kick)
     fun reconnect() { session?.client?.reconnect() }
     val guest get()=running&&!host
     fun changed(appended:Boolean) { session?.changed(appended) }
@@ -101,6 +107,17 @@ class CollabSessionController(private val a: CollabWorkspace) {
         val queue=Channel<suspend ()->Unit>(256)
         private val board=a.canvasView
         private val ink=RemoteInk(board)
+        private val viewport = ViewportRelay(this@CollabSessionController, scope, board, client)
+        fun resumeView() = viewport.resume(::selectPage)
+
+        private fun selectPage(id: String) {
+            val doc = book ?: return
+            val index = doc.pages.indexOfFirst { it.id == id }
+            if (index < 0 || index == doc.activePageIndex) return
+            doc.activePageIndex = index
+            a.writes.request(doc)
+            a.loadActivePageIntoCanvas(false)
+        }
         private var lastLive=0L
         private var lastId=""
         private var samples=0
@@ -121,6 +138,7 @@ class CollabSessionController(private val a: CollabWorkspace) {
             client.connect()
         }
         fun close() {
+            viewport.bind(false)
             scope.cancel();queue.cancel();client.stop()
             board.roomSample=null;board.remoteInk=null;board.readOnlyReferenceMode=false;board.invalidate()
         }
@@ -172,7 +190,8 @@ class CollabSessionController(private val a: CollabWorkspace) {
         }
         fun page(to:String="",force:Boolean=false) {
             val doc=book ?: return
-            if(!host||applying||doc!==a.currentDoc||code.isEmpty()) return
+            if (!host) { viewport.align(); return }
+            if(applying||doc!==a.currentDoc||code.isEmpty()) return
             val id=doc.currentPage().id
             val mark=doc.title+doc.mode+doc.paperTheme+doc.pages.joinToString { "${it.id}:${it.paperStyle}:${it.artwork}:${it.pdfFileName}" }
             if(!force&&mark==metadata&&id==active) return
@@ -191,6 +210,7 @@ class CollabSessionController(private val a: CollabWorkspace) {
                 metadata=mark;active=id
             }
             enqueue {client.send("page_sync",id,to)}
+            viewport.broadcast(to)
             preview()
         }
         private fun preview() {
@@ -220,6 +240,8 @@ class CollabSessionController(private val a: CollabWorkspace) {
                     link=if(publicAddress.isBlank()) "" else publicAddress+"/join/"+code+if(client.key.isEmpty()) "" else "#room=$code&key="+client.key
                     host=f.getBoolean("host")
                     edit=f.getBoolean("edit");follow=f.getBoolean("follow")
+                    followViewport = f.optBoolean("followViewport", follow)
+                    viewport.bind(followViewport)
                     status=if(hosting && publicAddress.isBlank()) "没有可用的局域网地址，请连接 Wi-Fi 或热点" else "已连接"
                     board.roomSample=::live;board.remoteInk=com.mathboard.nativeapp.canvas.RemoteInkOverlay(ink::draw)
                     if(host) {
@@ -240,11 +262,18 @@ class CollabSessionController(private val a: CollabWorkspace) {
                     val unlocked=!edit&&f.getBoolean("edit")
                     val locked=!follow&&f.getBoolean("follow")
                     edit=f.getBoolean("edit");follow=f.getBoolean("follow")
+                    val enabled = f.optBoolean("followViewport", follow)
+                    if (enabled != followViewport) {
+                        followViewport = enabled
+                        viewport.bind(enabled)
+                        if (enabled && host && !locked) viewport.broadcast()
+                    }
                     if(book!=null) board.readOnlyReferenceMode=!host&&!edit
                     if(host&&locked) page(force=true)
                     if(unlocked) request()
                     if((host||edit)&&before.isNotEmpty()) members.filter { it.first !in before }.forEach { request(it.first) }
                 }
+                "viewport_sync" -> viewport.receive(f)
                 "presence","live_stroke" -> {
                     val data=runCatching { wire.decodeFromString<Live>(client.body(f)) }.getOrNull() ?: return
                     if(book!=null && data.stroke.points.size<=256 && data.stroke.width in 0f..500f)
@@ -269,14 +298,9 @@ class CollabSessionController(private val a: CollabWorkspace) {
                             val pages=doc.pages.mapTo(mutableListOf()) { assets.page(it,false) }
                             withContext(Dispatchers.Main) { attach(doc.copy(pages=pages)) }
                         }
-                        "page_sync" -> withContext(Dispatchers.Main) {
-                            val doc=book
-                            if(!host&&follow&&doc!=null) {
-                                val n=doc.pages.indexOfFirst { it.id==data }
-                                if(n>=0&&doc.activePageIndex!=n) {
-                                    doc.activePageIndex=n; a.writes.request(doc); a.loadActivePageIntoCanvas(false)
-                                }
-                            }
+                        "page_sync" -> if (f.optBoolean("host")) withContext(Dispatchers.Main) {
+                            if (!host && follow) selectPage(data)
+                            viewport.align()
                         }
                         "delta_batch" -> {
                             val changes=wire.parseToJsonElement(data).jsonArray.map {

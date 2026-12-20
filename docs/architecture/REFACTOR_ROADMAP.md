@@ -82,3 +82,5 @@ I-08 · DONE · Refactor · feature/collab 远端非当前页缓存失效、app/
 I-09 · DONE · Refactor · app/storage 官方目录与预览图加载、app/ui/gemini 元件市场网格和大图、app 单测、版本 856。验证 G、Release 16 KB 与官方图源。不改本地元件格式。
 
 I-10 · DONE · Refactor · core/math 规范化与原生公式布局、feature/ocr 和 app/network 清洗、app 单测及版本 857。验证 G、数学专项及 Release 16 KB，不改变文档格式。
+
+I-11 · DONE · Refactor · feature/collab 协议和跟随、engine/ink 变换钩子、app 工作区和版本 858、两端 viewer、collab-server 及测试。验证 G、协作专项、npm test 和 Release 16 KB，不修改文档存储。

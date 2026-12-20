@@ -6,12 +6,12 @@
 header{height:54px;display:flex;gap:12px;align-items:center;padding:0 16px;background:#171920}
 button{color:white;border:0;background:#354057;border-radius:20px;padding:8px 15px}
 button:disabled{opacity:.4}button.active{background:#246ade}
-#state{margin-right:auto;color:#b6d4ff}
-canvas{display:block;margin:auto;height:min(calc(100dvh - 54px),141.45vw);width:auto;background:#fcf9f2;touch-action:none}
-@media(max-width:540px){strong{display:none}header{padding:4px;gap:4px;font-size:12px}}
+button{white-space:nowrap}#state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:auto;color:#b6d4ff}
+canvas{display:block;margin:auto;height:calc(100vh - 54px);height:calc(100dvh - 54px);width:100vw;background:#20242c;touch-action:none}
+@media(max-width:540px){strong{display:none}button{padding:8px;font-size:12px}header{padding:4px;gap:4px;font-size:12px}}
 </style>
 <header><strong>MathBoard</strong><span id="state">连接中</span><span id="page"></span>
-<button id="pen" disabled>批注</button><button id="undo" disabled>撤销</button></header>
+<button id="follow" hidden>跟随视角</button><button id="pen" disabled>批注</button><button id="undo" disabled>撤销</button></header>
 <canvas id="board" width="1240" height="1754"></canvas>
 <script type="module">
 import {gcm} from '/ciphers/aes.js'
@@ -60,9 +60,66 @@ function paint(s){
   else {for(const p of pts)ctx.lineTo(p.x,p.y);ctx.lineTo(b.x+.01,b.y)}
   ctx.stroke();ctx.restore()
 }
+let view,targetView,dpr,cssW,cssH,frame=0,followViewport=true,localFollow=true,lastHostVp=null
+const pointers=new Map()
+function updateButton(){
+  $('follow').hidden=!followViewport||!lastHostVp
+  $('follow').textContent=localFollow?'跟随视角':'回到讲师视角'
+  $('follow').classList.toggle('active',localFollow)
+}
+function valid(v){
+  return v&&typeof v.page==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v.page)&&
+    [v.cx,v.cy].every(n=>Number.isFinite(n)&&Math.abs(n)<=1e7)&&
+    [v.vw,v.vh].every(n=>Number.isFinite(n)&&n>=.01&&n<=1e6)
+}
+function center(v){
+  const scale=Math.min(cssW/v.vw,cssH/v.vh)
+  return {scale,tx:cssW/2-v.cx*scale,ty:cssH/2-v.cy*scale}
+}
+function tick(){
+  frame=0
+  if(!targetView||draft)return
+  let more=false
+  for(const k of ['scale','tx','ty']){
+    const distance=targetView[k]-view[k]
+    if(Math.abs(distance)>(k==='scale' ? .00005 : .05)){view[k]+=distance*.28;more=true}
+    else view[k]=targetView[k]
+  }
+  draw()
+  if(more)frame=requestAnimationFrame(tick)
+}
+function align(reset=false){
+  const vp=followViewport&&localFollow&&lastHostVp?.page===active?lastHostVp:null
+  if(!vp&&!reset)return
+  targetView=center(vp||{cx:620,cy:877,vw:1240,vh:1754})
+  if(reset||!view){view={...targetView};draw()}
+  else if(!frame&&!draft)frame=requestAnimationFrame(tick)
+}
+function resize(){
+  const r=canvas.getBoundingClientRect()
+  if(r.width<=0||r.height<=0)return
+  const dx=(r.width-cssW)/2,dy=(r.height-cssH)/2
+  cssW=r.width;cssH=r.height;dpr=Math.min(window.devicePixelRatio||1,2)
+  canvas.width=Math.round(cssW*dpr);canvas.height=Math.round(cssH*dpr)
+  if(view&&!localFollow){view.tx+=dx;view.ty+=dy;draw()}else align(true)
+}
+function policy(f){
+  const enabled=f.followViewport??f.follow??true
+  if(followViewport!==enabled){
+    followViewport=enabled;localFollow=true;lastHostVp=null;targetView=null
+  }
+  updateButton()
+}
+$('follow').onclick=()=>{localFollow=true;updateButton();align()}
 function draw(){
-  ctx.clearRect(0,0,1240,1754)
-  if(bg)ctx.drawImage(bg,0,0)
+  if(!view)return
+  ctx.setTransform(1,0,0,1,0,0)
+  ctx.fillStyle='#20242c';ctx.fillRect(0,0,canvas.width,canvas.height)
+  ctx.save()
+  ctx.setTransform(view.scale*dpr,0,0,view.scale*dpr,view.tx*dpr,view.ty*dpr)
+  ctx.fillStyle='#fcf9f2';ctx.fillRect(0,0,1240,1754)
+  if(meta?.mode!=='INFINITE'){ctx.beginPath();ctx.rect(0,0,1240,1754);ctx.clip()}
+  if(bg)ctx.drawImage(bg,0,0,1240,1754)
   for(const d of strokes.values())if(d.page===active&&!d.value.isDeleted)paint(d.value)
   for(const [k,l] of live){
     if(performance.now()-l.at>=3000){live.delete(k);continue}
@@ -72,7 +129,10 @@ function draw(){
     if(p){ctx.fillStyle='#255ec4';ctx.font='24px sans-serif';ctx.fillText(l.name,p.x+9,p.y-12)}
   }
   if(draft)paint(draft)
+  ctx.restore()
 }
+window.addEventListener('resize',resize)
+resize()
 setInterval(()=>{if(live.size)draw()},300)
 async function preview({page,hash}){
   if(page!==active||!/^\w{64}$/.test(hash))return
@@ -92,18 +152,25 @@ function connect(){
   }
   ws.onmessage=e=>{
     const f=JSON.parse(e.data)
-    if(f.type==='joined'){ticket=f.ticket;resume=f.resume;tries=0;send('sync_vector','web:'+JSON.stringify(Object.fromEntries([...strokes].map(([k,d])=>[k,{version:d.value.version,nonce:d.value.versionNonce}]))));return}
+    if(f.type==='joined'){policy(f);ticket=f.ticket;resume=f.resume;tries=0;send('sync_vector','web:'+JSON.stringify(Object.fromEntries([...strokes].map(([k,d])=>[k,{version:d.value.version,nonce:d.value.versionNonce}]))));return}
     if(f.type==='members'){
+      policy(f)
       writable=f.edit
       $('state').textContent=room+' · '+f.list.length+'人 · '+(writable?'可批注':'观摩')
       $('pen').disabled=!writable
       $('undo').disabled=!writable
-      if(!writable){draft=null;$('pen').classList.remove('active')}
+      if(!writable){draft=null;$('pen').classList.remove('active');align();draw()}
       else for(const d of pending.values())send('delta_batch',JSON.stringify([d]))
       return
     }
     try{
+      if(f.type==='viewport_sync'&&(!f.host||!followViewport))return
       const raw=key?dec.decode(open(un64(f.body),f.type)):f.body
+      if(f.type==='viewport_sync'){
+        const vp=JSON.parse(raw)
+        if(valid(vp)){lastHostVp=vp;updateButton();align()}
+        return
+      }
       if(f.type==='sync_vector'){
         if(!raw.startsWith('web')&&writable){
           const vector=JSON.parse(raw)
@@ -115,7 +182,7 @@ function connect(){
         return
       }
       if(f.type==='page_sync'){
-        if(active!==raw){draft=null;active=raw;bg?.close();bg=null}
+        if(active!==raw){draft=null;active=raw;bg?.close();bg=null;align(true)}
         $('page').textContent=(meta?.pages.findIndex(p=>p.id===active)+1)+' / '+meta?.pages.length
       }else{
         const b=JSON.parse(raw)
@@ -133,15 +200,54 @@ function connect(){
   }
 }
 $('pen').onclick=()=>$('pen').classList.toggle('active')
-function point(e){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*1240/r.width,y:(e.clientY-r.top)*1754/r.height,pressure:e.pressure||.5,tilt:0}}
+function local(e){
+  const r=canvas.getBoundingClientRect()
+  return {x:e.clientX-r.left,y:e.clientY-r.top}
+}
+function point(e){
+  const p=local(e)
+  return {x:(p.x-view.tx)/view.scale,y:(p.y-view.ty)/view.scale,pressure:e.pressure||.5,tilt:0}
+}
+function moveView(from,to,factor){
+  localFollow=false;targetView=null;updateButton()
+  const next=Math.min(64,Math.max(.001,view.scale*factor))
+  const ratio=next/view.scale
+  view={scale:next,tx:to.x-(from.x-view.tx)*ratio,ty:to.y-(from.y-view.ty)*ratio}
+  draw()
+}
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault()
+  if(!view||draft)return
+  const p=local(e)
+  moveView(p,p,Math.exp(Math.max(-1,Math.min(1,-e.deltaY*(e.deltaMode?16:1)*.0015))))
+},{passive:false})
+function gesture(){
+  const [a,b]=pointers.values()
+  return b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}:{...a,d:1}
+}
 canvas.onpointerdown=e=>{
-  if(!e.isPrimary||!active||!writable||!$('pen').classList.contains('active'))return
-  canvas.setPointerCapture(e.pointerId);sent=0
+  if(!view||!active||e.button!==0)return
+  canvas.setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId,local(e))
+  if(pointers.size>1){draft=null;draw();return}
+  if(!writable||!$('pen').classList.contains('active'))return
+  const p=point(e)
+  if(meta?.mode!=='INFINITE'&&(p.x<0||p.y<0||p.x>1240||p.y>1754))return
+  sent=0
   draft={id:bytesToHex(random(16)),tool:'PEN',color:-3666894,width:4,points:[point(e)],version:1,versionNonce:crypto.getRandomValues(new Uint32Array(1))[0]>>>1}
 }
 canvas.onpointermove=e=>{
-  if(!draft||!e.isPrimary)return
-  draft.points.push(point(e));draw()
+  if(!pointers.has(e.pointerId))return
+  const from=gesture()
+  pointers.set(e.pointerId,local(e))
+  if(!draft){
+    const to=gesture()
+    if(from.x!==to.x||from.y!==to.y||from.d!==to.d)moveView(from,to,to.d/from.d)
+    return
+  }
+  const p=point(e)
+  if(meta?.mode!=='INFINITE'){p.x=Math.max(0,Math.min(1240,p.x));p.y=Math.max(0,Math.min(1754,p.y))}
+  draft.points.push(p);draw()
   if(performance.now()-last>40){
     send('live_stroke',JSON.stringify({page:active,stroke:{...draft,points:draft.points.slice(sent)}}))
     sent=draft.points.length;last=performance.now()
@@ -149,10 +255,10 @@ canvas.onpointermove=e=>{
 }
 function commit(d){merge(d);pending.set(d.page+':strokes:'+d.value.id,d);send('delta_batch',JSON.stringify([d]));draw()}
 canvas.onpointerup=e=>{
-  if(!draft||!e.isPrimary)return
-  const d={page:active,kind:'strokes',value:draft};draft=null;mine.push(d);commit(d)
+  if(!pointers.delete(e.pointerId)||!draft)return
+  const d={page:active,kind:'strokes',value:draft};draft=null;mine.push(d);commit(d);align()
 }
-canvas.onpointercancel=()=>{draft=null;draw()}
+canvas.onpointercancel=e=>{pointers.delete(e.pointerId);draft=null;draw();align()}
 $('undo').onclick=()=>{
   const d=mine.pop();if(!d)return
   const v=strokes.get(d.page+':strokes:'+d.value.id).value

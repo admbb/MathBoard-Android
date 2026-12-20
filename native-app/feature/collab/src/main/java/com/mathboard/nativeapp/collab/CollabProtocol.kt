@@ -122,3 +122,29 @@ class CollabReconciler {
         return changed
     }
 }
+
+@Serializable
+internal data class ViewportSync(val page: String, val cx: Float, val cy: Float, val vw: Float, val vh: Float)
+
+internal object ViewportMath {
+    fun valid(v: ViewportSync) = safeId.matches(v.page) &&
+        v.vw in .01f..1_000_000f && v.vh in .01f..1_000_000f &&
+        v.cx in -10_000_000f..10_000_000f && v.cy in -10_000_000f..10_000_000f
+
+    fun toLogicalViewport(pageId: String, viewW: Int, viewH: Int, zoom: Float,
+                          offsetX: Float, offsetY: Float): ViewportSync? {
+        if (viewW <= 0 || viewH <= 0 || !zoom.isFinite() || zoom <= 0f) return null
+        return ViewportSync(pageId, (viewW / 2f - offsetX) / zoom, (viewH / 2f - offsetY) / zoom,
+            viewW / zoom, viewH / zoom).takeIf(::valid)
+    }
+
+    fun toLocalTransform(vp: ViewportSync, viewW: Int, viewH: Int, minZoom: Float = .35f,
+                         maxZoom: Float = 4f): Triple<Float, Float, Float>? {
+        if (!valid(vp) || viewW <= 0 || viewH <= 0 || minZoom <= 0 ||
+            !minZoom.isFinite() || !maxZoom.isFinite() || maxZoom < minZoom) return null
+        val scale = minOf(viewW / vp.vw, viewH / vp.vh).coerceIn(minZoom, maxZoom)
+        val x = viewW / 2f - vp.cx * scale
+        val y = viewH / 2f - vp.cy * scale
+        return if (x.isFinite() && y.isFinite()) Triple(scale, x, y) else null
+    }
+}

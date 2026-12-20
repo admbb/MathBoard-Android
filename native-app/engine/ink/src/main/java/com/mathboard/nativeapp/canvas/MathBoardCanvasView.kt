@@ -138,6 +138,44 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var zoom: Float = 1.0f
     private var offsetX: Float = 0f
     private var offsetY: Float = 0f
+    var onViewportChanged: (() -> Unit)? = null
+    var onUserViewportGesture: (() -> Unit)? = null
+    private var viewportAnimator: android.animation.ValueAnimator? = null
+
+    fun <T> readViewport(block: (Float, Float, Float, Int, Int) -> T): T =
+        block(zoom, offsetX, offsetY, width, height)
+
+    fun cancelViewportAnimation() {
+        viewportAnimator?.cancel()
+        viewportAnimator = null
+    }
+
+    fun animateViewport(scale: Float, x: Float, y: Float, animate: Boolean) {
+        cancelViewportAnimation()
+        val z0 = zoom
+        val x0 = offsetX
+        val y0 = offsetY
+        hasFittedOnce = true
+        fun render(t: Float) {
+            zoom = z0 + (scale - z0) * t
+            offsetX = x0 + (x - x0) * t
+            offsetY = y0 + (y - y0) * t
+            listener?.onZoomChanged((zoom * 100f).toInt())
+            invalidate()
+        }
+        if (!animate) return render(1f)
+        viewportAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 160L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { render(it.animatedFraction) }
+            start()
+        }
+    }
+
+    private fun userViewportGesture() {
+        cancelViewportAnimation()
+        onUserViewportGesture?.invoke()
+    }
     private var hasFittedOnce: Boolean = false
 
     // Active stroke / lasso / drag state
@@ -334,6 +372,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     fun bindDocument(document: NotebookDoc, pdfBitmap: Bitmap? = null, resetView: Boolean = true) {
+        cancelViewportAnimation()
         tape.stop()
         resetContact()
         cancelPrefetch()
@@ -366,10 +405,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
         if (px == referenceInset) return
         offsetX += (px-referenceInset)/2f
         referenceInset=px
+        onViewportChanged?.invoke()
         invalidate()
     }
 
     fun fitPageToView() {
+        cancelViewportAnimation()
         if (width <= 0 || height <= 0) return
         val marginX = width * 0.06f
         val marginY = height * 0.13f
@@ -379,11 +420,12 @@ class MathBoardCanvasView @JvmOverloads constructor(
         offsetX = (width + referenceInset - A4_WIDTH * zoom) / 2f
         offsetY = (height - A4_HEIGHT * zoom) / 2f
         hasFittedOnce = true
+        onViewportChanged?.invoke()
         listener?.onZoomChanged((zoom * 100f).toInt())
         invalidate()
     }
 
-    fun resetZoom() = fitPageToView()
+    fun resetZoom() { userViewportGesture(); fitPageToView() }
 
     fun hasSelection(): Boolean = selectionBounds != null
     fun hasSelectedHandwriting(): Boolean = viewPage().strokes.any {
@@ -1127,6 +1169,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if ((!hasFittedOnce || w != oldw) && w > 0 && h > 0) fitPageToView()
+        else if (h != oldh) onViewportChanged?.invoke()
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
@@ -1867,7 +1910,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     private var pullPercent = 0
 
     private fun stopPull() {
-        pullLimit?.let { if (offsetY < it) offsetY = it }
+        pullLimit?.let { if (offsetY < it) { offsetY = it; onViewportChanged?.invoke() } }
         pullLimit = null
         if (pullPercent > 0) {
             pullPercent = 0
@@ -1893,6 +1936,8 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_MOVE -> if (isPanning) {
+                if (event.x == lastTouchX && event.y == lastTouchY) return
+                userViewportGesture()
                 offsetX += event.x - lastTouchX
                 val limit = pullLimit
                 if (limit == null) offsetY += event.y - lastTouchY
@@ -1912,6 +1957,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 }
                 lastTouchX = event.x
                 lastTouchY = event.y
+                onViewportChanged?.invoke()
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1933,6 +1979,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> {
+                userViewportGesture()
                 isPinching = true; lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1944,7 +1991,9 @@ class MathBoardCanvasView @JvmOverloads constructor(
                 val actualFactor = newZoom / zoom
                 offsetX = midX - (midX - offsetX) * actualFactor + (midX - lastPinchMidX)
                 offsetY = midY - (midY - offsetY) * actualFactor + (midY - lastPinchMidY)
+                userViewportGesture()
                 zoom = newZoom
+                onViewportChanged?.invoke()
                 lastPinchDist = dist; lastPinchMidX = midX; lastPinchMidY = midY
                 listener?.onZoomChanged((zoom * 100f).toInt())
                 invalidate()
@@ -2215,6 +2264,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        cancelViewportAnimation()
         cancelHoldSnap()
         endPreview()
         removeCallbacks(compactInk)
