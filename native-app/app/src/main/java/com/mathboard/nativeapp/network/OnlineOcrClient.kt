@@ -208,11 +208,6 @@ class OnlineOcrClient(context: Context) {
             return false
         }
 
-        fun cleanLatex(raw: String): String {
-            return raw.trim()
-                .replace(Regex("^```(?:latex)?\\s*", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("\\s*```$"), "")
-                .trim()
-        }
+        fun cleanLatex(raw: String): String = com.mathboard.nativeapp.math.LatexNormalizer.normalize(raw)
     }
 }

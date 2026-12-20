@@ -255,3 +255,9 @@ Card ID | I-09
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (158+2, 16 KB)
 Risks & Notes | 官方目录 232 条，实取 4 张 JPG/PNG，设备测试包和 Release 构建通过，Release 16 KB 通过。未执行真机测试。
 Next Card ID | 无待执行集成卡
+
+Date & Commit | 2026-12-20 · fix(i-10): normalize OCR delimiters and lay out nested TeX in native cards
+Card ID | I-010
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (162+2, 16 KB)
+Risks & Notes | 数学专项 21 项、Debug 和 Release 构建、Release 16 KB 通过。临时模拟 Canvas 验证绘制指令，未做设备验收。
+Next Card ID | 无待执行集成卡

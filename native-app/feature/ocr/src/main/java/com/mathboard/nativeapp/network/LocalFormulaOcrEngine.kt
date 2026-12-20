@@ -43,13 +43,7 @@ object LocalFormulaOcrEngine {
         return String(bytes, 0, outLen, Charsets.UTF_8)
     }
 
-    internal fun cleanDecodedLatex(raw: String): String {
-        return raw.trim()
-            .replace(Regex("^\\$\\$|\\$\\$$"), "")
-            .replace(Regex("^\\\\\\[|\\\\\\]$"), "")
-            .replace(Regex("[ \\t]{2,}"), " ")
-            .trim()
-    }
+    fun cleanDecodedLatex(raw: String): String = com.mathboard.nativeapp.math.LatexNormalizer.normalize(raw)
 
     internal fun hasTrailingRepetitionLoop(tokens: List<Long>): Boolean {
         val n = tokens.size

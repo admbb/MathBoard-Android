@@ -80,3 +80,5 @@ I-07 · DONE · Refactor · app 7.22.1 版本对齐及设备测试源码、engin
 I-08 · DONE · Refactor · feature/collab 远端非当前页缓存失效、app/MainActivity 双栏恢复预取、StaticPageCheck 热页回归。验证 G、设备测试编译和 Release 16 KB，不改变协议。
 
 I-09 · DONE · Refactor · app/storage 官方目录与预览图加载、app/ui/gemini 元件市场网格和大图、app 单测、版本 856。验证 G、Release 16 KB 与官方图源。不改本地元件格式。
+
+I-10 · DONE · Refactor · core/math 规范化与原生公式布局、feature/ocr 和 app/network 清洗、app 单测及版本 857。验证 G、数学专项及 Release 16 KB，不改变文档格式。
