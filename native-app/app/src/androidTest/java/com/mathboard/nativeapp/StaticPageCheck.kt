@@ -187,6 +187,16 @@ internal fun android.app.Instrumentation.checkPageTurns(): String {
         val elapsed = android.os.SystemClock.elapsedRealtime() - start
         val delta = cache.recordings - before
         check(delta == 0) { "Hot pages re-recorded $delta times" }
+        main {
+            val inactive = book.pages[24]
+            inactive.strokes[0] = inactive.strokes[0].copy(color = Color.RED)
+            board.invalidateCachedPage(inactive.id)
+        }
+        val unchanged = cache.recordings
+        frame(25, false)
+        check(cache.recordings == unchanged) { "An inactive edit invalidated the visible page" }
+        frame(24, true)
+        check(cache.recordings > unchanged) { "Stale page after a remote edit" }
         repeat(50) { frame(it,it == 49) }
         main {
             val page = book.pages.last()

@@ -243,3 +243,9 @@ Card ID | I-07
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (156+2, 16 KB)
 Risks & Notes | assembleDebugAndroidTest、assembleRelease 与 Release verify-apk.ps1 均通过，设备用例仅编译。
 Next Card ID | I-08
+
+Date & Commit | 2026-12-20 · fix(i-08): refresh inactive collaboration pages and warm both panes on resume
+Card ID | I-08
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (156+2, 16 KB)
+Risks & Notes | assembleDebugAndroidTest、assembleRelease、Release 16 KB 与 Debug 签名通过。未做物理设备测试，未推送。
+Next Card ID | 无待执行集成卡

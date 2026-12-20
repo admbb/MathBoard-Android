@@ -129,6 +129,13 @@ class MainActivity private constructor(coordinator: WorkspaceCoordinator) : AppC
         }
         com.mathboard.nativeapp.canvas.JetpackInkMeshCache.enabled = jetpackInk != null
         if (!canvasView.readOnlyReferenceMode) canvasView.jetpackInk = jetpackInk
+        canvasView.prefetchVisiblePages()
+        splitRow?.let { row ->
+            for (i in 0 until row.childCount) {
+                val peer = row.getChildAt(i) as? MathBoardCanvasView ?: continue
+                if (peer !== canvasView) peer.prefetchVisiblePages()
+            }
+        }
         uiState.desk.start()
     }
 

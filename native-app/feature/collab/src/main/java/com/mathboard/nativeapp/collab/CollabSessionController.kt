@@ -330,7 +330,10 @@ class CollabSessionController(private val a: CollabWorkspace) {
                     ink.finish(c.value.id)
                 }
                 if(doc==null||dirty.isEmpty()) return
-                if(doc.currentPage().id in dirty) {
+                val visibleId = doc.currentPage().id
+                // Same-size edits can change the display list of a retained, inactive page.
+                for (id in dirty) if (id != visibleId) board.invalidateCachedPage(id)
+                if (visibleId in dirty) {
                     board.invalidatePeerHistory()
                     board.invalidate()
                     a.onHistoryChanged(false,false)

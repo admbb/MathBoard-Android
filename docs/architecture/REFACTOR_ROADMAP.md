@@ -76,3 +76,5 @@ I-05 · DONE · Refactor · core/math 教学计算、方程、矩阵、数表与
 I-06 · DONE · Refactor · feature/calculator 与 app 装配、engine/ink 教学公式插入、OCR 送算与绘图联动。保持 24 张原任务卡与独立分支不变，验证 G。
 
 I-07 · DONE · Refactor · app 7.22.1 版本对齐及设备测试源码、engine/ink debug 测试接口、core/storage 快照回归。验证 G、assembleDebugAndroidTest 和 Release 16 KB，不安装到真机。
+
+I-08 · DONE · Refactor · feature/collab 远端非当前页缓存失效、app/MainActivity 双栏恢复预取、StaticPageCheck 热页回归。验证 G、设备测试编译和 Release 16 KB，不改变协议。
