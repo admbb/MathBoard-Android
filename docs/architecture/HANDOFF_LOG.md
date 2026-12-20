@@ -129,3 +129,9 @@ Card ID | P3-01
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
 Risks & Notes | 抽出笔记操作、预览、对照控制与共享胶囊。
 Next Card ID | P3-01
+
+Date & Commit | 2026-12-20 · refactor(p3-01): move notebook shelf, page navigation and comparison to :feature:notebook
+Card ID | P3-01
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (136+2, 16 KB)
+Risks & Notes | 五个文件 R100，应用层保留 Android 绑定和预览实现。
+Next Card ID | P3-02
