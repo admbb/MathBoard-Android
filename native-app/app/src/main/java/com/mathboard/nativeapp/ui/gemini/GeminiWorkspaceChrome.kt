@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -536,8 +535,7 @@ fun GeminiWorkspaceOverlay(
                             GeminiPinButton(state.insertPinned, { state.insertPinned = it })
                             IconButton(onClick = { state.activeSheet = null }) { Icon(Icons.Rounded.Close, "关闭") }
                         }
-                        val simple = currentSheet in listOf(WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC, WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT)
-                        Box(Modifier.weight(1f).then(if (simple) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+                        WorkspaceSheetContainer(currentSheet, currentSheet.scrollOwner, Modifier.weight(1f)) {
                             sheetContent(currentSheet)
                         }
                     }
@@ -552,7 +550,9 @@ fun GeminiWorkspaceOverlay(
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-                    Box(Modifier.imePadding()) { sheetContent(currentSheet) }
+                    WorkspaceSheetContainer(currentSheet, currentSheet.scrollOwner, Modifier.imePadding()) {
+                        sheetContent(currentSheet)
+                    }
                 }
             }
             androidx.compose.runtime.DisposableEffect(sideSheet) { onDispose { state.sideSheetBounds = null } }
@@ -996,3 +996,13 @@ internal fun GeminiActionCard(
         }
     }
 }
+
+internal val WorkspaceSheet.scrollOwner: ScrollOwner
+    get() = when (this) {
+        WorkspaceSheet.VIDEO_INSERT, WorkspaceSheet.RENAME_DOC,
+        WorkspaceSheet.LAN_SYNC, WorkspaceSheet.TEXT_INSERT -> ScrollOwner.SHELL
+        WorkspaceSheet.INSERT_HUB, WorkspaceSheet.BRUSH_PAPER, WorkspaceSheet.NOTEBOOK,
+        WorkspaceSheet.FORMULA_EDITOR, WorkspaceSheet.RUST_CALC, WorkspaceSheet.CALCULATOR,
+        WorkspaceSheet.BOOKSHELF, WorkspaceSheet.PAGE_NAV, WorkspaceSheet.MORE_HUB,
+        WorkspaceSheet.SETTINGS, WorkspaceSheet.OCR_RESULT -> ScrollOwner.CONTENT
+    }

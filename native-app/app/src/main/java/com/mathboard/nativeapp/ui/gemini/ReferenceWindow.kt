@@ -76,8 +76,8 @@ internal fun ReferenceWindow(d:Studio,signal:Color,tab:Int,progress:String,onTab
         AnimatedVisibility(d.expanded,enter=fadeIn()+slideInHorizontally { -it/4 },
             exit=fadeOut()+slideOutHorizontally { -it/4 },
             modifier=Modifier.offset { IntOffset(b.x.dp.roundToPx(),b.y.dp.roundToPx()) }) {
-            Surface(Modifier.size(b.w.dp,b.h.dp).geminiAuroraBorder(active=true,cornerRadius=24.dp,strokeWidth=1.6.dp),
-                shape=RoundedCornerShape(24.dp),color=colors.surface,tonalElevation=8.dp,shadowElevation=22.dp,
+            FloatingWindowScaffold(Modifier.size(b.w.dp,b.h.dp).geminiAuroraBorder(active=true,cornerRadius=24.dp,strokeWidth=1.6.dp),
+                color=colors.surface,tonalElevation=8.dp,shadowElevation=22.dp,
                 border=if(d.live && d.feed!=Feed.BOARD && tab!=0) BorderStroke(2.dp,signal) else null) {
                 Box(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(start=12.dp,end=24.dp,bottom=12.dp)) {

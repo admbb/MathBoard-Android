@@ -93,3 +93,9 @@ Card ID | P1-08
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (131+2, 16 KB)
 Risks & Notes | 主题与组件 R100，颜色和尺寸不变。
 Next Card ID | P1-09
+
+Date & Commit | 2026-12-20 · refactor(p1-09): share window surfaces and assign one scroll owner per sheet
+Card ID | P1-09
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (132+2, 16 KB)
+Risks & Notes | 四个静态表单由外层滚动，其他面板保持内容滚动。计算器与资料窗复用壳。
+Next Card ID | P2-01

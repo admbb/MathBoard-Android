@@ -137,9 +137,7 @@ internal fun CalculatorWindowHost(state: GeminiWorkspaceState, insert: (String) 
             }
             return@BoxWithConstraints
         }
-        Surface(
-            shape = GeminiTokens.SheetShape,
-            shadowElevation = 10.dp,
+        FloatingWindowScaffold(
             modifier =
                 Modifier.offset(left.dp, top.dp).size(bw.dp, bh.dp).geminiAuroraBorder(true, 24.dp),
         ) {
