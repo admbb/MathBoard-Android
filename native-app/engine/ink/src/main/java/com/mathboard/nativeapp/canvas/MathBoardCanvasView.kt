@@ -318,6 +318,7 @@ class MathBoardCanvasView @JvmOverloads constructor(
     fun fitPageToView() = viewport.fitPageToView()
     fun resetZoom() = viewport.resetZoom()
 
+    val selectionOutlineSize: Int get() = cards.selectedLassoPoints.size
     fun hasSelection(): Boolean = cards.hasSelection()
     fun hasSelectedHandwriting(): Boolean = cards.hasSelectedHandwriting()
     fun clearSelection() = cards.clearSelection()

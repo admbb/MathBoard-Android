@@ -31,14 +31,15 @@ internal fun checkRichCards(host:MainActivity) {
         host.openFileOutput("rich-"+theme.isDark+".png",0).use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
         image.recycle()
     }
-    fun offset(name:String)=MathBoardCanvasView::class.java.getDeclaredField(name).apply { isAccessible=true }.getFloat(board)
     for(left in listOf(false,true)) for(top in listOf(false,true)) {
         val before=t.copy()
         val bottom=t.y+height(t)
         val x=if(left)t.x else t.x+t.width
         val y=if(top)t.y else bottom
         fun send(action:Int,dx:Float) {
-            val event=MotionEvent.obtain(0,10,action,offset("offsetX")+(x+dx)*board.currentZoom,offset("offsetY")+y*board.currentZoom,0)
+            val event = board.readViewport { zoom, offsetX, offsetY, _, _ ->
+                MotionEvent.obtain(0, 10, action, offsetX + (x + dx) * zoom, offsetY + y * zoom, 0)
+            }
             try { check(board.onTouchEvent(event)) } finally { event.recycle() }
         }
         send(MotionEvent.ACTION_DOWN,0f)
