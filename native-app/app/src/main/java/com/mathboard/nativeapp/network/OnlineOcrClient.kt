@@ -94,6 +94,8 @@ class OnlineOcrClient(context: Context) {
     }
 
     suspend fun recognizeBitmap(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
+        val systemPrompt = com.mathboard.nativeapp.storage.SettingsRepository(appContext)
+            .customOcrPrompt.trim().ifEmpty { DEFAULT_SYSTEM_PROMPT }
         val provider = visionProvider() ?: error("请配置豆包、Gemini 或 DeepSeek Flash 视觉模型，或切换离线识别")
         val apiKey = getApiKey(provider)
         val b64 = Base64.encodeToString(encodeAttachment(bitmap), Base64.NO_WRAP)
@@ -110,7 +112,7 @@ class OnlineOcrClient(context: Context) {
             JSONObject()
                 .put("contents", JSONArray().put(
                     JSONObject().put("role", "user").put("parts", JSONArray()
-                        .put(JSONObject().put("text", "$SYSTEM_PROMPT\n$USER_PROMPT"))
+                        .put(JSONObject().put("text", "$systemPrompt\n$USER_PROMPT"))
                         .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", b64)))
                     )
                 ))
@@ -120,7 +122,7 @@ class OnlineOcrClient(context: Context) {
                 .put("model", model)
                 .put("temperature", 0)
                 .put("messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt))
                     .put(JSONObject().put("role", "user").put("content", JSONArray()
                         .put(JSONObject().put("type", "text").put("text", USER_PROMPT))
                         .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/png;base64,$b64")))
@@ -178,7 +180,7 @@ class OnlineOcrClient(context: Context) {
             model in setOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp")
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private const val SYSTEM_PROMPT = "Transcribe only mathematical formulas into clean standard LaTeX without markdown fences or explanations."
+        const val DEFAULT_SYSTEM_PROMPT = "Transcribe only mathematical formulas into clean standard LaTeX without markdown fences or explanations."
         private const val USER_PROMPT = "Output only the LaTeX formula."
 
         fun validateHttpsPublicUrl(raw: String): okhttp3.HttpUrl {

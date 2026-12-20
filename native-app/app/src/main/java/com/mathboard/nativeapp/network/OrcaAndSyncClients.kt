@@ -29,7 +29,8 @@ import java.util.concurrent.TimeUnit
  */
 class OrcaAiClient(
     private val ocrClient: OnlineOcrClient,
-    private val lanClient: OrcaLanRpcClient? = null
+    private val lanClient: OrcaLanRpcClient?,
+    private val prompts: com.mathboard.nativeapp.storage.SettingsRepository
 ) : TutorClient {
 
     private val httpClient = com.mathboard.nativeapp.network.SharedHttpClient.base.newBuilder()
@@ -55,7 +56,7 @@ class OrcaAiClient(
 
     private fun tutorRequest(
         provider: String, question: String, attachments: List<Bitmap>,
-        history: List<Pair<String, String>>, stage: TeachingStage
+        history: List<Pair<String, String>>, stage: TeachingStage, systemPrompt: String
     ): Request {
         val apiKey = ocrClient.getApiKey(provider)
 
@@ -72,7 +73,7 @@ class OrcaAiClient(
             else -> "$baseUrl/chat/completions"
         }
 
-        val bodyJson = tutorBody(isGemini, model, stage, question, history, encodedImages)
+        val bodyJson = tutorBody(isGemini, model, stage, question, history, encodedImages, systemPrompt)
         return Request.Builder()
             .url(endpoint)
             .header("Accept", "text/event-stream")
@@ -93,13 +94,16 @@ class OrcaAiClient(
     ): Flow<TutorUpdate> = channelFlow {
         val provider = providerOverride ?: ocrClient.getProvider()
 
+        val custom = prompts.customStagePrompt(stage.name)
+        val extra = prompts.extraSystemPrompt
         if (provider == "orca_lan") {
             val lan = lanClient ?: throw IllegalStateException("局域网直连客户端未初始化")
-            lan.streamChat(question, attachments, stage).collect { send(it) }
+            lan.streamChat(question, attachments, stage, custom, extra).collect { send(it) }
             return@channelFlow
         }
 
-        val req = tutorRequest(provider, question, attachments, history, stage)
+        val req = tutorRequest(provider, question, attachments, history, stage,
+            stage.effectiveSystemPrompt(custom, extra))
         val isGemini = provider == "gemini"
         val answer = StringBuilder()
         var lastEmitMs = 0L
@@ -143,9 +147,10 @@ class OrcaAiClient(
     companion object {
         internal fun tutorBody(
             isGemini: Boolean, model: String, stage: TeachingStage, question: String,
-            history: List<Pair<String, String>>, encodedImages: List<String>
+            history: List<Pair<String, String>>, encodedImages: List<String>,
+            systemPromptOverride: String? = null
         ): JSONObject {
-            val sysPrompt = stage.systemPrompt
+            val sysPrompt = systemPromptOverride?.takeIf { it.isNotBlank() } ?: stage.systemPrompt
             return if (isGemini) {
                 val contents = JSONArray()
                 for ((role, text) in history.takeLast(6)) {

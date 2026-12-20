@@ -69,7 +69,7 @@ private fun MainActivity.restoreWorkspace(savedInstanceState: Bundle?) {
     ocrClient = OnlineOcrClient(this)
     localOcrEngine = OfflineOcrRouter(this)
     orcaLanClient = OrcaLanRpcClient(com.mathboard.nativeapp.network.OrcaPreferences(this))
-    orcaClient = OrcaAiClient(ocrClient, orcaLanClient)
+    orcaClient = OrcaAiClient(ocrClient, orcaLanClient, settings)
     lanSyncClient = LanSyncClient(this)
     pendingArtDoc = savedInstanceState?.getString("artDoc")
     pendingCover = savedInstanceState?.getBoolean("coverImport") ?: false

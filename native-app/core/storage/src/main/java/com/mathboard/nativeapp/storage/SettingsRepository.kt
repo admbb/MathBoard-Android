@@ -2,16 +2,68 @@ package com.mathboard.nativeapp.storage
 
 import android.content.Context
 import android.net.Uri
+import com.mathboard.nativeapp.model.CustomQuickPrompt
+import com.mathboard.nativeapp.model.TeachingStage
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** Keep the existing keys and persisted SAF grants across upgrades. */
-class SettingsRepository(context: Context) {
-    private val bank = PreferenceStores.ordinary(context)
+class SettingsRepository(private val bank: PreferenceBank) {
+    constructor(context: Context) : this(PreferenceStores.ordinary(context))
     val state get() = bank.state
     val sync = bank.section("mathboard_lan_sync")
     val general = bank.section("mathboard_prefs")
     val tools = bank.section("canvas_tools")
     val windows = bank.section("mathboard_window_layouts_v1")
     private val teaching = bank.section("assistant_teaching")
+
+    companion object {
+        const val MAX_QUICK_PROMPTS = 12
+        private const val EXTRA = "extra_system_prompt"
+        private const val OCR = "custom_ocr_prompt"
+        private const val QUICK = "custom_quick_prompts_v1"
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+
+    private fun stageKey(name: String) = "stage_prompt_${name.lowercase()}"
+    var extraSystemPrompt: String
+        get() = teaching.getString(EXTRA, "").orEmpty()
+        set(value) { teaching.edit().putString(EXTRA, value).apply() }
+
+    fun customStagePrompt(stageName: String) = teaching.getString(stageKey(stageName), "").orEmpty()
+    fun setCustomStagePrompt(stageName: String, value: String) {
+        teaching.edit().putString(stageKey(stageName), value).apply()
+    }
+
+    var customOcrPrompt: String
+        get() = teaching.getString(OCR, "").orEmpty()
+        set(value) { teaching.edit().putString(OCR, value).apply() }
+
+    var customQuickPromptsJson: String
+        get() = teaching.getString(QUICK, "[]") ?: "[]"
+        set(value) { teaching.edit().putString(QUICK, value).apply() }
+
+    private fun decodeQuickPrompts(raw: String): List<CustomQuickPrompt> = try {
+        json.decodeFromString<List<CustomQuickPrompt>>(raw)
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() && it.prompt.isNotBlank() }
+            .distinctBy { it.id }.take(MAX_QUICK_PROMPTS)
+    } catch (_: IllegalArgumentException) {
+        emptyList()
+    }
+
+    val quickPrompts = state.map { customQuickPromptsJson }.distinctUntilChanged().map(::decodeQuickPrompts)
+    fun loadCustomQuickPrompts() = decodeQuickPrompts(customQuickPromptsJson)
+    fun saveCustomQuickPrompts(items: List<CustomQuickPrompt>) {
+        customQuickPromptsJson = json.encodeToString(items.take(MAX_QUICK_PROMPTS))
+    }
+
+    fun resetAllPrompts() {
+        val edit = teaching.edit().putString(EXTRA, null).putString(OCR, null).putString(QUICK, null)
+        TeachingStage.entries.forEach { edit.putString(stageKey(it.name), null) }
+        edit.apply()
+    }
 
     var stage: String?
         get() = teaching.getString("stage", null)

@@ -64,7 +64,27 @@ enum class TeachingStage(val label: String, private val rules: String, val cards
     // Orca agentSession.send only accepts user message blocks.
     fun lanQuestion(question: String) = "【本轮教学要求】\n$systemPrompt\n\n【用户问题】\n$question"
 
+    fun effectiveSystemPrompt(customOverride: String? = null, extraInstruction: String? = null): String {
+        val base = customOverride?.trim()?.takeIf { it.isNotEmpty() } ?: systemPrompt
+        val extra = extraInstruction?.trim().orEmpty()
+        return if (extra.isEmpty()) base else "$base\n\n【教师补充要求】\n$extra"
+    }
+
+    fun effectiveLanQuestion(
+        question: String,
+        customOverride: String? = null,
+        extraInstruction: String? = null
+    ): String = "【本轮教学要求】\n${effectiveSystemPrompt(customOverride, extraInstruction)}\n\n【用户问题】\n$question"
+
     companion object {
         fun restore(name: String?) = entries.firstOrNull { it.name == name } ?: MIDDLE
     }
 }
+
+@kotlinx.serialization.Serializable
+data class CustomQuickPrompt(
+    val id: String,
+    val title: String,
+    val prompt: String,
+    val captureCanvas: Boolean = false
+)

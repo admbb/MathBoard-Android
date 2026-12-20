@@ -141,12 +141,19 @@ class OrcaLanRpcClient(private val store: ConfigStore) {
      * Streams an AI conversation turn directly over encrypted LAN WebSocket RPC to remote Orca.
      * Supports uploading canvas/selection/photo bitmaps via `agentSessionAttachment`.
      */
-    fun streamChat(input: String, attachments: List<Bitmap>, stage: TeachingStage): Flow<TutorUpdate> = channelFlow {
-        if (sessionStage != stage) {
+    private var sessionPrompt: String? = null
+
+    fun streamChat(
+        input: String, attachments: List<Bitmap>, stage: TeachingStage,
+        customOverride: String? = null, extraInstruction: String? = null
+    ): Flow<TutorUpdate> = channelFlow {
+        val effective = stage.effectiveSystemPrompt(customOverride, extraInstruction)
+        if (sessionStage != stage || sessionPrompt != effective) {
+            sessionPrompt = effective
             resetSession()
             sessionStage = stage
         }
-        val question = stage.lanQuestion(input)
+        val question = stage.effectiveLanQuestion(input, customOverride, extraInstruction)
         val cfg = getConfig()
         if (!cfg.isConfigured) {
             throw IllegalStateException("尚未配置局域网 Orca 连接，请在右上角「设置 → 局域网直连 Orca」中粘贴配对码或填写 IP")
