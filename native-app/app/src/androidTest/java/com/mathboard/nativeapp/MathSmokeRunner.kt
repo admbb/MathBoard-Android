@@ -24,6 +24,8 @@ class MathSmokeRunner : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         relay=arguments?.getString("relay")
         join=arguments?.getString("join").orEmpty()
+        handles = arguments?.getString("handles").orEmpty()
+        pagesOnly = arguments?.getString("pages") == "true"
         inkOnly = arguments?.getString("ink") == "true"
         super.onCreate(arguments)
         start()
@@ -615,7 +617,9 @@ class MathSmokeRunner : Instrumentation() {
         } finally { temp.deleteRecursively() }
     }
 
+    private var pagesOnly = false
     private var inkOnly = false
+    private var handles = ""
 
     override fun onStart() {
         relay?.let { url ->
@@ -624,8 +628,19 @@ class MathSmokeRunner : Instrumentation() {
                 Bundle().apply { putString("stream",result.getOrElse { it.stackTraceToString() }) })
             return
         }
-        if (inkOnly) {
-            val result = runCatching { checkLiveInk() }
+        if (handles.isNotEmpty()) {
+            val result = runCatching { checkHandlesAndModels(handles) }
+            finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
+                Bundle().apply { putString("stream",result.getOrElse { it.stackTraceToString() }) })
+            return
+        }
+        if (inkOnly || pagesOnly) {
+            val result = runCatching {
+                if (pagesOnly) {
+                    checkStaticPage()
+                    checkPageTurns()
+                } else checkLiveInk()
+            }
             finish(if(result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
                 Bundle().apply { putString("stream",result.getOrElse { it.stackTraceToString() }) })
             return

@@ -46,4 +46,59 @@ class PagedStoreSnapshotTest {
         store.save(live.copy(title = "rename"))
         assertTrue(encoded.isEmpty())
     }
+
+    @Test fun firstSaveSerializesOnlyEditedPage() {
+        val store = open()
+        val doc = NotebookDoc(pages = MutableList(50) { page ->
+            NotePage(strokes = MutableList(201) { row ->
+                InkStroke(tool = ToolType.PEN, width = 2f, color = 1,
+                    points = MutableList(8) { x -> StrokePoint(x.toFloat(), row * 5f + page) })
+            })
+        })
+        store.save(doc)
+        val cold = open()
+        encoded.clear()
+        val loaded = cold.load(doc.id)
+        val revisions = temp.root.resolve(doc.id).resolve("pages")
+        val before = revisions.listFiles()!!.associate { it.name to it.lastModified() }
+        val stroke = InkStroke(tool = ToolType.PEN, width = 2f, color = 1,
+            points = mutableListOf(StrokePoint(34f, 52f)))
+        loaded.pages.first().strokes.add(stroke)
+        cold.save(loaded)
+        assertEquals(1, encoded.size)
+        assertEquals(before.size + 1, revisions.listFiles()!!.size)
+        before.forEach { (name, time) -> assertEquals(time, revisions.resolve(name).lastModified()) }
+        assertEquals(stroke, cold.load(doc.id).pages.first().strokes.last())
+    }
+
+    @Test fun firstSaveSeesInPlacePointMutation() {
+        val store = open()
+        val doc = NotebookDoc()
+        doc.currentPage().strokes.add(InkStroke(tool = ToolType.PEN, width = 1f, color = 1,
+            points = mutableListOf(StrokePoint(1f, 2f))))
+        store.save(doc)
+        val cold = open()
+        encoded.clear()
+        val loaded = cold.load(doc.id)
+        loaded.currentPage().strokes.single().points[0] = StrokePoint(80f, 90f)
+        cold.save(loaded)
+        assertEquals(1, encoded.size)
+        assertEquals(80f, cold.load(doc.id).currentPage().strokes.single().points.single().x)
+    }
+
+    @Test fun readingPreviousDoesNotReplaceLiveBaseline() {
+        val store = open()
+        val doc = NotebookDoc(pages = MutableList(10) { NotePage() })
+        store.save(doc)
+        doc.pages.first().bookmarked = true
+        store.save(doc)
+        val cold = open()
+        encoded.clear()
+        val live = cold.load(doc.id)
+        assertFalse(cold.load(doc.id, previous = true).pages.first().bookmarked)
+        live.pages.last().bookmarked = true
+        cold.save(live)
+        assertEquals(1, encoded.size)
+        assertEquals(live, cold.load(doc.id))
+    }
 }

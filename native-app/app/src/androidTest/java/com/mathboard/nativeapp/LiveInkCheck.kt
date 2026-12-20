@@ -70,8 +70,9 @@ internal fun Instrumentation.checkLiveInk(): String {
                 }
             } finally { image.recycle() }
         }
+        main { checkRichCards(activity) }
         checkTeachingExports(activity)
-        checkInkV2()
+        checkInkV2(activity.cacheDir)
         checkStaticPage()
         main { send(0,MotionEvent.ACTION_DOWN) }
         for(i in 1..240) {
@@ -142,7 +143,7 @@ private fun checkTeachingExports(activity:MainActivity) {
     } finally { file.delete() }
 }
 
-private fun checkInkV2() {
+private fun checkInkV2(cacheDir:File) {
     val sample=Bitmap.createBitmap(512,960,Bitmap.Config.ARGB_8888)
     sample.eraseColor(android.graphics.Color.WHITE)
     val canvas=android.graphics.Canvas(sample)
@@ -174,6 +175,13 @@ private fun checkInkV2() {
     JetpackInkMeshCache.clear()
     val loaded = JetpackInkBridge.expand(compact)
     check(loaded == page)
+    val dir=File(cacheDir,"ink-roundtrip-"+java.util.UUID.randomUUID())
+    try {
+        val media=com.mathboard.nativeapp.storage.MediaBlobStore(dir)
+        val doc=NotebookDoc(pages=mutableListOf(page))
+        check(media.import(media.export(doc))==doc)
+        check(media.decode(media.bytes(page))==page)
+    } finally {dir.deleteRecursively()}
     val gap = LassoRegion(listOf(StrokePoint(96f,96f), StrokePoint(104f,104f)), true)
     check(loaded.strokes.take(2).none { gap.hits(it) })
     check(gap.hits(loaded.strokes.last()))

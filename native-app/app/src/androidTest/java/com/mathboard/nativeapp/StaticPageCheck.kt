@@ -89,10 +89,12 @@ internal fun checkStaticPage() {
             ungrouped.recycle()
             check(cache.recordings == 1) { "Append rebuilt the base page" }
         }
+        check(cache.backgroundFor(page) === background)
         background.eraseColor(Color.CYAN)
+        check(cache.backgroundFor(page) == null)
         frame(true).recycle()
         check(cache.recordings == 2)
-        cache.dirty()
+        cache.dirty(page.id)
         frame(true).recycle()
         check(cache.recordings == 3)
         val software = Bitmap.createBitmap(620, 877, Bitmap.Config.ARGB_8888)
@@ -126,5 +128,80 @@ internal fun checkStaticPage() {
         reader.close()
         cache.release()
         background.recycle()
+    }
+}
+
+/** Synthetic book, deliberately disconnected from the user's persistence callbacks. */
+internal fun android.app.Instrumentation.checkPageTurns(): String {
+    check(targetContext.packageName.endsWith(".debug.inktest"))
+    val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+    val book = NotebookDoc(pages = MutableList(50) { n ->
+        NotePage(strokes = MutableList(201) { i ->
+            InkStroke(tool = ToolType.PEN, width = 3f, color = Color.BLUE,
+                points = MutableList(24) { t -> StrokePoint(50f + t * 17, 35f + i * 8 + (t+n)%5) })
+        })
+    })
+    lateinit var board: MathBoardCanvasView
+    lateinit var cache: StaticPageCache
+    val field = MathBoardCanvasView::class.java.getDeclaredField("staticPage").apply { isAccessible = true }
+    val job = MathBoardCanvasView::class.java.getDeclaredField("prefetchJob").apply { isAccessible = true }
+    fun main(block: () -> Unit) {
+        var error: Throwable? = null
+        runOnMainSync { error = runCatching(block).exceptionOrNull() }
+        error?.let { throw it }
+    }
+    fun frame(index: Int, settle: Boolean) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        main {
+            book.activePageIndex = index
+            board.bindDocument(book, resetView = false)
+            board.viewTreeObserver.registerFrameCommitCallback { latch.countDown() }
+        }
+        check(latch.await(8, java.util.concurrent.TimeUnit.SECONDS)) { "No frame at $index" }
+        if (settle) {
+            var task: kotlinx.coroutines.Job? = null
+            main { task = job.get(board) as? kotlinx.coroutines.Job }
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(15000) { task?.join() } }
+            val presented = java.util.concurrent.CountDownLatch(1)
+            main {
+                board.viewTreeObserver.registerFrameCommitCallback { presented.countDown() }
+                board.invalidate()
+            }
+            check(presented.await(8, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        main { check(cache.size <= 3) }
+    }
+    try {
+        main {
+            check(com.mathboard.nativeapp.canvas.JetpackInkMeshCache.enabled)
+            board = MathBoardCanvasView(activity)
+            activity.rootFrame.addView(board, android.widget.FrameLayout.LayoutParams(-1,-1))
+            cache = field.get(board) as StaticPageCache
+        }
+        frame(24,true)
+        frame(25,true)
+        val before = cache.recordings
+        val start = android.os.SystemClock.elapsedRealtime()
+        repeat(20) { frame(24,false); frame(25,false) }
+        val elapsed = android.os.SystemClock.elapsedRealtime() - start
+        val delta = cache.recordings - before
+        check(delta == 0) { "Hot pages re-recorded $delta times" }
+        repeat(50) { frame(it,it == 49) }
+        main {
+            val page = book.pages.last()
+            check(!cache.invalidateProvisional(page.id)) { "Page still provisional" }
+            val mesh = com.mathboard.nativeapp.canvas.InkDebugChecks
+            check(mesh.hasMeshes(board, page))
+            val peer = MathBoardCanvasView(activity)
+            peer.readOnlyReferenceMode = true
+            activity.rootFrame.addView(peer)
+            peer.bindDocument(book)
+            activity.rootFrame.removeView(peer)
+            check(mesh.hasMeshes(board, page))
+        }
+        return "50 pages x 201 strokes, 40 hot turns in $elapsed ms, $delta re-recordings, slots=${cache.size}, final meshes and peer release OK"
+    } finally {
+        main { runCatching { activity.rootFrame.removeView(board) }; activity.finish() }
     }
 }

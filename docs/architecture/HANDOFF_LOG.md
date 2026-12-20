@@ -237,3 +237,9 @@ Card ID | I-06
 Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (153+2, 16 KB)
 Risks & Notes | 保留模块间接口和共享浮窗，未做设备验收。
 Next Card ID | I-07
+
+Date & Commit | 2026-12-20 · test(i-07): verify 7.22.1 page snapshots and build instrumentation probes
+Card ID | I-07
+Verified Commands | bash scripts/check-architecture.sh 0 / run-ink.ps1 0 (156+2, 16 KB)
+Risks & Notes | assembleDebugAndroidTest、assembleRelease 与 Release verify-apk.ps1 均通过，设备用例仅编译。
+Next Card ID | I-08

@@ -74,3 +74,5 @@ I-04 · DONE · Refactor · app、core/ui-kit 和 feature 统一胶囊、弧形�
 I-05 · DONE · Refactor · core/math 教学计算、方程、矩阵、数表与 app JVM 回归，不接入 UI。保持 24 张原任务卡与独立分支不变，验证 G。
 
 I-06 · DONE · Refactor · feature/calculator 与 app 装配、engine/ink 教学公式插入、OCR 送算与绘图联动。保持 24 张原任务卡与独立分支不变，验证 G。
+
+I-07 · DONE · Refactor · app 7.22.1 版本对齐及设备测试源码、engine/ink debug 测试接口、core/storage 快照回归。验证 G、assembleDebugAndroidTest 和 Release 16 KB，不安装到真机。
